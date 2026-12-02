@@ -1,50 +1,65 @@
-# hcukOS beta1 — hardware test checklist (NerdQX)
+# hcukOS beta2 — hardware test checklist (NerdQX)
 
-All of this compiles and the pure logic is unit-tested on a PC (UK time/BST, schedule windows, split maths,
-best-share windows: 43/43 checks pass). **Nothing has run on a real miner yet.** Test in this order and stop at the
-first failure (roll back per FLASHING.md).
+Everything compiles, and the pure logic is unit-tested on a PC:
+- `test_hc_core` 43/43;
+- `test_hc_beta2` 81/81 (percentage split, redistribution, backups, recheck, boot guard, lock watchdog);
+- `test_lock_order` reproduces the beta1 deadlock and shows the fixed order is deadlock-free.
+
+The new LCD screens were rendered on a PC with the firmware's own LVGL code (`tools/hcukos/lcd-sim`).
+**beta2 has not run on a real miner yet.** Test in this order and stop at the first failure (roll back per
+FLASHING.md).
+
+## 0. Branding (what was missing in beta1)
+- [ ] The web UI opens in the navy/gold/orange **hcukOS** theme with the HashChaserUK banner in the header
+- [ ] LCD boot: the HashChaserUK splash, then the new **Home** screen (big TH/s, logo, split bar, chips)
+- [ ] Button 1 cycles Home → Pools → Temps → Best → stock mining → settings → BTC → global stats → Home
+- [ ] Colours on the LCD look right (gold/orange on navy, not green/purple). If they are wrong, send a photo
+- [ ] Both buttons held = power-off still works. Button 2 = LED control as on stock
 
 ## 1. Stock behaviour after the OTA update (multi-pool OFF)
-- [ ] Boots and the System page shows `hcukOS v1.1.3-hc.beta1`, with the "About hcukOS" card
-- [ ] Same hashrate, temperatures and power as before, and shares are accepted on your pool
-- [ ] The pool sees the agent `hcukOS/1.1.3-hc.beta1 (NerdQX)` (if it shows agents)
-- [ ] Settings page saves still work (change something harmless, save, reload)
-- [ ] Dashboard, LCD screens, fallback pool and any other stock features you use still work
+- [ ] The System page shows `hcukOS v1.1.3-hc.beta2`. The pool sees `hcukOS/1.1.3-hc.beta2 (NerdQX)` if it shows agents
+- [ ] Same hashrate, temperatures and power as stock, and shares are accepted
+- [ ] Saving the stock Settings page still works
+- [ ] LCD Pools screen: one row "P1 FALLBACK <pool>" (or two rows in stock dual-pool mode)
 
-## 2. Pools page
-- [ ] Slots 1/2 show your current primary/fallback pools
-- [ ] Fill slot 3 (e.g. a backup), save, reload: the values stick and the password field shows "unchanged"
-- [ ] Enable the multi-pool manager → Save → Restart now. After boot the Pools page live card shows the split bar
+## 2. The beta1 failure case (main regression test)
+- [ ] Pools page: enable, **Overflow ON** (locked + overflow), edit pools/wallets, Save, Restart
+- [ ] The LCD and web UI come up **before** the pools connect, and both pools then get shares
+- [ ] Leave it running for 30 min: no hang, the LCD keeps updating, and the web UI stays responsive
+- [ ] Restart 3 more times: it never hangs, and the Pools page has no SAFE MODE banner
 
-## 3. Single pool + backups (base profile, mode = Single)
-- [ ] Mines on slot 1, and the LCD pool screen stays on pool 1
-- [ ] Break slot 1 (wrong port), save → after ~90 s the log shows "failing over" and mining continues on the backup
-- [ ] Fix slot 1 → it goes back to slot 1 within 30 min (or straight away after a save)
+## 3. Recovery paths
+- [ ] Hold button 1 (not BOOT) for 3 s at power-up. The log shows the recovery, the Pools page shows SAFE MODE
+      (button), multi-pool is off, and pools 1–6 are still filled in
+- [ ] `/recovery` page → "Reset hcukOS multi-pool + schedules" → restart → SAFE MODE (api)
+- [ ] Re-enable multi-pool and save. The SAFE MODE banner goes, and after a restart multi-pool runs again
+- [ ] (Optional) Boot-loop guard: with multi-pool on, power-cycle twice within ~30 s of boot → the 3rd boot is SAFE MODE (bootloop)
 
-## 4. Locked + overflow (the main feature)
-- [ ] Base profile mode "Pool 1 locked + Pool 2 overflow". Set the lock below your current rate (e.g. 60 %). Save
-- [ ] Both pools connect. The Pools page split ≈ lock / measured hashrate. The LCD shows LOCKED / OVERFLOW
-- [ ] Over 30–60 min, each pool's reported hashrate roughly matches the split (pool-side stats)
-- [ ] Lock above the current hashrate → Pool 2 gets ~0 and everything goes to Pool 1
-- [ ] Rejected-share rate on both pools is similar to stock dual-pool mode
+## 4. Percentage mode (Overflow OFF)
+- [ ] Enable 3 pools at 50/30/20 and save. The sliders always add up to 100. The LCD Home split bar and Pools rows
+      show 50 % / 30 % / 20 %
+- [ ] Over 30–60 min, pool-side hashrates roughly match the percentages
+- [ ] Set a different split in a schedule. It applies when the schedule starts and reverts afterwards
 
-## 5. Schedules
-- [ ] Create a schedule starting in 2 minutes (today's weekday) with a modest frequency bump (e.g. +25 MHz) and the
-      locked + overflow profile. Within ~15 s of the start: the active schedule shows, MHz/mV change, and pools switch
-- [ ] When it ends, it goes back to the Settings frequency/voltage and the base profile
-- [ ] The stock Settings page still shows your base frequency/voltage while a schedule runs
-- [ ] An overnight window (e.g. 22:00–07:00) behaves as expected. Displayed times match UK local time
-- [ ] Keep an eye on temperatures. The overheat shutdown must still trigger as on stock (don't provoke it on purpose)
+## 5. Dedicated backups and offline redistribution
+- [ ] Give pool 2 a backup and break pool 2 (wrong port). After ~90 s its status is "On backup" (LCD: "Backup",
+      role "nn% BKP"), and its share goes to the backup
+- [ ] Break the backup too: pool 2 becomes "Offline"/"Redistributed" and its share moves to the live pools (status
+      badge on the Pools page, LCD "Redist.")
+- [ ] Fix pool 2: it comes back within the recheck interval (default 15 min, try 2 min for the test)
 
-## 6. Best Shares
-- [ ] Cards fill in after a few minutes (1D/1W/1M/1Y/All Time). All Time ≥ the stock "best difficulty"
-- [ ] Wait >5 min after a new all-time best, reboot → All Time and its time are kept
-- [ ] Wait >30 min, reboot → day/week windows are kept
-- [ ] Reset button (OTP if enabled) clears everything
+## 6. Splash images
+- [ ] Splash page: upload 2 images, mode Rotate. Each reboot shows the next image
+- [ ] Mode Fixed shows the chosen image. "Restore default" goes back to the HashChaserUK splash
+- [ ] An OTA update (web UI) keeps the uploaded images
 
-## 7. Rollback rehearsal (optional but recommended)
-- [ ] OTA the upstream rc.1 files → the miner mines on slots 1/2 in your stock pool mode
+## 7. LCD screens
+- [ ] Temps: ASIC/VR match the dashboard. Fan %, W, MHz and mV are right
+- [ ] Best: values and UK times match the Best Shares page, with the correct pool names
+- [ ] The active schedule name shows in the LCD header while a schedule runs
 
-## Logs worth sending back if anything misbehaves
-Serial/USB log, or the web log viewer: lines tagged `hc-stratum`, `hashchaser`, `hc_config`, `http_hc`, plus any
-crash backtrace. Decode it with `hcukOS-v1.1.3-hc.beta1-NERDQX.elf`.
+## 8. Still from beta1: schedules, Best Shares and rollback (see the beta1 checklist sections 5–7)
+
+## Logs worth sending back
+Serial/USB log, or the web log viewer: lines tagged `hc-stratum`, `hashchaser`, `hc_guard`, `hc_config`, `http_hc`,
+`hc_splash`, plus any crash backtrace. Decode it with `hcukOS-v1.1.3-hc.beta2-NERDQX.elf`.

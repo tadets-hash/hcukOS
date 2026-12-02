@@ -1,4 +1,84 @@
-# hcukOS v1.1.3-hc.beta1 (NerdQX) — changes
+# hcukOS v1.1.3-hc.beta2 (NerdQX) — changes
+
+hcukOS is a modified build of **NerdOS** (ESP-Miner-NerdQAxePlus) by **shufps** and contributors
+(https://github.com/shufps/ESP-Miner-NerdQAxePlus), licensed under the GNU GPL v3. Please don't report hcukOS
+issues to upstream. Base: upstream tag `v1.1.3-rc.1` + hcukOS beta1. ESP-IDF v5.3.6, `BOARD=NERDQX`.
+
+**Version string:** `hcukOS v1.1.3-hc.beta2`. **Stratum user agent:** `hcukOS/1.1.3-hc.beta2 (NerdQX)`.
+
+## Fixes for the beta1 field report ("no web UI, no LCD, nothing on the pool")
+**Cause:** a lock-order deadlock (ABBA) between two mutexes. It could only happen with the multi-pool manager on.
+- When a pool sends work (or disconnects), the stratum code holds the manager lock and then takes the job lock.
+- The beta1 multi-pool manager did the reverse: it took the manager lock from inside the job task, which
+  already holds the job lock.
+- With two pools connected (locked + overflow), this happens within seconds of boot. Both tasks then waited
+  forever. The task watchdog is set to 1 hour, so the miner hung instead of rebooting.
+- The LCD task, the web server and the job task all wait on the same lock, which is why everything froze.
+- It was reproduced on a PC with the exact beta1 lock order (`test/hcukos/test_lock_order.cpp`).
+
+**Fixes in beta2:**
+1. The job-path call (`selectAsicDiff`) no longer takes the manager lock, so the lock order is consistent everywhere.
+2. **Start-up order.** The display, WiFi and web server now start before the multi-pool manager loads its pools.
+   The heavy multi-pool start-up no longer runs on the small main-task stack.
+3. **Boot-loop guard.** If 2 boots in a row end within 60 s (crash, watchdog or power loss), the 3rd boot
+   switches the multi-pool manager off and boots stock-like. Schedules are not applied, so the stock pools are used. This is **SAFE MODE**, shown as a
+   red banner on the Pools page, "SAFE MODE" on the LCD and `status.safe` in the API.
+4. **Lock watchdog.** If the pool-manager lock stays busy for 2 minutes, the miner enters SAFE MODE and restarts
+   by itself, instead of hanging.
+5. **Ways to clear the multi-pool settings** (multi-pool off, base profile and schedules cleared; pools 1–6 kept):
+   - hold **button 1 (GPIO14, the button that is not BOOT)** for 3 s while powering on;
+   - `/recovery` page → "Reset hcukOS multi-pool + schedules";
+   - Pools page → "Reset multi-pool settings (recovery)";
+   - API: `POST /api/v2/hc/recover`.
+   Saving the Pools or Schedules page again ends SAFE MODE.
+
+## New in beta2
+1. **Overflow ON/OFF toggle** (Pools page and every schedule profile):
+   - **ON** = beta1 behaviour: Pool 1 locked to a fixed TH/s, and the rest overflows to Pool 2.
+   - **OFF** = **percentage mode**: split the hashrate across pools 1–6 by percentage. Each pool has an on/off
+     switch and a slider. The values always add up to 100 (largest-remainder rounding). It can be set per schedule.
+2. **Dedicated backup per pool:**
+   - Each of pools 1–6 has its own backup endpoint (host, port, user, password, TLS, on/off).
+   - If a pool has no valid work for 90 s, it switches to its own backup. The LCD, API and UI show "On backup".
+3. **Offline redistribution:**
+   - If a pool and its backup are both down, its share is shared out across the live pools in proportion
+     (status "Redistributed").
+   - A pool on its backup, or offline, is re-checked every **15 min** (set on the Pools page, 1–240). Its share
+     returns when it is reachable again.
+   - The status is shown on the Pools page, in the API (`/api/v2/hc/status`, `/api/v2/hc/pools`) and on the LCD.
+4. **Custom LCD splash images** (new **Splash** page):
+   - Upload 1–5 images. The browser scales and crops them to 320×170.
+   - Choose *Default*, *Rotate* (one image per boot) or *Fixed*. "Restore default" removes them all.
+   - Images are stored in unused flash after the coredump partition (0xF30000–0xFB7000). The partition table is
+     unchanged, and OTA updates never overwrite the images.
+   - API: `GET /api/v2/hc/splash`, `POST /api/v2/hc/splash/<n>`, `/splash/<n>/delete`, `/splash/mode`, `/splash/reset`.
+5. **HashChaserUK brand theme** (navy / orange / gold, taken from the HashChaserUK banner):
+   - **Web UI:** a new default theme *hcukOS*. Gold replaces cyan and the orange highlights stay. The banner is in
+     the header. Stock themes can still be selected under the theme menu.
+   - **LCD:** the boot splash is the HashChaserUK banner and the stock NerdQX screens are recoloured in the same palette.
+6. **Redesigned LCD screens** (new, drawn by the firmware rather than labels added to stock screens). They are
+   shown after boot, and **button 1** cycles through them:
+   1. **Home:** total hashrate (large), W · J/TH · shares, HashChaserUK logo, hashrate-split bar per pool, and
+      chips for ASIC °C, VR °C, best (session) and IP.
+   2. **Pools / schedule:** active schedule (or base settings), MHz · mV, mode / lock, and one row per pool
+      (P#, LOCKED / OVERFLOW / nn % / BKP, name, TH/s, status: Online / Backup / Offline / Redist.).
+   3. **Temps:** ASIC and VR temperatures with bars, fan %, power, MHz, mV, efficiency, hashrate, fan RPM,
+      uptime and shares.
+   4. **Best shares:** all time, 1 year, 1 month, 1 week and 1 day, with UK date/time and pool.
+   5. Then the stock screens follow (mining dashboard → settings → BTC price → global stats) and it wraps back to
+      Home.
+   - New fonts are Orbitron and Rajdhani (SIL OFL 1.1).
+   - The schedule name, or "SAFE MODE", is in the header of every screen.
+
+## Not in beta2 / known limitations
+- The custom splash is the **boot** splash only. There is no "idle screen" splash rotation yet.
+- In percentage mode, each pool needs its own stratum connection (max 6). SV2 is still only used by the stock modes.
+- Splits follow the measured hashrate, so they move with hashrate noise and average out over minutes.
+- The GitHub "update" on the System page offers upstream releases, and installing one replaces hcukOS.
+
+---
+
+# beta1 (previous release, still included)
 
 hcukOS is a modified build of **NerdOS** (ESP-Miner-NerdQAxePlus) by **shufps** and contributors
 (https://github.com/shufps/ESP-Miner-NerdQAxePlus), which builds on ESP-Miner (Bitaxe/OSMU devs) and NerdAxe

@@ -118,6 +118,29 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
     });
   }
 
+  safeText(): string {
+    switch (this.status?.safe?.reason) {
+      case 'boot-loop': return 'the miner reset 3 times in a row without running 60 s';
+      case 'deadlock': return 'the stratum manager stopped responding and the miner restarted itself';
+      case 'button': return 'button 1 was held at power-up';
+      case 'recovery': return 'it was reset from the recovery page';
+      default: return 'a safety check tripped';
+    }
+  }
+
+  recover() {
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.recover(totp)),
+    ).subscribe({
+      next: () => {
+        this.restartRequired = true;
+        this.toastr.success('Multi-pool manager and schedules reset — restart to boot stock-like', 'Pools');
+        this.load();
+      },
+      error: e => this.toastr.danger('Reset failed: ' + e.message, 'Error'),
+    });
+  }
+
   restart() {
     this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code', { disableOtp: true }).pipe(
       switchMap(({ totp }: EnsureOtpResult) => this.systemService.restart('', totp)),

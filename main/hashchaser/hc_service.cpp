@@ -19,6 +19,7 @@
 #include "global_state.h"
 #include "hc_config.h"
 #include "hc_core.h"
+#include "hc_guard.h"
 #include "macros.h"
 #include "nvs_config.h"
 #include "stratum/stratum_manager_hc.h"
@@ -171,6 +172,7 @@ void bestToJson(JsonObject obj)
 // ---------------------------------------------------------------- schedules
 const char *activeScheduleName()
 {
+    if (safeMode()) return "SAFE MODE"; // shown on the LCD
     return s_activeName;
 }
 
@@ -201,6 +203,7 @@ void statusToJson(JsonObject obj)
     }
     obj["activeSchedule"] = activeScheduleIndex();
     obj["activeScheduleName"] = s_activeName;
+    guardToJson(obj["safe"].to<JsonObject>());
     Board *board = SYSTEM_MODULE.getBoard();
     if (board) {
         obj["frequency"] = board->getAsicFrequency();
@@ -246,7 +249,8 @@ static void evaluateSchedules(bool force)
 {
     time_t now = 0;
     time(&now);
-    int idx = findActiveSchedule(now);
+    // safe mode: no schedules (no frequency/voltage override, base settings only)
+    int idx = safeMode() ? -1 : findActiveSchedule(now);
     if (!force && idx == s_activeSched) return;
 
     // safety: never touch frequency/voltage while the board reports a fault (overheat,

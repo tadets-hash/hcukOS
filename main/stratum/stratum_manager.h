@@ -157,6 +157,13 @@ class StratumManager {
 
     // hcukOS: LCD role of a connection: -1 = not hcukOS, 0 = single pool, 1 = locked pool 1, 2 = overflow pool 2
     virtual int hcRole(int pool) { return -1; }
+    // hcukOS: non-blocking deadlock probe for the boot/lock guard (true = mutex was free)
+    bool lockProbe()
+    {
+        if (pthread_mutex_trylock(&m_mutex) != 0) return false;
+        pthread_mutex_unlock(&m_mutex);
+        return true;
+    }
     virtual bool isFallback() const { return false; }
 
     // verbose=false emits the slim legacy shape used by the v1 /api/system/info

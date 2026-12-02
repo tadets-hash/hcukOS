@@ -369,7 +369,10 @@ void scheduleToJson(const ScheduleCfg &s, JsonObject o)
 
 void loadState(HcState &st)
 {
-    st = HcState();
+    // reset in place: no large HcState temporary on the caller's stack
+    st.base = PoolProfile();
+    for (int i = 0; i < MAX_SCHEDULES; i++) st.sched[i] = ScheduleCfg();
+    st.numSched = 0;
     st.enabled = isEnabled();
     st.recheckMin = getRecheckMin();
 

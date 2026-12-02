@@ -42,6 +42,7 @@
 #include "stratum/stratum_manager_hc.h"
 #include "hashchaser/hc_config.h"
 #include "hashchaser/hc_service.h"
+#include "hashchaser/hc_guard.h"
 #include "hashchaser/hc_splash.h"
 #include "system.h"
 #include "wifi_health.h"
@@ -261,6 +262,9 @@ extern "C" void app_main(void)
     // migrate config
     Config::migrate_config();
 
+    // hcukOS: recovery button + boot-loop guard, before any stratum / hcukOS code runs
+    hc::guardEarly();
+
     // hcukOS: load best-share history (internal RAM, before PSRAM-stack tasks run)
     hc::serviceInit();
     // hcukOS: custom boot splash (flash read on the internal-RAM main task, before the display init)
@@ -360,6 +364,7 @@ extern "C" void app_main(void)
         xTaskCreatePSRAM(SYSTEM_MODULE.taskWrapper, "SYSTEM_task", 4096, &SYSTEM_MODULE, 3, NULL);
         xTaskCreatePSRAM(POWER_MANAGEMENT_MODULE.taskWrapper, "power mangement", 8192, (void *) &POWER_MANAGEMENT_MODULE, 10, NULL);
         SYSTEM_MODULE.setStartupDone();
+        hc::guardStart();
 
         can_init(board->getCanTxPin(), board->getCanRxPin());
 
@@ -388,7 +393,11 @@ extern "C" void app_main(void)
             vTaskSuspend(NULL);
         }
 
-        STRATUM_MANAGER->loadSettings();
+        // hcukOS: the multi-pool manager loads its profile only after the display, WiFi and web
+        // server are up (see below). Stock managers load here exactly as upstream.
+        if (STRATUM_MANAGER->hcRole(0) < 0) {
+            STRATUM_MANAGER->loadSettings();
+        }
 
         SYSTEM_MODULE.init();
         SYSTEM_MODULE.initDisplay();
@@ -401,6 +410,7 @@ extern "C" void app_main(void)
         xTaskCreatePSRAM(SYSTEM_MODULE.taskWrapper, "SYSTEM_task", 4096, &SYSTEM_MODULE, 3, NULL);
         xTaskCreatePSRAM(POWER_MANAGEMENT_MODULE.taskWrapper, "power mangement", 8192, (void *) &POWER_MANAGEMENT_MODULE, 10, NULL);
         SYSTEM_MODULE.setStartupDone();
+        hc::guardStart();
 
         setup_network(board->hasEthernet());
 
@@ -410,6 +420,11 @@ extern "C" void app_main(void)
         if (username && username[0] != '\0') {
             // wifi is connected, switch the AP off (no-op if already done by NetworkManager)
             NETWORK.shutdownApOnce();
+
+            // hcukOS: deferred multi-pool profile load (display + web server are already running)
+            if (STRATUM_MANAGER->hcRole(0) >= 0) {
+                STRATUM_MANAGER->loadSettings();
+            }
 
             // start the discord alerter early
             discordAlerter.start();

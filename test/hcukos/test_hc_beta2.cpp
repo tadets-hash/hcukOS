@@ -182,6 +182,40 @@ int main()
     CHECK(clampRecheckMin(0) == 15 && clampRecheckMin(-3) == 15 && clampRecheckMin(1) == 1 && clampRecheckMin(999) == 240);
     CHECK(std::string(poolStatusName(ST_REDISTRIBUTED)) == "redistributed" && std::string(poolStatusName(ST_ON_BACKUP)) == "on_backup");
 
+    // --- boot-loop guard (beta1 field report)
+    CHECK(bootGuardNext(0) == 1 && bootGuardNext(2) == 3 && bootGuardNext(250) == 250 && bootGuardNext(255) == 250);
+    CHECK(!bootGuardTrip(1) && !bootGuardTrip(2) && bootGuardTrip(3) && bootGuardTrip(9));
+    {   // three early resets in a row trip; a healthy run in between resets the count
+        uint8_t cnt = 0; int trips = 0;
+        for (int boot = 0; boot < 3; boot++) { cnt = bootGuardNext(cnt); if (bootGuardTrip(cnt)) { trips++; cnt = 0; } }
+        CHECK(trips == 1 && cnt == 0);
+        cnt = 0; trips = 0;
+        for (int boot = 0; boot < 6; boot++) {
+            cnt = bootGuardNext(cnt); if (bootGuardTrip(cnt)) { trips++; cnt = 0; }
+            if (boot % 2 == 1) cnt = 0; // every second boot ran healthily for 60 s
+        }
+        CHECK(trips == 0);
+    }
+    {   // health gate: needs 60 s uptime AND a free manager lock, fires once
+        HealthGate g;
+        CHECK(!g.step(59LL * 1000000, true));
+        CHECK(!g.step(61LL * 1000000, false));
+        CHECK(g.step(62LL * 1000000, true));
+        CHECK(!g.step(70LL * 1000000, true));
+    }
+    {   // lock watch: short holds are fine, 120 s stuck = deadlock
+        LockWatch w; w.init(0);
+        int64_t s = 1000000;
+        CHECK(!w.step(2 * s, false));
+        CHECK(!w.step(4 * s, true));           // got it again
+        CHECK(!w.step(100 * s, false));        // 96 s stuck
+        CHECK(w.freeWithin(12 * s, 10 * s) && !w.freeWithin(20 * s, 10 * s));
+        CHECK(!w.step(123 * s, false));        // 119 s
+        CHECK(w.step(124 * s, false));         // 120 s -> deadlock
+        CHECK(!w.step(125 * s, true));         // recovers
+    }
+    CHECK(strcmp(safeReasonName(SAFE_DEADLOCK), "deadlock") == 0 && safeReasonName(SAFE_NONE)[0] == 0);
+
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

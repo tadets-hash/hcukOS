@@ -19,14 +19,11 @@ StratumManagerHC::StratumManagerHC() : StratumManagerDualPool()
 {
     m_numConn = STRATUM_MAX_CONN;
     for (int i = 0; i < STRATUM_MAX_CONN; i++) m_poolSlot[i] = -1;
-    hc::HcState st;
-    hc::loadState(st);
-    PThreadGuard lock(m_mutex);
-    m_recheckUs = (int64_t) hc::clampRecheckMin(st.recheckMin) * 60LL * 1000000LL;
-    buildChannels(st.base);
-    // replace the stock configs created by the base class before tasks are created
-    for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) reloadConfig(ch);
-    ESP_LOGI(TAG, "hcukOS multi-pool manager (mode %d, %d connection(s))", (int) m_profile.mode, (int) m_activeCount);
+    // Nothing heavy here: this runs on the small main-task stack before the display is up. The NVS
+    // profile is loaded by the first loadSettings() call, which main.cpp makes after the display, WiFi
+    // and web server have started (beta1 field report: a bad multi-pool start must never take the
+    // LCD and web UI down with it).
+    ESP_LOGI(TAG, "hcukOS multi-pool manager created (profile loaded after network start)");
 }
 
 float StratumManagerHC::expectedStockGh()
@@ -181,9 +178,21 @@ void StratumManagerHC::loadSettings()
 {
     // settings saved on the stock page (slots 1/2) or the pools page
     hc::PoolProfile p;
+    bool loaded;
     {
         PThreadGuard lock(m_mutex);
         p = m_profile;
+        loaded = m_loaded;
+    }
+    if (!loaded) {
+        hc::HcState *st = new hc::HcState(); // heap: holds all schedules
+        hc::loadState(*st);
+        p = st->base;
+        int rchk = st->recheckMin;
+        delete st;
+        PThreadGuard lock(m_mutex);
+        m_recheckUs = (int64_t) hc::clampRecheckMin(rchk) * 60LL * 1000000LL;
+        m_loaded = true;
     }
     applyProfile(p);
 }

@@ -82,3 +82,6 @@ $hc-navy-2: #13294b;
 .hc-file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .mt-2 { margin-top: .5rem; }
 .mt-3 { margin-top: 1rem; }
+
+// safe-mode banner (boot-loop / deadlock guard)
+.hc-safe { margin-bottom: 1rem; padding: .75rem 1rem; border-radius: 8px; border: 1px solid #ff3d71; background: rgba(255, 61, 113, .12); }

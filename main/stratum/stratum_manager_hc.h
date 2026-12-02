@@ -41,6 +41,7 @@ class StratumManagerHC : public StratumManagerDualPool {
     int m_preset[STRATUM_MAX_CONN] = {0};  // preset share (permille) of the active connections
     int m_eff[STRATUM_MAX_CONN] = {0};     // effective share (permille) after redistribution
     volatile int m_activeCount = 0;
+    bool m_loaded = false; // NVS profile loaded (deferred until after display/WiFi/web start)
     uint32_t m_gen = 0;
     int64_t m_recheckUs = 15LL * 60LL * 1000000LL;
     hc::WeightedPicker m_picker;

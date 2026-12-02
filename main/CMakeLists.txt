@@ -69,6 +69,7 @@ SRCS
     "./hashchaser/hc_config.cpp"
     "./hashchaser/hc_service.cpp"
     "./hashchaser/hc_splash.cpp"
+    "./hashchaser/hc_guard.cpp"
     "./http_server/handler_hc.cpp"
     "./stratum/stratum_transport_noise.cpp"
     "./stratum/stratum_task_v2.cpp"

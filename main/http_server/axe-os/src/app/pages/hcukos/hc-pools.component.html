@@ -1,4 +1,9 @@
 <div class="hc-page" *ngIf="loaded; else loadingTpl">
+  <div *ngIf="status?.safe?.safeMode" class="hc-safe">
+    <b>hcukOS safe mode:</b> the multi-pool manager and schedules were switched off because {{ safeText() }}.
+    The miner is running stock-like. Check your pools, then tick Enable and save to turn it back on
+    (saving leaves safe mode).
+  </div>
   <div class="hc-grid">
     <nb-card class="hc-card">
       <nb-card-header class="hc-title">hcukOS multi-pool</nb-card-header>
@@ -42,6 +47,12 @@
         </div>
         <div class="mt-2" *ngIf="restartRequired">
           <button nbButton size="small" status="danger" (click)="restart()">Restart now</button>
+        </div>
+        <div class="mt-2">
+          <button nbButton size="tiny" ghost status="basic" (click)="recover()"
+                  title="Switches the multi-pool manager off and clears the hcukOS profile and schedules. Pool slots, backups and best shares are kept.">
+            Reset multi-pool settings (recovery)
+          </button>
         </div>
       </nb-card-body>
     </nb-card>

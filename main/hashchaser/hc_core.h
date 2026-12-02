@@ -433,4 +433,64 @@ struct BestStore {
     }
 };
 
+// ---------------------------------------------------------------- boot-loop guard (beta2, from the beta1 field report)
+// Every boot increments a counter in NVS; it is cleared once the miner has run healthily for
+// BOOTGUARD_STABLE_US. When the counter reaches BOOTGUARD_LIMIT (3 resets/hangs in a row that never
+// got 60 s of healthy uptime) the multi-pool manager and schedules are switched off and the miner
+// boots stock-like ("safe mode").
+static const int BOOTGUARD_LIMIT = 3;
+static const int64_t BOOTGUARD_STABLE_US = 60LL * 1000000LL;
+// the stratum manager mutex is only ever held for short, non-blocking sections; not getting it for
+// this long means a deadlock (the beta1 bug), so the guard forces safe mode and restarts.
+static const int64_t LOCK_STUCK_US = 120LL * 1000000LL;
+
+enum SafeReason : uint8_t {
+    SAFE_NONE = 0,
+    SAFE_BOOTLOOP = 1, // repeated early resets
+    SAFE_BUTTON = 2,   // button 1 held at power-up: hcukOS settings cleared
+    SAFE_DEADLOCK = 3, // stratum manager lock stuck, forced restart
+    SAFE_API = 4       // cleared from the recovery page / API
+};
+
+inline const char *safeReasonName(int r)
+{
+    switch (r) {
+    case SAFE_BOOTLOOP: return "boot-loop";
+    case SAFE_BUTTON: return "button";
+    case SAFE_DEADLOCK: return "deadlock";
+    case SAFE_API: return "recovery";
+    default: return "";
+    }
+}
+
+// counter value to store at boot (saturating) and whether this boot must enter safe mode
+inline uint8_t bootGuardNext(uint8_t stored) { return stored >= 250 ? 250 : (uint8_t) (stored + 1); }
+inline bool bootGuardTrip(uint8_t afterIncrement) { return afterIncrement >= BOOTGUARD_LIMIT; }
+
+// healthy = enough uptime and (if a pool manager exists) its lock was free recently
+struct HealthGate {
+    bool marked = false;
+    // returns true exactly once, when the boot counter should be cleared
+    bool step(int64_t uptimeUs, bool lockFreeRecently)
+    {
+        if (marked || uptimeUs < BOOTGUARD_STABLE_US || !lockFreeRecently) return false;
+        marked = true;
+        return true;
+    }
+};
+
+// deadlock detector for a mutex that is polled with trylock
+struct LockWatch {
+    int64_t lastFreeUs = 0;
+    void init(int64_t now) { lastFreeUs = now; }
+    // returns true when the lock has not been obtainable for LOCK_STUCK_US
+    bool step(int64_t now, bool gotLock)
+    {
+        if (gotLock) lastFreeUs = now;
+        return now - lastFreeUs >= LOCK_STUCK_US;
+    }
+    bool freeWithin(int64_t now, int64_t us) const { return now - lastFreeUs <= us; }
+};
+
+
 } // namespace hc

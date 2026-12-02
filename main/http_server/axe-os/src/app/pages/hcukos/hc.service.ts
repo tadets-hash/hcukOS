@@ -40,6 +40,7 @@ export interface HcStatus {
   lockedMode?: boolean; lockGh?: number; pool1Permille?: number; activeSlots?: number[];
   pool1Gh?: number; pool2Gh?: number;
   mode?: number; overflowOn?: boolean; recheckMin?: number; pools?: HcPoolStatus[];
+  safe?: { safeMode: boolean; reason: string; bootCount: number };
 }
 export interface HcShare { diff: number; ts: number; pool: number; slot: number; }
 export interface HcBest {
@@ -72,6 +73,9 @@ export class HcService {
   }
   saveSchedules(body: any, totp?: string) {
     return this.http.post<any>('/api/v2/hc/schedules', body, { headers: this.headers(totp) });
+  }
+  recover(totp?: string) {
+    return this.http.post<any>('/api/v2/hc/recover', {}, { headers: this.headers(totp) });
   }
   resetBest(totp?: string) {
     return this.http.post<any>('/api/v2/hc/best/reset', {}, { headers: this.headers(totp) });

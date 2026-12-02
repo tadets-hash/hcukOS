@@ -12,6 +12,7 @@
 #include "../hashchaser/hc_config.h"
 #include "../hashchaser/hc_service.h"
 #include "../hashchaser/hc_splash.h"
+#include "../hashchaser/hc_guard.h"
 #include "../stratum/stratum_manager_hc.h"
 #include "handler_hc.h"
 #include "http_cors.h"
@@ -200,6 +201,15 @@ esp_err_t POST_hc(httpd_req_t *req)
         }
     }
 
+    // recovery: multi-pool manager off, hcukOS profile + schedules cleared, restart required
+    if (pathIs(p, "recover")) {
+        hc::recoveryClear(hc::SAFE_API);
+        resp["ok"] = true;
+        resp["restartRequired"] = true;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
+    }
+
     if (pathIs(p, "best/reset")) {
         hc::bestReset();
         resp["ok"] = true;
@@ -264,6 +274,7 @@ esp_err_t POST_hc(httpd_req_t *req)
     }
 
     Config::flush();
+    hc::safeClear(); // the user saved hcukOS settings again: leave safe mode
     if (STRATUM_MANAGER && pathIs(p, "pools")) {
         STRATUM_MANAGER->loadSettings();
     }

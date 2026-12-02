@@ -464,6 +464,28 @@ void UI::settingsScreenInit(void)
     lv_obj_set_style_text_align(ui_lbPoolNr, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_font(ui_lbPoolNr, &ui_font_OpenSansBold14, LV_PART_MAIN | LV_STATE_DEFAULT);
 
+    // hcukOS: pool role next to the pool number, schedule name in the title bar
+    ui_lbHcRole = lv_label_create(ui_SettingsScreen);
+    lv_obj_set_width(ui_lbHcRole, LV_SIZE_CONTENT);
+    lv_obj_set_height(ui_lbHcRole, LV_SIZE_CONTENT);
+    lv_obj_set_x(ui_lbHcRole, 226);
+    lv_obj_set_y(ui_lbHcRole, -46);
+    lv_obj_set_align(ui_lbHcRole, LV_ALIGN_LEFT_MID);
+    lv_label_set_text(ui_lbHcRole, "");
+    lv_obj_set_style_text_color(ui_lbHcRole, lv_color_hex(0xFF9A1F), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_lbHcRole, &lv_font_montserrat_10, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_lbHcSched = lv_label_create(ui_SettingsScreen);
+    lv_obj_set_width(ui_lbHcSched, 82);
+    lv_obj_set_height(ui_lbHcSched, LV_SIZE_CONTENT);
+    lv_obj_set_x(ui_lbHcSched, 92);
+    lv_obj_set_y(ui_lbHcSched, 6);
+    lv_obj_set_align(ui_lbHcSched, LV_ALIGN_TOP_LEFT);
+    lv_label_set_long_mode(ui_lbHcSched, LV_LABEL_LONG_DOT);
+    lv_label_set_text(ui_lbHcSched, "");
+    lv_obj_set_style_text_color(ui_lbHcSched, lv_color_hex(0x3FD5E0), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_lbHcSched, &lv_font_montserrat_10, LV_PART_MAIN | LV_STATE_DEFAULT);
+
     ui_lbVcoreSet = lv_label_create(ui_SettingsScreen);
     lv_obj_set_width(ui_lbVcoreSet, LV_SIZE_CONTENT);  /// 1
     lv_obj_set_height(ui_lbVcoreSet, LV_SIZE_CONTENT); /// 1

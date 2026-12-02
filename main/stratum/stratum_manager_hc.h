@@ -43,6 +43,7 @@ class StratumManagerHC : public StratumManagerDualPool {
     void getManagerInfoJson(JsonObject &obj, bool verbose) override;
 
     bool isLockedMode();
+    int hcRole(int pool) override;
     int getActiveSlot(int ch);
     float getLockGh();
     int getPermille0();

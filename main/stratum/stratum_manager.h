@@ -148,6 +148,9 @@ class StratumManager {
     void reconnectAll();
 
     virtual bool isDualPool() const { return false; }
+
+    // hcukOS: LCD role of a connection: -1 = not hcukOS, 0 = single pool, 1 = locked pool 1, 2 = overflow pool 2
+    virtual int hcRole(int pool) { return -1; }
     virtual bool isFallback() const { return false; }
 
     // verbose=false emits the slim legacy shape used by the v1 /api/system/info

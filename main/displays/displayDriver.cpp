@@ -1,3 +1,4 @@
+#include "../hashchaser/hc_service.h"
 #include <inttypes.h>
 #include <stdio.h>
 
@@ -934,6 +935,15 @@ void DisplayDriver::updateCurrentSettings(int pool)
 
     snprintf(strData, sizeof(strData), "%d", board->getAsicFrequency());
     lv_label_set_text(m_ui->ui_lbFreqSet, strData); // Update label
+
+    // hcukOS: pool role + active schedule
+    if (m_ui->ui_lbHcRole) {
+        int role = STRATUM_MANAGER->hcRole(pool);
+        lv_label_set_text(m_ui->ui_lbHcRole, role == 1 ? "LOCKED" : (role == 2 ? "OVERFLOW" : ""));
+    }
+    if (m_ui->ui_lbHcSched) {
+        lv_label_set_text(m_ui->ui_lbHcSched, hc::activeScheduleName());
+    }
 
     snprintf(strData, sizeof(strData), "%d", board->getAsicVoltageMillis());
     lv_label_set_text(m_ui->ui_lbVcoreSet, strData); // Update label

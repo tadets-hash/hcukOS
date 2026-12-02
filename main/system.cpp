@@ -308,8 +308,14 @@ void System::task() {
         // toggle
         toggle = 1-toggle;
 
-        m_display->updateGlobalState(toggle);
-        m_display->updateCurrentSettings(toggle);
+        // hcukOS: in single-pool mode only show pool 1 (pool 2 is idle)
+        int shownPool = toggle;
+        if (STRATUM_MANAGER && STRATUM_MANAGER->hcRole(0) == 0) {
+            shownPool = 0;
+        }
+
+        m_display->updateGlobalState(shownPool);
+        m_display->updateCurrentSettings(shownPool);
         m_display->refreshScreen();
 
         pushHistory();

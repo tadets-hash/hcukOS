@@ -251,3 +251,9 @@ void StratumManagerHC::getManagerInfoJson(JsonObject &obj, bool verbose)
     h["lockGh"] = effectiveLockGhLocked();
     h["pool1Permille"] = m_permille0;
 }
+
+int StratumManagerHC::hcRole(int pool)
+{
+    if (!isLockedMode()) return 0;
+    return pool == 0 ? 1 : 2;
+}

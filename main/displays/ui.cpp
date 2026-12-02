@@ -6,6 +6,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "../macros.h"
+#include "../hashchaser/hc_splash.h"
 
 
 #pragma GCC diagnostic ignored "-Wdeprecated-enum-enum-conversion"
@@ -53,7 +54,9 @@ void UI::splash1ScreenInit(void)
     lv_obj_clear_flag(ui_Splash1, LV_OBJ_FLAG_SCROLLABLE); /// Flags
 
     ui_imgSplash1 = lv_img_create(ui_Splash1);
-    lv_img_set_src(ui_imgSplash1, m_theme->getInitscreen2());
+    // hcukOS: user uploaded boot splash (chosen + loaded at boot), else the theme's (hcukOS brand) splash
+    const lv_img_dsc_t *customSplash = hc::splashImage();
+    lv_img_set_src(ui_imgSplash1, customSplash ? customSplash : m_theme->getInitscreen2());
     lv_obj_set_width(ui_imgSplash1, LV_SIZE_CONTENT);  /// 1
     lv_obj_set_height(ui_imgSplash1, LV_SIZE_CONTENT); /// 1
     lv_obj_set_align(ui_imgSplash1, LV_ALIGN_CENTER);
@@ -65,7 +68,7 @@ void UI::splash1ScreenInit(void)
     // Liberar memoria de imágenes no utilizadas
     lv_img_cache_invalidate_src(m_theme->getSplashscreen2());
 
-    addInitScreenOverlays();
+    if (!customSplash) addInitScreenOverlays();
 }
 
 void UI::splash2ScreenInit(void)
@@ -472,7 +475,7 @@ void UI::settingsScreenInit(void)
     lv_obj_set_y(ui_lbHcRole, -46);
     lv_obj_set_align(ui_lbHcRole, LV_ALIGN_LEFT_MID);
     lv_label_set_text(ui_lbHcRole, "");
-    lv_obj_set_style_text_color(ui_lbHcRole, lv_color_hex(0xFF9A1F), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_color(ui_lbHcRole, lv_color_hex(0xF26A1B), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_font(ui_lbHcRole, &lv_font_montserrat_10, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_lbHcSched = lv_label_create(ui_SettingsScreen);
@@ -483,7 +486,7 @@ void UI::settingsScreenInit(void)
     lv_obj_set_align(ui_lbHcSched, LV_ALIGN_TOP_LEFT);
     lv_label_set_long_mode(ui_lbHcSched, LV_LABEL_LONG_DOT);
     lv_label_set_text(ui_lbHcSched, "");
-    lv_obj_set_style_text_color(ui_lbHcSched, lv_color_hex(0x3FD5E0), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_color(ui_lbHcSched, lv_color_hex(0xD3A049), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_font(ui_lbHcSched, &lv_font_montserrat_10, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_lbVcoreSet = lv_label_create(ui_SettingsScreen);

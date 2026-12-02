@@ -221,8 +221,9 @@ class MiningInfoV1 : public MiningInfoBase {
 };
 
 // Global mining info instances - one per pool slot
-static MiningInfoV1 s_miningInfoV1[2] = {MiningInfoV1{}, MiningInfoV1{}};
-MiningInfoBase* miningInfo[2] = {&s_miningInfoV1[0], &s_miningInfoV1[1]};
+static MiningInfoV1 s_miningInfoV1[STRATUM_MAX_CONN] = {};
+MiningInfoBase* miningInfo[STRATUM_MAX_CONN] = {&s_miningInfoV1[0], &s_miningInfoV1[1], &s_miningInfoV1[2],
+                                               &s_miningInfoV1[3], &s_miningInfoV1[4], &s_miningInfoV1[5]};
 
 #define min(a, b) ((a < b) ? (a) : (b))
 #define max(a, b) ((a > b) ? (a) : (b))
@@ -322,7 +323,7 @@ void create_jobs_task(void *pvParameters)
         return;
     }
 
-    uint32_t last_ntime[2]{0};
+    uint32_t last_ntime[STRATUM_MAX_CONN]{0};
     uint64_t last_submit_time = 0;
     uint32_t extranonce_2 = 0;
 
@@ -357,7 +358,13 @@ void create_jobs_task(void *pvParameters)
 
         // select pool to mine for
         active_pool = STRATUM_MANAGER->getNextActivePool();
-        active_pool_str = active_pool ? "Sec" : "Pri";
+        if (active_pool < 0 || active_pool >= STRATUM_MAX_CONN) {
+            active_pool = 0;
+        }
+        {
+            static const char *poolStr[STRATUM_MAX_CONN] = {"Pri", "Sec", "P3", "P4", "P5", "P6"};
+            active_pool_str = poolStr[active_pool];
+        }
 
         { // scope for mutex
             PThreadGuard g(current_stratum_job_mutex);

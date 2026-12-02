@@ -1,4 +1,5 @@
 #include "../hashchaser/hc_service.h"
+#include "../stratum/stratum_manager_hc.h"
 #include <inttypes.h>
 #include <stdio.h>
 
@@ -920,7 +921,13 @@ void DisplayDriver::updateCurrentSettings(int pool)
         lv_label_set_text(m_ui->ui_lbPoolSet, strData); // Update label
         snprintf(strData, sizeof(strData), "%d", manager->getPoolPort(pool));
         lv_label_set_text(m_ui->ui_lbPortSet, strData); // Update label
-        snprintf(strData, sizeof(strData), "%d", pool + 1);
+        int poolNr = pool + 1;
+        if (STRATUM_MANAGER->hcRole(pool) >= 0) {
+            // hcukOS: show the pool number (1..6) the connection serves
+            int slot = static_cast<StratumManagerHC *>(STRATUM_MANAGER)->getActiveSlot(pool);
+            if (slot >= 0) poolNr = slot + 1;
+        }
+        snprintf(strData, sizeof(strData), "%d", poolNr);
         lv_label_set_text(m_ui->ui_lbPoolNr, strData);
     }
 
@@ -939,7 +946,29 @@ void DisplayDriver::updateCurrentSettings(int pool)
     // hcukOS: pool role + active schedule
     if (m_ui->ui_lbHcRole) {
         int role = STRATUM_MANAGER->hcRole(pool);
-        lv_label_set_text(m_ui->ui_lbHcRole, role == 1 ? "LOCKED" : (role == 2 ? "OVERFLOW" : ""));
+        char roleStr[20] = "";
+        if (role >= 0) {
+            auto *hcm = static_cast<StratumManagerHC *>(STRATUM_MANAGER);
+            int slot = hcm->getActiveSlot(pool);
+            int eff = 0;
+            bool onBackup = false;
+            int st = slot >= 0 ? hcm->slotStatus(slot, &eff, &onBackup) : hc::ST_IDLE;
+            // locked/overflow use the pool the connection serves; status from that pool
+            if (st == hc::ST_REDISTRIBUTED) {
+                snprintf(roleStr, sizeof(roleStr), "REDIST");
+            } else if (st == hc::ST_OFFLINE) {
+                snprintf(roleStr, sizeof(roleStr), "OFFLINE");
+            } else if (role == 1) {
+                snprintf(roleStr, sizeof(roleStr), onBackup ? "LOCK BKP" : "LOCKED");
+            } else if (role == 2) {
+                snprintf(roleStr, sizeof(roleStr), onBackup ? "OVFL BKP" : "OVERFLOW");
+            } else if (role == 3) {
+                snprintf(roleStr, sizeof(roleStr), onBackup ? "%d%% BKP" : "%d%%", (eff + 5) / 10);
+            } else if (onBackup) {
+                snprintf(roleStr, sizeof(roleStr), "BACKUP");
+            }
+        }
+        lv_label_set_text(m_ui->ui_lbHcRole, roleStr);
     }
     if (m_ui->ui_lbHcSched) {
         lv_label_set_text(m_ui->ui_lbHcSched, hc::activeScheduleName());

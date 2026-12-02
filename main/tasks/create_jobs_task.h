@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "stratum/stratum_api.h"
+#include "stratum/stratum_limits.h"
 #include "mining.h"
 
 /**
@@ -27,7 +28,7 @@ class MiningInfoBase {
 };
 
 // Global mining info instances - one per pool slot, protocol-polymorphic
-extern MiningInfoBase* miningInfo[2];
+extern MiningInfoBase* miningInfo[STRATUM_MAX_CONN];
 
 // Mutex for protecting miningInfo access
 extern pthread_mutex_t current_stratum_job_mutex;

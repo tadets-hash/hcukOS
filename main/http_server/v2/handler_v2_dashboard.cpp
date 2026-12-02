@@ -155,6 +155,7 @@ esp_err_t GET_V2_dashboard(httpd_req_t *req)
         JsonArray pools = stratum["pools"].as<JsonArray>();
         for (int i = 0; i < (int) pools.size() && i < 2; i++) {
             JsonObject pool = pools[i].as<JsonObject>();
+            if (!pool["host"].isNull()) continue; // hcukOS manager reports its own endpoints
             pool["host"] = urls[i];
             pool["port"] = ports[i];
             pool["user"] = users[i];

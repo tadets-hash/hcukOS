@@ -13,6 +13,8 @@
 
 #define DIFF_STRING_SIZE 12
 
+#include "stratum_limits.h"
+
 /**
  * @brief StratumManager handles pool selection, connection management, and failover.
  */
@@ -45,9 +47,9 @@ class StratumManager {
     PoolMode m_poolmode;                                 // default FAILOVER
     uint64_t m_lastSubmitResponseTimestamp = 0;              ///< Timestamp of last submitted share response
 
-    StratumTaskBase *m_stratumTasks[2]{};                    ///< Primary and secondary Stratum tasks
-    PingTask *m_pingTasks[2]{};
-    StratumConfig *m_stratumConfig[2]{};
+    StratumTaskBase *m_stratumTasks[STRATUM_MAX_CONN]{};                    ///< Primary and secondary Stratum tasks
+    PingTask *m_pingTasks[STRATUM_MAX_CONN]{};
+    StratumConfig *m_stratumConfig[STRATUM_MAX_CONN]{};
 
     uint32_t m_totalFoundBlocks = 0;
     uint32_t m_foundBlocks = 0;
@@ -60,14 +62,18 @@ class StratumManager {
     bool m_initialized = false;
 
     // Coinbase decoder: extranonce state per pool + decoded result + verification
-    char *m_extranonce1[2]{};
-    int m_extranonce2_len[2]{};
-    coinbase_result_t m_coinbaseResult[2]{};
-    bool m_verificationOk[2]{};
-    uint32_t m_verificationFailCount[2]{};
-    uint32_t m_verificationCheckCount[2]{};
+    char *m_extranonce1[STRATUM_MAX_CONN]{};
+    int m_extranonce2_len[STRATUM_MAX_CONN]{};
+    coinbase_result_t m_coinbaseResult[STRATUM_MAX_CONN]{};
+    bool m_verificationOk[STRATUM_MAX_CONN]{};
+    uint32_t m_verificationFailCount[STRATUM_MAX_CONN]{};
+    uint32_t m_verificationCheckCount[STRATUM_MAX_CONN]{};
     // "" = not blocked, "address_not_found", "fee_exceeded"
-    const char *m_verifyBlockedReason[2]{nullptr, nullptr};
+    const char *m_verifyBlockedReason[STRATUM_MAX_CONN]{};
+
+    // number of stratum connections this manager runs (stock: 2, hcukOS: 6)
+    int m_numConn = 2;
+    static int cidx(int pool) { return (pool >= 0 && pool < STRATUM_MAX_CONN) ? pool : 0; }
 
     void processCoinbase(int pool, const mining_notify *notify);
     void processCoinbase(int pool, const char *coinbase_1_hex, const char *coinbase_2_hex,
@@ -213,52 +219,54 @@ class StratumManager {
 
     coinbase_result_t getCoinbaseResult(int pool) {
         PThreadGuard lock(m_mutex);
-        return m_coinbaseResult[pool & 1];
+        return m_coinbaseResult[cidx(pool)];
     }
 
     void setCoinbaseResult(int pool, const coinbase_result_t &result) {
         PThreadGuard lock(m_mutex);
-        m_coinbaseResult[pool & 1] = result;
-        runVerification(pool & 1);
+        m_coinbaseResult[cidx(pool)] = result;
+        runVerification(cidx(pool));
     }
 
     bool getVerificationOk(int pool) {
         PThreadGuard lock(m_mutex);
-        return m_verificationOk[pool & 1];
+        return m_verificationOk[cidx(pool)];
     }
 
     uint32_t getVerificationFailCount(int pool) {
         PThreadGuard lock(m_mutex);
-        return m_verificationFailCount[pool & 1];
+        return m_verificationFailCount[cidx(pool)];
     }
 
     uint32_t getVerificationCheckCount(int pool) {
         PThreadGuard lock(m_mutex);
-        return m_verificationCheckCount[pool & 1];
+        return m_verificationCheckCount[cidx(pool)];
     }
 
     void rerunVerification(int pool) {
         PThreadGuard lock(m_mutex);
-        runVerification(pool & 1);
+        runVerification(cidx(pool));
     }
 
     void resetVerificationStats(int pool) {
         PThreadGuard lock(m_mutex);
-        m_verificationCheckCount[pool & 1] = 0;
-        m_verificationFailCount[pool & 1] = 0;
+        m_verificationCheckCount[cidx(pool)] = 0;
+        m_verificationFailCount[cidx(pool)] = 0;
     }
 
-    bool isVerifyBlocked(int pool) const { return m_verifyBlockedReason[pool & 1] != nullptr; }
-    const char *getVerifyBlockedReason(int pool) const { return m_verifyBlockedReason[pool & 1]; }
+    bool isVerifyBlocked(int pool) const { return m_verifyBlockedReason[cidx(pool)] != nullptr; }
+    const char *getVerifyBlockedReason(int pool) const { return m_verifyBlockedReason[cidx(pool)]; }
 
     void clearVerifyBlocked(int pool) {
-        m_verifyBlockedReason[pool & 1] = nullptr;
+        m_verifyBlockedReason[cidx(pool)] = nullptr;
     }
 
     virtual int getCompatPingPoolIndex() = 0;
 
+    int getNumConnections() const { return m_numConn; }
+
     PingTask *getPingTask(int i) {
-        return m_pingTasks[i];
+        return m_pingTasks[cidx(i)];
     }
 };
 

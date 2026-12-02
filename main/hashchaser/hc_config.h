@@ -1,4 +1,4 @@
-// HashChaser beta1 - pool slots, pool profiles and schedules stored in the flat JSON config
+// hcukOS (HashChaser) beta2 - pool slots, pool profiles and schedules stored in the flat JSON config
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
@@ -22,14 +22,18 @@ struct SlotCfg {
 };
 
 void loadSlot(int slot, SlotCfg &out);
+// beta2: dedicated backup of a pool (keys hc_b<n>_*); out.enabled = backup toggle
+void loadBackup(int slot, SlotCfg &out);
+bool backupUsable(int slot);
 void freeSlot(SlotCfg &s);
 // applies only the fields present in obj; password "" with key "keepPass" ignored
 void saveSlot(int slot, JsonObjectConst obj);
 void slotToJson(int slot, JsonObject obj, bool includePassword);
 
 enum PoolModeHC : uint8_t {
-    MODE_SINGLE = 0, // pool 1 + backups (stock-like)
-    MODE_LOCKED = 1  // pool 1 locked hashrate + overflow pool 2, each with own backups
+    MODE_SINGLE = 0,  // pool 1 + backups (stock-like)
+    MODE_LOCKED = 1,  // overflow ON: pool 1 locked hashrate + overflow pool 2, each with own backups
+    MODE_PERCENT = 2  // overflow OFF: weighted split across pools 1-6 by percentage
 };
 
 struct PoolProfile {
@@ -39,6 +43,9 @@ struct PoolProfile {
     int8_t pBackups[MAX_BACKUPS] = {1, -1, -1, -1};
     int8_t overflow = 2;
     int8_t oBackups[MAX_BACKUPS] = {-1, -1, -1, -1};
+    // beta2 percentage mode: per-pool share (normalised to sum 100 over enabled pools) + on/off
+    uint8_t pct[NUM_POOLS] = {100, 0, 0, 0, 0, 0};
+    uint8_t onMask = 0x01;
 };
 
 struct ScheduleCfg {
@@ -58,7 +65,11 @@ struct HcState {
     PoolProfile base;
     ScheduleCfg sched[MAX_SCHEDULES];
     int numSched = 0;
+    int recheckMin = RECHECK_DEFAULT_MIN; // hc_rchk: offline / backup recheck interval (minutes)
 };
+
+int getRecheckMin();
+void setRecheckMin(int m);
 
 bool isEnabled();
 void setEnabled(bool en);

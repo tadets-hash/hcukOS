@@ -1,4 +1,4 @@
-// HashChaser beta1 - pure logic helpers (no ESP-IDF dependencies, host unit-testable)
+// hcukOS (HashChaser) beta2 - pure logic helpers (no ESP-IDF dependencies, host unit-testable)
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Part of a modified version of NerdOS / ESP-Miner-NerdQAxePlus (https://github.com/shufps/ESP-Miner-NerdQAxePlus)
 #pragma once
@@ -135,6 +135,211 @@ inline int clampInt(int v, int lo, int hi)
     if (v < lo) return lo;
     if (v > hi) return hi;
     return v;
+}
+
+
+// ================================================================ beta2: percentage mode
+static const int NUM_POOLS = NUM_SLOTS;
+static const int RECHECK_DEFAULT_MIN = 15;
+
+inline int clampRecheckMin(int m)
+{
+    if (m <= 0) return RECHECK_DEFAULT_MIN;
+    return clampInt(m, 1, 240);
+}
+
+// Spread `total` units across n entries proportional to w[] (w >= 0) using the
+// largest-remainder method, so the result sums to exactly `total` (when sum(w) > 0).
+// Ties go to the lower index. Entries with w <= 0 get 0.
+inline bool apportion(const int64_t *w, int n, int total, int *out)
+{
+    int64_t sum = 0;
+    for (int i = 0; i < n; i++) { out[i] = 0; if (w[i] > 0) sum += w[i]; }
+    if (sum <= 0 || total <= 0) return false;
+    int given = 0;
+    int64_t rem[NUM_POOLS > 8 ? NUM_POOLS : 8];
+    for (int i = 0; i < n; i++) {
+        if (w[i] <= 0) { rem[i] = -1; continue; }
+        int64_t num = w[i] * (int64_t) total;
+        out[i] = (int) (num / sum);
+        rem[i] = num % sum;
+        given += out[i];
+    }
+    while (given < total) {
+        int best = -1;
+        for (int i = 0; i < n; i++) {
+            if (rem[i] < 0) continue;
+            if (best < 0 || rem[i] > rem[best]) best = i;
+        }
+        if (best < 0) break;
+        out[best]++;
+        rem[best] = -1; // each entry gets at most one extra unit
+        given++;
+    }
+    return true;
+}
+
+// UI/API percentage normalisation: enabled pools are scaled so they sum to exactly 100.
+// - negative values count as 0, disabled pools get 0
+// - if every enabled pool is 0 the share is split equally between them
+// - returns the number of enabled pools (0 = nothing to mine on; out[] all 0)
+inline int normalizePercents(const int *in, const bool *on, int n, int *out)
+{
+    int64_t w[NUM_POOLS > 8 ? NUM_POOLS : 8];
+    int enabled = 0;
+    int64_t sum = 0;
+    for (int i = 0; i < n; i++) {
+        w[i] = (on[i] && in[i] > 0) ? in[i] : 0;
+        if (on[i]) enabled++;
+        sum += w[i];
+    }
+    if (enabled == 0) {
+        for (int i = 0; i < n; i++) out[i] = 0;
+        return 0;
+    }
+    if (sum == 0) {
+        for (int i = 0; i < n; i++) w[i] = on[i] ? 1 : 0;
+    }
+    apportion(w, n, 100, out);
+    return enabled;
+}
+
+// Offline-pool redistribution: the preset shares (percent or permille) of pools that are
+// not live are handed to the live pools proportionally to their own preset share.
+// out[] is in permille and sums to 1000 when at least one live pool has a share.
+// Returns the number of live pools that received a share.
+inline int redistribute(const int *preset, const bool *live, int n, int *outPermille)
+{
+    int64_t w[NUM_POOLS > 8 ? NUM_POOLS : 8];
+    int cnt = 0;
+    for (int i = 0; i < n; i++) {
+        w[i] = (live[i] && preset[i] > 0) ? preset[i] : 0;
+        if (w[i] > 0) cnt++;
+    }
+    if (!apportion(w, n, 1000, outPermille)) return 0;
+    return cnt;
+}
+
+// Smooth weighted round-robin (nginx style): deterministic, spreads picks evenly and
+// converges to exactly the requested weights. Returns -1 if no entry has weight > 0.
+struct WeightedPicker {
+    int32_t cur[NUM_POOLS > 8 ? NUM_POOLS : 8] = {0};
+    void reset() { for (auto &c : cur) c = 0; }
+    int pick(const int *w, int n)
+    {
+        int32_t total = 0;
+        int best = -1;
+        for (int i = 0; i < n; i++) {
+            if (w[i] <= 0) { cur[i] = 0; continue; }
+            cur[i] += w[i];
+            total += w[i];
+            if (best < 0 || cur[i] > cur[best]) best = i;
+        }
+        if (best >= 0) cur[best] -= total;
+        return best;
+    }
+};
+
+// Per-connection failover / offline / recovery state machine (time in microseconds).
+// Candidate 0 is the pool itself, 1.. are its backups (dedicated backup first).
+struct ChannelFsm {
+    enum Action : uint8_t {
+        NONE = 0,
+        SWITCH,        // switch to candidate `target`
+        GO_OFFLINE,    // stop the connection, share is redistributed to the live pools
+        PROBE_PRIMARY, // running on a backup: check if candidate 0 is reachable again
+        PROBE_ALL      // offline: check candidates 0.. in order, wake on the first reachable one
+    };
+
+    int numCand = 0;
+    int candIdx = 0;
+    bool offline = false;
+    bool everOk = false;
+    int64_t lastOkUs = 0;
+    int64_t switchUs = 0;
+    int64_t offlineSinceUs = 0;
+    int64_t lastProbeUs = 0;
+
+    void reset(int n, int64_t now)
+    {
+        numCand = n; candIdx = 0; offline = false; everOk = false;
+        lastOkUs = 0; switchUs = now; offlineSinceUs = 0; lastProbeUs = now;
+    }
+
+    void switchTo(int idx, int64_t now)
+    {
+        candIdx = numCand > 0 ? idx % numCand : 0;
+        switchUs = now;
+        lastProbeUs = now;
+        offline = false;
+    }
+
+    void goOffline(int64_t now)
+    {
+        offline = true;
+        offlineSinceUs = now;
+        lastProbeUs = now;
+    }
+
+    // ok: connection has valid work. othersLive: at least one other active pool has valid work.
+    Action step(int64_t now, bool ok, bool othersLive, int64_t failoverUs, int64_t recheckUs, int &target)
+    {
+        target = 0;
+        if (numCand <= 0) return NONE;
+        if (offline) {
+            if (!othersLive) {
+                // nobody left to absorb the share: wake up and keep trying ourselves
+                return SWITCH;
+            }
+            if (now - lastProbeUs >= recheckUs) {
+                lastProbeUs = now;
+                return PROBE_ALL;
+            }
+            return NONE;
+        }
+        if (ok) {
+            lastOkUs = now;
+            everOk = true;
+            if (candIdx != 0 && now - lastProbeUs >= recheckUs) {
+                lastProbeUs = now;
+                return PROBE_PRIMARY;
+            }
+            return NONE;
+        }
+        int64_t since = lastOkUs > switchUs ? lastOkUs : switchUs;
+        if (now - since <= failoverUs) return NONE;
+        if (candIdx + 1 < numCand) {
+            target = candIdx + 1;
+            return SWITCH;
+        }
+        if (othersLive) return GO_OFFLINE;
+        // last candidate and nobody else is mining: cycle back to the pool itself
+        if (numCand > 1) { target = 0; return SWITCH; }
+        switchUs = now; // single candidate: stratum task keeps retrying, re-arm the timer
+        return NONE;
+    }
+};
+
+// pool status codes (API / UI / LCD)
+enum PoolStatus : uint8_t {
+    ST_IDLE = 0,        // not used by the current profile
+    ST_CONNECTING = 1,  // starting up, no work yet
+    ST_ONLINE = 2,
+    ST_ON_BACKUP = 3,
+    ST_OFFLINE = 4,     // down, failover pending (or nothing to redistribute to)
+    ST_REDISTRIBUTED = 5
+};
+
+inline const char *poolStatusName(int st)
+{
+    switch (st) {
+    case ST_CONNECTING: return "connecting";
+    case ST_ONLINE: return "online";
+    case ST_ON_BACKUP: return "on_backup";
+    case ST_OFFLINE: return "offline";
+    case ST_REDISTRIBUTED: return "redistributed";
+    default: return "idle";
+    }
 }
 
 // ---------------------------------------------------------------- best shares

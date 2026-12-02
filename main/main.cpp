@@ -42,6 +42,7 @@
 #include "stratum/stratum_manager_hc.h"
 #include "hashchaser/hc_config.h"
 #include "hashchaser/hc_service.h"
+#include "hashchaser/hc_splash.h"
 #include "system.h"
 #include "wifi_health.h"
 #include "can_task.h"
@@ -251,7 +252,7 @@ extern "C" void app_main(void)
     mbedtls_platform_set_calloc_free(psram_calloc, free_psram);
 
     ESP_LOGI(TAG, "Welcome to the Nerd*Axe - hack the planet!");
-    ESP_LOGI(TAG, "hcukOS v1.1.3-hc.beta1 - based on NerdOS by shufps (GPL-3.0)");
+    ESP_LOGI(TAG, "hcukOS v1.1.3-hc.beta2 - based on NerdOS by shufps (GPL-3.0)");
     ESP_ERROR_CHECK(nvs_flash_init());
 
     // shows and saves last reset reason
@@ -262,6 +263,8 @@ extern "C" void app_main(void)
 
     // hcukOS: load best-share history (internal RAM, before PSRAM-stack tasks run)
     hc::serviceInit();
+    // hcukOS: custom boot splash (flash read on the internal-RAM main task, before the display init)
+    hc::splashPreload();
 
     esp_err_t err = gpio_install_isr_service(0);
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {

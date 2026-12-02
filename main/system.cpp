@@ -20,6 +20,7 @@
 #include "global_state.h"
 #include "displays/displayDriver.h"
 #include "system.h"
+#include "stratum/stratum_manager_hc.h"
 #include "i2c_master.h"
 #include "nvs_config.h"
 #include "influx_task.h"
@@ -308,10 +309,13 @@ void System::task() {
         // toggle
         toggle = 1-toggle;
 
-        // hcukOS: in single-pool mode only show pool 1 (pool 2 is idle)
+        // hcukOS: cycle through the connections used by the current profile (1..6)
         int shownPool = toggle;
-        if (STRATUM_MANAGER && STRATUM_MANAGER->hcRole(0) == 0) {
-            shownPool = 0;
+        if (STRATUM_MANAGER && STRATUM_MANAGER->hcRole(0) >= 0) {
+            static unsigned hcCycle = 0;
+            int ch[STRATUM_MAX_CONN];
+            int n = static_cast<StratumManagerHC *>(STRATUM_MANAGER)->displayChannels(ch, STRATUM_MAX_CONN);
+            shownPool = ch[(hcCycle++) % (unsigned) n];
         }
 
         m_display->updateGlobalState(shownPool);

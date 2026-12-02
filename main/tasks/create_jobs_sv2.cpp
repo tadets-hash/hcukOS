@@ -9,8 +9,8 @@ static const char *TAG = "create_jobs_sv2";
 
 // Thread-safe holders for V2 mining info (one per pool)
 // These are allocated on first use and reused across jobs.
-static MiningInfoV2Standard *s_v2_standard[2] = {nullptr, nullptr};
-static MiningInfoV2Extended *s_v2_extended[2] = {nullptr, nullptr};
+static MiningInfoV2Standard *s_v2_standard[STRATUM_MAX_CONN] = {};
+static MiningInfoV2Extended *s_v2_extended[STRATUM_MAX_CONN] = {};
 
 void create_job_sv2_standard(int pool, uint32_t job_id, uint32_t version,
                               const uint8_t merkle_root[32], const uint8_t prev_hash[32],

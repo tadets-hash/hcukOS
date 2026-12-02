@@ -1,4 +1,4 @@
-// HashChaser beta1 - schedules, per-pool failover supervision and best-share history
+// hcukOS (HashChaser) beta2 - schedules, per-pool failover supervision and best-share history
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hc_service.h"
 
@@ -11,6 +11,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#include "lwip/netdb.h"
+#include "lwip/sockets.h"
+#include <fcntl.h>
+#include <errno.h>
 
 #include "global_state.h"
 #include "hc_config.h"
@@ -32,7 +36,7 @@ static const int64_t ALLTIME_FLUSH_US = 5LL * 60LL * 1000000LL;
 static int64_t s_lastFlushUs = 0;
 
 static StratumManagerHC *s_mgr = nullptr;
-static volatile int s_activeSlot[2] = {0, 1};
+static volatile int s_activeSlot[STRATUM_MAX_CONN] = {0, 1, 2, 3, 4, 5};
 
 static HcState s_state;
 static volatile bool s_reload = true;
@@ -108,7 +112,7 @@ void bestRecord(int pool, double diff)
     time_t now = 0;
     time(&now);
     uint32_t ts = now >= 1700000000 ? (uint32_t) now : 0;
-    int p = pool & 1;
+    int p = (pool >= 0 && pool < STRATUM_MAX_CONN) ? pool : 0;
     uint8_t slot = (uint8_t) (s_activeSlot[p] >= 0 ? s_activeSlot[p] : 0xff);
     PThreadGuard g(s_mutex);
     double prevAll = s_best.allTime.diff;
@@ -209,16 +213,20 @@ void statusToJson(JsonObject obj)
     }
     obj["hashrateGh"] = SYSTEM_MODULE.getCurrentHashrate();
     obj["expectedStockGh"] = StratumManagerHC::expectedStockGh();
+    obj["recheckMin"] = s_state.recheckMin;
     if (s_mgr) {
+        int mode = s_mgr->getMode();
+        obj["mode"] = mode;
+        obj["overflowOn"] = mode == MODE_LOCKED;
         obj["lockedMode"] = s_mgr->isLockedMode();
         obj["lockGh"] = s_mgr->getLockGh();
         obj["pool1Permille"] = s_mgr->getPermille0();
         JsonArray a = obj["activeSlots"].to<JsonArray>();
-        a.add(s_mgr->getActiveSlot(0) + 1);
-        a.add(s_mgr->getActiveSlot(1) + 1);
+        for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) a.add(s_mgr->getActiveSlot(ch) + 1);
         float hr = SYSTEM_MODULE.getCurrentHashrate();
         obj["pool1Gh"] = hr * s_mgr->getActivePoolBalance(0) / 100.0f;
         obj["pool2Gh"] = hr * s_mgr->getActivePoolBalance(1) / 100.0f;
+        s_mgr->poolsToJson(obj["pools"].to<JsonArray>());
     }
 }
 
@@ -269,6 +277,48 @@ static void evaluateSchedules(bool force)
     }
 }
 
+// TCP reachability check (connect only, no stratum handshake). Runs on the service task.
+static bool probeTcp(const char *host, uint16_t port, int timeoutMs)
+{
+    if (!host || !host[0] || !port) return false;
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo *res = nullptr;
+    char portStr[8];
+    snprintf(portStr, sizeof(portStr), "%u", (unsigned) port);
+    if (getaddrinfo(host, portStr, &hints, &res) != 0 || !res) {
+        return false;
+    }
+    int sock = socket(res->ai_family, res->ai_socktype, 0);
+    bool ok = false;
+    if (sock >= 0) {
+        int flags = fcntl(sock, F_GETFL, 0);
+        fcntl(sock, F_SETFL, flags | O_NONBLOCK);
+        int r = connect(sock, res->ai_addr, res->ai_addrlen);
+        if (r == 0) {
+            ok = true;
+        } else if (errno == EINPROGRESS) {
+            fd_set wfds;
+            FD_ZERO(&wfds);
+            FD_SET(sock, &wfds);
+            struct timeval tv = {timeoutMs / 1000, (timeoutMs % 1000) * 1000};
+            if (select(sock + 1, NULL, &wfds, NULL, &tv) > 0) {
+                int err = 0;
+                socklen_t len = sizeof(err);
+                getsockopt(sock, SOL_SOCKET, SO_ERROR, &err, &len);
+                ok = err == 0;
+            }
+        }
+        close(sock);
+    }
+    freeaddrinfo(res);
+    return ok;
+}
+
+static ProbeReq s_probes[STRATUM_MAX_CONN]; // ~2.5KB, static to keep the task stack small
+
 static void task(void *)
 {
     int tick = 0;
@@ -283,6 +333,7 @@ static void task(void *)
         if (s_reload) {
             s_reload = false;
             loadState(s_state);
+            if (s_mgr) s_mgr->setRecheckMinutes(s_state.recheckMin);
             force = true;
         }
         if (force || tick % 3 == 0) {
@@ -290,9 +341,17 @@ static void task(void *)
         }
 
         if (s_mgr) {
-            s_mgr->supervise();
-            s_activeSlot[0] = s_mgr->getActiveSlot(0);
-            s_activeSlot[1] = s_mgr->getActiveSlot(1);
+            int np = s_mgr->supervise(s_probes, STRATUM_MAX_CONN);
+            for (int i = 0; i < np; i++) {
+                const ProbeReq &r = s_probes[i];
+                int reachable = -1;
+                for (int c = 0; c < r.n; c++) {
+                    if (probeTcp(r.host[c], r.port[c], 4000)) { reachable = c; break; }
+                }
+                ESP_LOGI(TAG, "recheck connection %d: %s", r.ch + 1, reachable >= 0 ? "reachable" : "unreachable");
+                s_mgr->probeResult(r.ch, r.gen, reachable);
+            }
+            for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) s_activeSlot[ch] = s_mgr->getActiveSlot(ch);
         }
 
         int64_t nowUs = esp_timer_get_time();
@@ -310,7 +369,7 @@ void serviceStart()
 {
     s_lastFlushUs = esp_timer_get_time();
     // internal RAM stack on purpose: this task writes to flash (NVS)
-    xTaskCreate(task, "hashchaser", 6144, NULL, 3, NULL);
+    xTaskCreate(task, "hashchaser", 7168, NULL, 3, NULL);
 }
 
 } // namespace hc

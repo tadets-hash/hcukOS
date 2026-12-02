@@ -1,4 +1,4 @@
-// HashChaser beta1 - REST API: /api/v2/hc/{status,pools,schedules,best,best/reset}
+// hcukOS (HashChaser) beta2 - REST API: /api/v2/hc/{status,pools,schedules,best,best/reset,splash...}
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <string.h>
 
@@ -11,6 +11,7 @@
 #include "psram_allocator.h"
 #include "../hashchaser/hc_config.h"
 #include "../hashchaser/hc_service.h"
+#include "../hashchaser/hc_splash.h"
 #include "../stratum/stratum_manager_hc.h"
 #include "handler_hc.h"
 #include "http_cors.h"
@@ -32,6 +33,75 @@ static bool pathIs(const char *p, const char *name)
     return strncmp(p, name, n) == 0 && (p[n] == '\0' || p[n] == '?');
 }
 
+// "splash/<n>[suffix]" -> slot 0..4 and the rest of the path, or -1
+static int splashSlot(const char *p, const char **rest)
+{
+    if (strncmp(p, "splash/", 7) != 0) return -1;
+    char c = p[7];
+    if (c < '1' || c > '0' + hc::SPLASH_MAX) return -1;
+    if (rest) *rest = p + 8;
+    return c - '1';
+}
+
+static esp_err_t sendSplashRaw(httpd_req_t *req, int slot)
+{
+    if (!hc::splashValid(slot)) {
+        return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no image");
+    }
+    httpd_resp_set_type(req, "application/octet-stream");
+    uint8_t *buf = (uint8_t *) malloc(4096);
+    if (!buf) return httpd_resp_send_500(req);
+    esp_err_t err = ESP_OK;
+    for (size_t off = 0; off < hc::SPLASH_BYTES && err == ESP_OK; off += 4096) {
+        size_t n = hc::SPLASH_BYTES - off < 4096 ? hc::SPLASH_BYTES - off : 4096;
+        if (!hc::splashRead(slot, off, buf, n)) { err = ESP_FAIL; break; }
+        err = httpd_resp_send_chunk(req, (const char *) buf, n);
+    }
+    free(buf);
+    if (err == ESP_OK) err = httpd_resp_send_chunk(req, NULL, 0);
+    return err;
+}
+
+static esp_err_t receiveSplash(httpd_req_t *req, int slot)
+{
+    if (!hc::splashSupported()) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "custom splash not supported on this flash");
+    }
+    if (req->content_len != hc::SPLASH_BYTES) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "expected 320x170 RGB565 (108800 bytes)");
+    }
+    uint8_t *buf = (uint8_t *) malloc(4096);
+    if (!buf) return httpd_resp_send_500(req);
+    if (!hc::splashBegin(slot)) {
+        free(buf);
+        return httpd_resp_send_500(req);
+    }
+    size_t got = 0;
+    uint32_t crc = 0;
+    bool ok = true;
+    while (got < hc::SPLASH_BYTES) {
+        size_t want = hc::SPLASH_BYTES - got < 4096 ? hc::SPLASH_BYTES - got : 4096;
+        int r = httpd_req_recv(req, (char *) buf, want);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (r <= 0) { ok = false; break; }
+        if (!hc::splashWrite(slot, got, buf, (size_t) r, crc)) { ok = false; break; }
+        got += (size_t) r;
+    }
+    free(buf);
+    if (!ok || !hc::splashFinish(slot, crc)) {
+        hc::splashDelete(slot);
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "upload failed");
+    }
+    // first upload while still on the default splash: switch to rotation
+    if (hc::splashMode() == hc::SPLASH_DEFAULT) {
+        hc::splashSetMode(hc::SPLASH_ROTATE, hc::splashFixedSlot());
+        Config::flush();
+    }
+    ESP_LOGI(TAG, "splash image %d stored", slot + 1);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
 esp_err_t GET_hc(httpd_req_t *req)
 {
     ConGuard g(http_server, req);
@@ -49,12 +119,21 @@ esp_err_t GET_hc(httpd_req_t *req)
     PSRAMAllocator allocator;
     JsonDocument doc(&allocator);
 
+    const char *rest = nullptr;
+    int spl = splashSlot(p, &rest);
+    if (spl >= 0 && pathIs(rest, ".raw")) {
+        return sendSplashRaw(req, spl);
+    }
+
     if (pathIs(p, "status")) {
         hc::statusToJson(doc["status"].to<JsonObject>());
+    } else if (pathIs(p, "splash")) {
+        hc::splashToJson(doc.to<JsonObject>());
     } else if (pathIs(p, "pools")) {
         hc::HcState st;
         hc::loadState(st);
         doc["enabled"] = st.enabled;
+        doc["recheckMin"] = st.recheckMin;
         JsonArray slots = doc["slots"].to<JsonArray>();
         for (int i = 0; i < hc::NUM_SLOTS; i++) {
             hc::slotToJson(i, slots.add<JsonObject>(), false);
@@ -98,6 +177,29 @@ esp_err_t POST_hc(httpd_req_t *req)
     JsonDocument doc(&allocator);
     JsonDocument resp(&allocator);
 
+    {
+        const char *rest = nullptr;
+        int spl = splashSlot(p, &rest);
+        if (spl >= 0 && pathIs(rest, "")) {
+            return receiveSplash(req, spl);
+        }
+        if (spl >= 0 && pathIs(rest, "/delete")) {
+            hc::splashDelete(spl);
+            if (hc::splashCount() == 0) hc::splashSetMode(hc::SPLASH_DEFAULT, 0);
+            Config::flush();
+            resp["ok"] = true;
+            httpd_resp_set_type(req, "application/json");
+            return sendJsonResponse(req, resp);
+        }
+        if (pathIs(p, "splash/reset")) {
+            hc::splashResetAll();
+            Config::flush();
+            resp["ok"] = true;
+            httpd_resp_set_type(req, "application/json");
+            return sendJsonResponse(req, resp);
+        }
+    }
+
     if (pathIs(p, "best/reset")) {
         hc::bestReset();
         resp["ok"] = true;
@@ -112,7 +214,18 @@ esp_err_t POST_hc(httpd_req_t *req)
 
     bool restartRequired = false;
 
+    if (pathIs(p, "splash/mode")) {
+        hc::splashSetMode(doc["mode"].as<int>(), doc["fixedSlot"].as<int>() - 1);
+        Config::flush();
+        resp["ok"] = true;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
+    }
+
     if (pathIs(p, "pools")) {
+        if (!doc["recheckMin"].isNull()) {
+            hc::setRecheckMin(doc["recheckMin"].as<int>());
+        }
         if (doc["enabled"].is<bool>()) {
             bool en = doc["enabled"].as<bool>();
             if (en != hc::isEnabled()) {

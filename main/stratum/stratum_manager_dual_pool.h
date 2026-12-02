@@ -10,12 +10,20 @@ class StratumManagerDualPool : public StratumManager {
     int m_balance = 50;
     int32_t m_error_accum = 0;
 
-    uint64_t m_accepted[2]{};
-    uint64_t m_rejected[2]{};
-    uint64_t m_bestSessionDiff[2]{};
-    bool m_poolDiffErr[2]{};
-    uint32_t m_poolDifficulty[2]{0};
-    double m_networkDifficulty[2]{0};
+    uint64_t m_accepted[STRATUM_MAX_CONN]{};
+    uint64_t m_rejected[STRATUM_MAX_CONN]{};
+    uint64_t m_bestSessionDiff[STRATUM_MAX_CONN]{};
+    bool m_poolDiffErr[STRATUM_MAX_CONN]{};
+    uint32_t m_poolDifficulty[STRATUM_MAX_CONN]{0};
+    double m_networkDifficulty[STRATUM_MAX_CONN]{0};
+    // last pool difficulty per connection used for the shared ASIC difficulty (0xffffffff = none)
+    uint32_t m_selDiff[STRATUM_MAX_CONN] = {0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu};
+
+    uint64_t maxBestSession() const {
+        uint64_t m = 0;
+        for (int i = 0; i < m_numConn; i++) m = std::max(m, m_bestSessionDiff[i]);
+        return m;
+    }
 
     virtual void reconnectTimerCallback(int index);
     virtual void connectedCallback(int index);
@@ -24,23 +32,23 @@ class StratumManagerDualPool : public StratumManager {
     virtual bool acceptsNotifyFrom(int pool);
 
     virtual void setPoolDifficulty(int pool, uint32_t diff) {
-        m_poolDifficulty[pool] = diff;
+        m_poolDifficulty[cidx(pool)] = diff;
     };
 
     virtual void setNetworkDifficulty(int pool, uint32_t nbits) {
-        if (pool >= 0 && pool < 2 && nbits != 0) {
+        if (pool >= 0 && pool < STRATUM_MAX_CONN && nbits != 0) {
             m_networkDifficulty[pool] = calculateNetworkDifficulty(nbits);
         }
     }
 
     virtual void acceptedShare(int pool)
     {
-        m_accepted[pool]++;
+        m_accepted[cidx(pool)]++;
     }
 
     virtual void rejectedShare(int pool)
     {
-        m_rejected[pool]++;
+        m_rejected[cidx(pool)]++;
     }
 
     virtual int getPoolMode() {
@@ -52,7 +60,7 @@ class StratumManagerDualPool : public StratumManager {
     StratumManagerDualPool();
 
     bool getPoolDiffErr(int i) {
-        if (i < 0 || i >= 2) {
+        if (i < 0 || i >= STRATUM_MAX_CONN) {
             return false;
         }
         return m_poolDiffErr[i];
@@ -78,16 +86,20 @@ class StratumManagerDualPool : public StratumManager {
     virtual uint64_t getSharesAccepted(int pool);
     virtual uint64_t getSharesRejected(int pool);
 
-    float getActivePoolHashrate(int pool);
-    int getActivePoolBalance(int pool);
+    virtual float getActivePoolHashrate(int pool);
+    virtual int getActivePoolBalance(int pool);
 
     // aggregated
     virtual uint64_t getSharesAccepted() {
-        return m_accepted[0] + m_accepted[1];
+        uint64_t n = 0;
+        for (int i = 0; i < m_numConn; i++) n += m_accepted[i];
+        return n;
     }
 
     virtual uint64_t getSharesRejected() {
-        return m_rejected[0] + m_rejected[1];
+        uint64_t n = 0;
+        for (int i = 0; i < m_numConn; i++) n += m_rejected[i];
+        return n;
     }
 
     virtual uint32_t getPoolDifficulty() {
@@ -100,27 +112,30 @@ class StratumManagerDualPool : public StratumManager {
 
     virtual void resetPoolSessionStats(int pool) override {
         StratumManager::resetPoolSessionStats(pool);
+        pool = cidx(pool);
         m_accepted[pool] = 0;
         m_rejected[pool] = 0;
         m_bestSessionDiff[pool] = 0;
-        suffixString(std::max(m_bestSessionDiff[0], m_bestSessionDiff[1]), m_bestSessionDiffString, DIFF_STRING_SIZE, 0);
+        suffixString(maxBestSession(), m_bestSessionDiffString, DIFF_STRING_SIZE, 0);
         if (m_stratumTasks[pool]) m_stratumTasks[pool]->m_poolErrors = 0;
     }
 
     virtual void resetSessionStats() override {
         PThreadGuard lock(m_mutex);
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < m_numConn; i++) {
             resetPoolSessionStats(i);
         }
         m_foundBlocks = 0;
     }
 
     virtual uint64_t getBestSessionDiff() {
-        return std::max(m_bestSessionDiff[0], m_bestSessionDiff[1]);
+        return maxBestSession();
     }
 
     virtual int getPoolErrors() {
-        return m_stratumTasks[0]->m_poolErrors + m_stratumTasks[1]->m_poolErrors;
+        int n = 0;
+        for (int i = 0; i < m_numConn; i++) n += m_stratumTasks[i] ? m_stratumTasks[i]->m_poolErrors : 0;
+        return n;
     }
 
     virtual int getCompatPingPoolIndex() {

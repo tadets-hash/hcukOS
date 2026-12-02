@@ -35,8 +35,11 @@ StratumManager::StratumManager(PoolMode poolmode) : m_poolmode(poolmode)
     m_stratumTasks[0] = nullptr;
     m_stratumTasks[1] = nullptr;
 
-    m_stratumConfig[0] = new StratumConfig(0);
-    m_stratumConfig[1] = new StratumConfig(1);
+    for (int i = 0; i < STRATUM_MAX_CONN; i++) {
+        // connections 3..6 (hcukOS) start from an empty config and are assigned by the HC manager
+        m_stratumConfig[i] = new StratumConfig(i < 2 ? i : 1);
+        if (i >= 2) m_stratumConfig[i]->assign("", 0, "", "", false, false, STRATUM_V1);
+    }
 
     suffixString(0, m_totalBestDiffString, DIFF_STRING_SIZE, 0);
     suffixString(0, m_bestSessionDiffString, DIFF_STRING_SIZE, 0);
@@ -59,12 +62,15 @@ bool StratumManager::isConnected(int index)
 
 bool StratumManager::isAnyConnected()
 {
-    return isConnected(PRIMARY) || isConnected(SECONDARY);
+    for (int i = 0; i < m_numConn; i++) if (isConnected(i)) return true;
+    return false;
 }
 
 int StratumManager::getNumConnectedPools()
 {
-    return !!isConnected(PRIMARY) + !!isConnected(SECONDARY);
+    int n = 0;
+    for (int i = 0; i < m_numConn; i++) n += !!isConnected(i);
+    return n;
 }
 
 // This static wrapper converts the void* parameter into a StratumManager pointer
@@ -100,19 +106,21 @@ void StratumManager::task()
     ESP_LOGI("StratumManager", "%s mode enabled", m_poolmode == PoolMode::DUAL ? "Dual Pool" : "Failover");
 
     // Create the Stratum tasks for both pools
-    for (int i = 0; i < 2; i++) {
+    static const char *taskNames[STRATUM_MAX_CONN] = {"stratum task (pri)", "stratum task (sec)", "stratum task (p3)",
+                                                      "stratum task (p4)", "stratum task (p5)", "stratum task (p6)"};
+    static const char *pingNames[STRATUM_MAX_CONN] = {"ping task (pri)", "ping task (sec)", "ping task (p3)",
+                                                      "ping task (p4)", "ping task (p5)", "ping task (p6)"};
+    for (int i = 0; i < m_numConn; i++) {
         m_stratumTasks[i] = createTask(i);
-        xTaskCreatePSRAM(m_stratumTasks[i]->taskWrapper, (i == 0) ? "stratum task (pri)" : "stratum task (sec)", 8192,
-                         (void *) m_stratumTasks[i], 5, NULL);
+        xTaskCreatePSRAM(m_stratumTasks[i]->taskWrapper, taskNames[i], 8192, (void *) m_stratumTasks[i], 5, NULL);
 
         m_pingTasks[i] = new PingTask(this, i);
-        xTaskCreatePSRAM(m_pingTasks[i]->ping_task_wrapper, (i == 0) ? "ping task (pri)" : "ping task (sec)", 4096,
-                         (void *) m_pingTasks[i], 1, NULL);
+        xTaskCreatePSRAM(m_pingTasks[i]->ping_task_wrapper, pingNames[i], 4096, (void *) m_pingTasks[i], 1, NULL);
     }
 
     if (m_poolmode == PoolMode::DUAL) {
-        connect(PRIMARY);
-        connect(SECONDARY);
+        // hcukOS: connections without a host stay idle inside the stratum task
+        for (int i = 0; i < m_numConn; i++) connect(i);
     } else {
         connect(PRIMARY);
     }
@@ -267,7 +275,7 @@ void StratumManager::dispatch(int pool, JsonDocument &doc)
 void StratumManager::submitShare(int pool, const char *jobid, const char *extranonce_2, const uint32_t ntime, const uint32_t nonce,
                                  const uint32_t version_rolled, const uint32_t version_base)
 {
-    if (!m_stratumTasks[pool]) {
+    if (pool < 0 || pool >= STRATUM_MAX_CONN || !m_stratumTasks[pool]) {
         ESP_LOGE(m_tag, "stratum task is null");
         return;
     }
@@ -297,10 +305,11 @@ void StratumManager::loadSettings(bool reconnect)
     suffixString(m_totalBestDiff, m_totalBestDiffString, DIFF_STRING_SIZE, 0);
 
     // init with the reconnect flag from the child class
-    bool requiresReconnect[2] = {reconnect, reconnect};
+    bool requiresReconnect[STRATUM_MAX_CONN];
+    for (int i = 0; i < STRATUM_MAX_CONN; i++) requiresReconnect[i] = reconnect;
 
     // load and compare config
-    for (int i=0; i<2; i++) {
+    for (int i=0; i<m_numConn; i++) {
         bool changed = reloadConfig(i);
         if (changed) {
             requiresReconnect[i] = true;
@@ -308,7 +317,7 @@ void StratumManager::loadSettings(bool reconnect)
     }
 
     // reconnect the pools with changed configs
-    for (int i=0;i<2;i++) {
+    for (int i=0;i<m_numConn;i++) {
         if (!requiresReconnect[i]) {
             continue;
         }
@@ -336,7 +345,7 @@ void StratumManager::loadSettings(bool reconnect)
 }
 
 void StratumManager::reconnectAll() {
-    for (int i=0;i<2;i++) {
+    for (int i=0;i<m_numConn;i++) {
         // trigger a reconnect
         if (m_stratumTasks[i]) {
             m_stratumTasks[i]->triggerReconnect();
@@ -444,7 +453,7 @@ void StratumManager::checkForBestDiff(int pool, double diff, uint32_t nbits)
 
 void StratumManager::storeExtranonce(int pool, const char *extranonce, int extranonce2_len)
 {
-    if (pool < 0 || pool > 1) return;
+    if (pool < 0 || pool >= STRATUM_MAX_CONN) return;
     free(m_extranonce1[pool]);
     m_extranonce1[pool] = extranonce ? strdup(extranonce) : nullptr;
     m_extranonce2_len[pool] = extranonce2_len;
@@ -465,7 +474,7 @@ static void extractUserAddress(const char *user, char *out, size_t out_len)
 void StratumManager::processCoinbase(int pool, const mining_notify *notify)
 {
     if (!notify || !notify->coinbase_1 || !notify->coinbase_2) return;
-    if (pool < 0 || pool > 1 || !m_extranonce1[pool]) return;
+    if (pool < 0 || pool >= STRATUM_MAX_CONN || !m_extranonce1[pool]) return;
     // SV2 pools use the hex-string overload via enqueueExtendedJob — skip V1 path
     if (m_stratumConfig[pool] && m_stratumConfig[pool]->isSV2()) return;
 
@@ -492,8 +501,8 @@ void StratumManager::processCoinbase(int pool, const mining_notify *notify)
                  (unsigned long long)result.user_value_satoshis,
                  user_address);
 */
-        m_coinbaseResult[pool & 1] = result;
-        runVerification(pool & 1);
+        m_coinbaseResult[cidx(pool)] = result;
+        runVerification(cidx(pool));
     } else {
         ESP_LOGE("stratum_manager", "SV2 coinbase parse failed");
     }
@@ -504,7 +513,7 @@ void StratumManager::processCoinbase(int pool, const char *coinbase_1_hex, const
                                      const char *extranonce1_hex, int extranonce2_len)
 {
     if (!coinbase_1_hex || !coinbase_2_hex || !extranonce1_hex) return;
-    if (pool < 0 || pool > 1) return;
+    if (pool < 0 || pool >= STRATUM_MAX_CONN) return;
 
     char user_address[128] = {};
     const char *user = m_stratumConfig[pool] ? m_stratumConfig[pool]->getUser() : nullptr;
@@ -530,8 +539,8 @@ void StratumManager::processCoinbase(int pool, const char *coinbase_1_hex, const
                  (unsigned long long)result.user_value_satoshis,
                  user_address);
 */
-        m_coinbaseResult[pool & 1] = result;
-        runVerification(pool & 1);
+        m_coinbaseResult[cidx(pool)] = result;
+        runVerification(cidx(pool));
     } else {
         ESP_LOGE("stratum_manager", "SV2 coinbase parse failed");
     }
@@ -541,7 +550,8 @@ void StratumManager::runVerification(int pool)
 {
     const coinbase_result_t &cb = m_coinbaseResult[pool];
 
-    uint16_t mode = Config::getCoinbaseVerifyMode(pool);
+    // hcukOS: connections 3..6 have no stock coinbase-verify settings -> verification off
+    uint16_t mode = pool < 2 ? Config::getCoinbaseVerifyMode(pool) : 0;
 
     // mode 0 = disabled, mode 1 = basic, mode 2 = extended
     if (mode == 0) {
@@ -573,7 +583,7 @@ void StratumManager::runVerification(int pool)
 
     // Force mode: block this pool and check if any pool is still usable
     // Only act if we have actual coinbase data — skip if cache is empty (e.g. after settings save for new pool)
-    if (Config::getCoinbaseVerifyForce(pool) && cb.block_height > 0) {
+    if (pool < 2 && Config::getCoinbaseVerifyForce(pool) && cb.block_height > 0) {
         if (!ok && !isVerifyBlocked(pool)) {
             const char *reason = (cb.user_value_satoshis == 0) ? "address_not_found" : "fee_exceeded";
             ESP_LOGW("stratum_manager", "Coinbase verification failed for pool %d (%s) - blocking", pool, reason);
@@ -588,7 +598,7 @@ void StratumManager::runVerification(int pool)
         // next block; no work will be submitted to a blocked pool.
         // (an unconfigured pool has no host and must not count as "usable")
         bool anyUsable = false;
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < m_numConn; i++) {
             bool configured = m_stratumConfig[i] && strlen(m_stratumConfig[i]->getHost()) > 0;
             if (configured && !isVerifyBlocked(i)) { anyUsable = true; break; }
         }

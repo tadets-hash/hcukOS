@@ -1,4 +1,4 @@
-// HashChaser beta1 - pool slots, pool profiles and schedules
+// hcukOS (HashChaser) beta2 - pool slots, dedicated backups, pool profiles and schedules
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hc_config.h"
 
@@ -70,10 +70,83 @@ void loadSlot(int slot, SlotCfg &out)
     if (!out.pass) out.pass = strdup("");
 }
 
+static void bkey(char *buf, size_t len, int slot, const char *field)
+{
+    snprintf(buf, len, "hc_b%d_%s", slot + 1, field);
+}
+
+void loadBackup(int slot, SlotCfg &out)
+{
+    char k[24];
+    freeSlot(out);
+    if (slot < 0 || slot >= NUM_SLOTS) {
+        out.host = strdup(""); out.user = strdup(""); out.pass = strdup("");
+        out.enabled = false;
+        return;
+    }
+    bkey(k, sizeof(k), slot, "en");   out.enabled = Config::cfgGetU16(k, 0) != 0;
+    bkey(k, sizeof(k), slot, "url");  out.host = Config::cfgGetStrAlloc(k, "");
+    bkey(k, sizeof(k), slot, "port"); out.port = Config::cfgGetU16(k, 3333);
+    bkey(k, sizeof(k), slot, "user"); out.user = Config::cfgGetStrAlloc(k, "");
+    bkey(k, sizeof(k), slot, "pass"); out.pass = Config::cfgGetStrAlloc(k, "x");
+    bkey(k, sizeof(k), slot, "tls");  out.tls = Config::cfgGetU16(k, 0) != 0;
+    bkey(k, sizeof(k), slot, "esub"); out.enonceSub = Config::cfgGetU16(k, 0) != 0;
+    out.protocol = 0;
+    if (!out.host) out.host = strdup("");
+    if (!out.user) out.user = strdup("");
+    if (!out.pass) out.pass = strdup("");
+}
+
+bool backupUsable(int slot)
+{
+    SlotCfg b;
+    loadBackup(slot, b);
+    bool ok = b.enabled && b.host && b.host[0];
+    freeSlot(b);
+    return ok;
+}
+
+static bool okStr(const char *s, size_t max)
+{
+    if (!s) return false;
+    size_t n = strlen(s);
+    if (n > max) return false;
+    for (size_t i = 0; i < n; i++) if ((unsigned char) s[i] < 0x20) return false;
+    return true;
+}
+
+static void saveBackup(int slot, JsonObjectConst o)
+{
+    char k[24];
+    if (o["enabled"].is<bool>()) { bkey(k, sizeof(k), slot, "en"); Config::cfgSetU16(k, o["enabled"].as<bool>() ? 1 : 0); }
+    const char *url = o["url"].is<const char *>() ? o["url"].as<const char *>() : nullptr;
+    const char *user = o["user"].is<const char *>() ? o["user"].as<const char *>() : nullptr;
+    const char *pass = o["password"].is<const char *>() ? o["password"].as<const char *>() : nullptr;
+    if (url && okStr(url, 127)) { bkey(k, sizeof(k), slot, "url"); Config::cfgSetStr(k, url); }
+    if (user && okStr(user, 127)) { bkey(k, sizeof(k), slot, "user"); Config::cfgSetStr(k, user); }
+    if (pass && pass[0] && okStr(pass, 63)) { bkey(k, sizeof(k), slot, "pass"); Config::cfgSetStr(k, pass); }
+    if (o["port"].is<uint16_t>()) { bkey(k, sizeof(k), slot, "port"); Config::cfgSetU16(k, o["port"].as<uint16_t>()); }
+    if (o["tls"].is<bool>()) { bkey(k, sizeof(k), slot, "tls"); Config::cfgSetU16(k, o["tls"].as<bool>() ? 1 : 0); }
+    if (o["enonceSubscribe"].is<bool>()) { bkey(k, sizeof(k), slot, "esub"); Config::cfgSetU16(k, o["enonceSubscribe"].as<bool>() ? 1 : 0); }
+}
+
+int getRecheckMin()
+{
+    return clampRecheckMin(Config::cfgGetU16("hc_rchk", RECHECK_DEFAULT_MIN));
+}
+
+void setRecheckMin(int m)
+{
+    Config::cfgSetU16("hc_rchk", (uint16_t) clampRecheckMin(m));
+}
+
 void saveSlot(int slot, JsonObjectConst o)
 {
     if (slot < 0 || slot >= NUM_SLOTS) return;
     char k[24];
+    if (o["backup"].is<JsonObjectConst>()) {
+        saveBackup(slot, o["backup"].as<JsonObjectConst>());
+    }
     if (o["name"].is<const char *>()) {
         char name[25];
         snprintf(name, sizeof(name), "%s", o["name"].as<const char *>());
@@ -151,6 +224,17 @@ void slotToJson(int slot, JsonObject obj, bool includePassword)
     obj["enabled"] = s.enabled;
     obj["stock"] = slot < 2;
     freeSlot(s);
+    SlotCfg b;
+    loadBackup(slot, b);
+    JsonObject bo = obj["backup"].to<JsonObject>();
+    bo["enabled"] = b.enabled;
+    bo["url"] = b.host;
+    bo["port"] = b.port;
+    bo["user"] = b.user;
+    if (includePassword) bo["password"] = b.pass;
+    bo["tls"] = b.tls;
+    bo["enonceSubscribe"] = b.enonceSub;
+    freeSlot(b);
 }
 
 bool isEnabled()
@@ -175,7 +259,10 @@ bool parseProfile(JsonVariantConst v, PoolProfile &p)
 {
     if (!v.is<JsonObjectConst>()) return false;
     PoolProfile n;
-    n.mode = v["mode"].as<int>() == 1 ? MODE_LOCKED : MODE_SINGLE;
+    int mode = v["mode"].as<int>();
+    n.mode = mode == 1 ? MODE_LOCKED : (mode == 2 ? MODE_PERCENT : MODE_SINGLE);
+    // beta2: "overflowOn": true/false = overflow toggle (locked + overflow / percentage mode)
+    if (v["overflowOn"].is<bool>()) n.mode = v["overflowOn"].as<bool>() ? MODE_LOCKED : MODE_PERCENT;
     float lock = v["lockGh"].as<float>();
     if (!(lock >= 0)) lock = 0;
     if (lock > 1000000.0f) lock = 1000000.0f;
@@ -183,6 +270,35 @@ bool parseProfile(JsonVariantConst v, PoolProfile &p)
     n.primary = parseSlot(v["primary"], 0);
     if (n.primary < 0) n.primary = 0;
     n.overflow = parseSlot(v["overflow"], -1);
+    // percentage mode
+    {
+        int in[NUM_POOLS] = {100, 0, 0, 0, 0, 0};
+        bool on[NUM_POOLS] = {true, false, false, false, false, false};
+        JsonArrayConst pa = v["percent"].as<JsonArrayConst>();
+        if (!pa.isNull()) {
+            int i = 0;
+            for (JsonVariantConst x : pa) { if (i >= NUM_POOLS) break; in[i++] = clampInt(x.as<int>(), 0, 100); }
+            for (; i < NUM_POOLS; i++) in[i] = 0;
+        }
+        JsonArrayConst oa = v["poolOn"].as<JsonArrayConst>();
+        if (!oa.isNull()) {
+            int i = 0;
+            for (JsonVariantConst x : oa) { if (i >= NUM_POOLS) break; on[i++] = x.as<bool>(); }
+            for (; i < NUM_POOLS; i++) on[i] = false;
+        } else if (!pa.isNull()) {
+            for (int i = 0; i < NUM_POOLS; i++) on[i] = in[i] > 0;
+        }
+        int out[NUM_POOLS];
+        if (normalizePercents(in, on, NUM_POOLS, out) == 0) {
+            // nothing enabled: fall back to pool 1 only
+            for (int i = 0; i < NUM_POOLS; i++) { out[i] = i == 0 ? 100 : 0; on[i] = i == 0; }
+        }
+        n.onMask = 0;
+        for (int i = 0; i < NUM_POOLS; i++) {
+            n.pct[i] = (uint8_t) out[i];
+            if (on[i]) n.onMask |= (uint8_t) (1u << i);
+        }
+    }
     for (int i = 0; i < MAX_BACKUPS; i++) { n.pBackups[i] = -1; n.oBackups[i] = -1; }
     JsonArrayConst pb = v["primaryBackups"].as<JsonArrayConst>();
     int j = 0;
@@ -205,7 +321,14 @@ void profileToJson(const PoolProfile &p, JsonObject o)
     o["mode"] = p.mode;
     o["lockGh"] = p.lockGh;
     o["primary"] = p.primary + 1;
-    o["overflow"] = p.overflow >= 0 ? p.overflow + 1 : 0;
+    o["overflow"] = p.overflow >= 0 ? p.overflow + 1 : 0; // slot (beta1 format)
+    o["overflowOn"] = p.mode == MODE_LOCKED;
+    JsonArray pa = o["percent"].to<JsonArray>();
+    JsonArray oa = o["poolOn"].to<JsonArray>();
+    for (int i = 0; i < NUM_POOLS; i++) {
+        pa.add(p.pct[i]);
+        oa.add((p.onMask >> i) & 1 ? true : false);
+    }
     JsonArray pb = o["primaryBackups"].to<JsonArray>();
     JsonArray ob = o["overflowBackups"].to<JsonArray>();
     for (int i = 0; i < MAX_BACKUPS; i++) {
@@ -248,6 +371,7 @@ void loadState(HcState &st)
 {
     st = HcState();
     st.enabled = isEnabled();
+    st.recheckMin = getRecheckMin();
 
     PSRAMAllocator allocator;
     char *base = Config::cfgGetStrAlloc("hc_base", "");

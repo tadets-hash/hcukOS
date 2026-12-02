@@ -38,7 +38,7 @@ void StratumManagerDualPool::connectedCallback(int index)
     }
 
     // reset poolDiffErr
-    if (index >= 0 && index < 2) {
+    if (index >= 0 && index < STRATUM_MAX_CONN) {
         m_poolDiffErr[index] = false;
     }
 }
@@ -88,12 +88,14 @@ int StratumManagerDualPool::getNextActivePool()
 void StratumManagerDualPool::getPoolHost(int pool, char *dst, size_t len)
 {
     PThreadGuard lock(m_mutex);
+    pool = cidx(pool);
     const char *host = m_stratumConfig[pool] ? m_stratumConfig[pool]->getHost() : nullptr;
     snprintf(dst, len, "%s", host ? host : "-");
 }
 
 int StratumManagerDualPool::getPoolPort(int pool)
 {
+    pool = cidx(pool);
     if (!m_stratumConfig[pool]) {
         return 0;
     }
@@ -101,11 +103,11 @@ int StratumManagerDualPool::getPoolPort(int pool)
 }
 
 uint64_t StratumManagerDualPool::getSharesAccepted(int pool) {
-    return m_accepted[pool];
+    return m_accepted[cidx(pool)];
 }
 
 uint64_t StratumManagerDualPool::getSharesRejected(int pool) {
-    return m_rejected[pool];
+    return m_rejected[cidx(pool)];
 }
 
 uint32_t StratumManagerDualPool::selectAsicDiff(int pool, uint32_t poolDiff)
@@ -114,18 +116,17 @@ uint32_t StratumManagerDualPool::selectAsicDiff(int pool, uint32_t poolDiff)
     uint32_t asicMax = board->getAsicMaxDifficulty();
     uint32_t asicMin = board->getAsicMinDifficultyDualPool();
 
-    static uint32_t poolDiffs[2] = {0xffffffffu, 0xffffffffu};
-
     // shouldn't happen
-    if (pool < 0 || pool >= 2) {
+    if (pool < 0 || pool >= m_numConn) {
         return asicMax;
     }
 
     m_poolDiffErr[pool] = poolDiff < asicMin;
 
-    poolDiffs[pool] = poolDiff;
+    m_selDiff[pool] = poolDiff;
 
-    uint32_t minDiff = std::min(poolDiffs[0], poolDiffs[1]);
+    uint32_t minDiff = 0xffffffffu;
+    for (int i = 0; i < m_numConn; i++) minDiff = std::min(minDiff, m_selDiff[i]);
 
     // clamp to ASIC range
     if (minDiff < asicMin) {
@@ -196,13 +197,13 @@ void StratumManagerDualPool::checkForBestDiff(int pool, double diff, uint32_t nb
 {
     PThreadGuard lock(m_mutex);
 
-    if (pool < 0 || pool >= 2) {
+    if (pool < 0 || pool >= STRATUM_MAX_CONN) {
         return;
     }
 
     if ((uint64_t) diff > m_bestSessionDiff[pool]) {
         m_bestSessionDiff[pool] = (uint64_t) diff;
-        suffixString(std::max(m_bestSessionDiff[0], m_bestSessionDiff[1]), m_bestSessionDiffString, DIFF_STRING_SIZE, 0);
+        suffixString(maxBestSession(), m_bestSessionDiffString, DIFF_STRING_SIZE, 0);
     }
 
     StratumManager::checkForBestDiff(pool, diff, nbits);
@@ -216,7 +217,7 @@ void StratumManagerDualPool::getManagerInfoJson(JsonObject &obj, bool verbose)
 
     JsonArray arr = obj["pools"].to<JsonArray>();
 
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < m_numConn; i++) {
         JsonObject pool = arr.add<JsonObject>();
 
         pool["connected"] = m_stratumTasks[i] ? m_stratumTasks[i]->m_isConnected : false;

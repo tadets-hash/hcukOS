@@ -1,0 +1,45 @@
+// hcukOS pages - loosely follows the HashChaserUK navy / cyan / orange concept, works on all stock themes
+$hc-cyan: #3fd5e0;
+$hc-orange: #ff9a1f;
+
+.hc-page { display: block; }
+.hc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; }
+.hc-card { border: 1px solid rgba($hc-cyan, 0.55); border-radius: 12px; }
+.hc-card.hc-active { border-color: $hc-orange; box-shadow: 0 0 12px rgba($hc-orange, 0.35); }
+.hc-title { text-transform: uppercase; letter-spacing: 0.08em; color: $hc-cyan; display: flex; gap: .75rem; align-items: center; }
+.hc-hint { opacity: 0.75; font-size: 0.85rem; }
+.hc-orange { color: $hc-orange; }
+.hc-cyan { color: $hc-cyan; }
+.hc-big { font-size: 2.2rem; font-weight: 800; }
+.hc-split { display: flex; height: 18px; border-radius: 9px; overflow: hidden; margin-top: .6rem; background: rgba(127,127,127,.2); }
+.hc-split-p1 { background: linear-gradient(90deg, #ff7a00, $hc-orange); transition: width .5s; }
+.hc-split-p2 { background: $hc-cyan; transition: width .5s; }
+.hc-split-labels { display: flex; justify-content: space-between; font-size: .8rem; font-weight: 700; margin-top: .25rem; flex-wrap: wrap; gap: .5rem; }
+.hc-table-wrap { overflow-x: auto; }
+.hc-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.hc-table th { text-align: left; font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: $hc-cyan; padding: .4rem; white-space: nowrap; }
+.hc-table td { padding: .3rem .4rem; border-top: 1px solid rgba(127,127,127,.2); vertical-align: middle; }
+.hc-table input { min-width: 6rem; }
+.hc-badge { display: inline-block; border-radius: 999px; padding: .05rem .6rem; font-size: .7rem; font-weight: 700;
+  text-transform: uppercase; border: 1px solid rgba(127,127,127,.6); }
+.hc-badge-primary { border-color: $hc-orange; color: $hc-orange; background: rgba($hc-orange, .12); }
+.hc-badge-overflow { border-color: $hc-cyan; color: $hc-cyan; background: rgba($hc-cyan, .1); }
+.hc-badge-backup { border-color: #8aa; }
+.hc-badge-unused, .hc-badge-spare { opacity: .55; border-style: dashed; }
+.hc-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e0b000; margin-right: .35rem; }
+.hc-dot.on { background: #20c060; }
+.hc-backups { display: flex; flex-wrap: wrap; gap: .75rem; }
+.hc-days { display: flex; flex-wrap: wrap; gap: .25rem; }
+.hc-actions { display: flex; gap: .75rem; margin: 1rem 0; }
+.hc-warn { border: 1px solid $hc-orange; border-radius: 8px; padding: .5rem .75rem; color: $hc-orange; font-size: .85rem; margin: .5rem 0; }
+.hc-profile { margin-top: .5rem; }
+.hc-stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .75rem; margin-bottom: 1rem; }
+.hc-stat { border: 1px solid rgba($hc-cyan, .6); border-radius: 12px; padding: .8rem 1rem; }
+.hc-stat-all { border-color: $hc-orange; box-shadow: 0 0 14px rgba($hc-orange, .35); }
+.hc-stat-all .hc-stat-value { color: $hc-orange; }
+.hc-stat-label { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: $hc-cyan; }
+.hc-stat-all .hc-stat-label { color: $hc-orange; }
+.hc-stat-value { font-size: 2rem; font-weight: 800; line-height: 1.2; }
+.hc-stat-sub { font-size: .8rem; opacity: .8; margin-bottom: .3rem; }
+.mt-2 { margin-top: .5rem; }
+.mt-3 { margin-top: 1rem; }

@@ -1,0 +1,50 @@
+<div class="hc-page" *ngIf="best; else loadingTpl">
+  <div class="hc-stat-row">
+    <div class="hc-stat" *ngFor="let c of cards" [class.hc-stat-all]="c.all">
+      <div class="hc-stat-label">{{ c.label }}</div>
+      <div class="hc-stat-value">{{ formatDiff(c.share.diff) }}</div>
+      <div class="hc-stat-sub">{{ c.share.diff ? formatTs(c.share.ts) : 'no share yet' }}</div>
+      <span class="hc-badge" [class.hc-badge-primary]="c.all" [class.hc-badge-overflow]="!c.all" *ngIf="c.share.diff">{{ poolName(c.share) }}</span>
+    </div>
+  </div>
+  <div class="hc-hint" *ngIf="!best.timeValid">Clock not synced yet — shares are only placed in the day/week/month/year windows once the time is known. All Time is always tracked.</div>
+
+  <nb-card class="hc-card">
+    <nb-card-header class="hc-title">Top shares · All time</nb-card-header>
+    <nb-card-body class="hc-table-wrap">
+      <table class="hc-table">
+        <thead><tr><th>Rank</th><th>Difficulty</th><th>Date and time · Europe/London</th><th>Pool</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let s of best.top; let i = index">
+            <td [class.hc-orange]="i === 0">{{ i + 1 }}</td>
+            <td><b>{{ formatDiff(s.diff) }}</b></td>
+            <td>{{ formatTs(s.ts) }}</td>
+            <td>{{ poolName(s) }}</td>
+          </tr>
+          <tr *ngIf="!best.top.length"><td colspan="4" class="hc-hint">No shares recorded yet.</td></tr>
+        </tbody>
+      </table>
+    </nb-card-body>
+  </nb-card>
+
+  <nb-card class="hc-card">
+    <nb-card-header class="hc-title">Best share per day · last 31 days</nb-card-header>
+    <nb-card-body class="hc-table-wrap">
+      <table class="hc-table">
+        <thead><tr><th>Best share time</th><th>Difficulty</th><th>Pool</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let s of dailySorted"><td>{{ formatTs(s.ts) }}</td><td>{{ formatDiff(s.diff) }}</td><td>{{ poolName(s) }}</td></tr>
+        </tbody>
+      </table>
+    </nb-card-body>
+  </nb-card>
+
+  <div class="hc-hint">
+    Stored on the device and kept across reboots and firmware updates. Window history is saved every 30 minutes and a
+    new All Time best within 5 minutes, so a power cut can lose a little recent history (All Time is also seeded from
+    the stock best difficulty).
+    Windows use hourly/daily/weekly buckets. All Time only resets when you press reset here or reset all-time stats.
+  </div>
+  <div class="mt-2"><button nbButton size="tiny" status="danger" (click)="reset()">Reset best-share history</button></div>
+</div>
+<ng-template #loadingTpl><h4>Loading…</h4></ng-template>

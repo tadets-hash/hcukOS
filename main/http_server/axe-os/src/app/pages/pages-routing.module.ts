@@ -11,6 +11,9 @@ import { SwarmComponent } from './swarm/swarm.component';
 import { AlertComponent } from './alert/alert.component';
 import { SecurityComponent } from './security/security.component';
 import { CanSwarmComponent } from './can-swarm/can-swarm.component';
+import { HcPoolsComponent } from './hcukos/hc-pools.component';
+import { HcSchedulesComponent } from './hcukos/hc-schedules.component';
+import { HcBestComponent } from './hcukos/hc-best.component';
 
 const routes: Routes = [{
   path: '',
@@ -53,6 +56,9 @@ const routes: Routes = [{
       path: 'can-fleet',
       component: CanSwarmComponent
     },
+    { path: 'hc-pools', component: HcPoolsComponent },
+    { path: 'hc-schedules', component: HcSchedulesComponent },
+    { path: 'hc-best', component: HcBestComponent },
     {
       path: '**',
       component: NotFoundComponent,

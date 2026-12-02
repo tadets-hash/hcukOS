@@ -74,6 +74,13 @@ void saveSlot(int slot, JsonObjectConst o)
 {
     if (slot < 0 || slot >= NUM_SLOTS) return;
     char k[24];
+    if (o["name"].is<const char *>()) {
+        char name[25];
+        snprintf(name, sizeof(name), "%s", o["name"].as<const char *>());
+        for (char *c = name; *c; c++) if ((unsigned char) *c < 0x20) *c = ' ';
+        key(k, sizeof(k), slot, "name");
+        Config::cfgSetStr(k, name);
+    }
     if (o["enabled"].is<bool>()) {
         key(k, sizeof(k), slot, "en");
         Config::cfgSetU16(k, o["enabled"].as<bool>() ? 1 : 0);
@@ -129,6 +136,11 @@ void slotToJson(int slot, JsonObject obj, bool includePassword)
     SlotCfg s;
     loadSlot(slot, s);
     obj["slot"] = slot + 1;
+    char k[24];
+    key(k, sizeof(k), slot, "name");
+    char *name = Config::cfgGetStrAlloc(k, "");
+    obj["name"] = name ? name : "";
+    free(name);
     obj["url"] = s.host;
     obj["port"] = s.port;
     obj["user"] = s.user;

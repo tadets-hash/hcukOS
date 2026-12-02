@@ -1,0 +1,68 @@
+<div class="hc-page" *ngIf="loaded; else loadingTpl">
+  <nb-card class="hc-card">
+    <nb-card-header class="hc-title">Schedules</nb-card-header>
+    <nb-card-body>
+      <p class="hc-hint">
+        Times are Europe/London (GMT/BST switch automatically). The first enabled schedule that matches is used;
+        outside all schedules the miner runs your Settings frequency/voltage and the base pool profile.
+        A window whose end is before its start runs overnight. Frequency/voltage are clamped to the board's limits and
+        the stock overheat protection stays in charge. Pool profiles only apply when the hcukOS multi-pool manager is on.
+      </p>
+      <div *ngIf="status" class="hc-hint">
+        Now: <b>{{ status.localTime || 'time not synced yet' }}</b> ·
+        active: <b class="hc-orange">{{ status.activeScheduleName || 'none (base settings)' }}</b> ·
+        {{ status.frequency }} MHz / {{ status.coreVoltage }} mV
+        (base {{ status.baseFrequency }} MHz / {{ status.baseCoreVoltage }} mV)
+      </div>
+    </nb-card-body>
+  </nb-card>
+
+  <nb-card class="hc-card" *ngFor="let s of schedules; let i = index" [class.hc-active]="status?.activeSchedule === i">
+    <nb-card-header class="hc-title">
+      <input nbInput fieldSize="small" [(ngModel)]="s.name" maxlength="23" style="max-width: 12rem" />
+      <span *ngIf="status?.activeSchedule === i" class="hc-badge hc-badge-primary">active now</span>
+    </nb-card-header>
+    <nb-card-body>
+      <div class="form-row"><nb-checkbox [(checked)]="s.enabled">Enabled</nb-checkbox></div>
+      <div class="form-row">
+        <label class="form-label">Days:</label>
+        <div class="form-control-wrapper hc-days">
+          <button *ngFor="let d of dayNames; let di = index" nbButton size="tiny"
+            [status]="hasDay(s, di) ? 'warning' : 'basic'" (click)="toggleDay(s, di)">{{ d }}</button>
+        </div>
+      </div>
+      <div class="form-row">
+        <label class="form-label">From / to:</label>
+        <div class="form-control-wrapper">
+          <input nbInput fieldSize="small" type="time" [(ngModel)]="s.startStr" style="max-width: 8rem" /> –
+          <input nbInput fieldSize="small" type="time" [(ngModel)]="s.endStr" style="max-width: 8rem" />
+          <small class="hc-hint"> (same time = all day)</small>
+        </div>
+      </div>
+      <div class="form-row">
+        <label class="form-label">Frequency (MHz):</label>
+        <div class="form-control-wrapper">
+          <input nbInput fieldSize="small" type="number" [(ngModel)]="s.frequency" style="max-width: 8rem" />
+          <small class="hc-hint"> 0 = keep Settings value (max {{ status?.maxFrequency }})</small>
+        </div>
+      </div>
+      <div class="form-row">
+        <label class="form-label">Core voltage (mV):</label>
+        <div class="form-control-wrapper">
+          <input nbInput fieldSize="small" type="number" [(ngModel)]="s.coreVoltage" style="max-width: 8rem" />
+          <small class="hc-hint"> 0 = keep Settings value ({{ status?.minCoreVoltage }}–{{ status?.maxCoreVoltage }})</small>
+        </div>
+      </div>
+      <div class="hc-warn" *ngIf="warn(s)">⚠ {{ warn(s) }}</div>
+      <hc-profile-editor [profile]="s.profile" [slots]="slots" [expectedStockGh]="status?.expectedStockGh || 0"></hc-profile-editor>
+      <div class="mt-2"><button nbButton size="tiny" status="basic" (click)="remove(i)">Remove schedule</button></div>
+    </nb-card-body>
+  </nb-card>
+
+  <div class="hc-actions">
+    <button nbButton size="small" status="info" (click)="add()" [disabled]="schedules.length >= max">Add schedule</button>
+    <button nbButton size="small" status="danger" (click)="save()" [disabled]="saving">Save schedules</button>
+  </div>
+  <div class="hc-warn mt-2">⚠ Overclock schedules raise heat and power. Watch ASIC and VR temperatures after any change.</div>
+</div>
+<ng-template #loadingTpl><h4>Loading…</h4></ng-template>

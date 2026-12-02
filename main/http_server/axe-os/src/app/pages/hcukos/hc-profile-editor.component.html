@@ -1,0 +1,60 @@
+<div class="hc-profile">
+  <div class="form-row">
+    <label class="form-label">Pool mode:</label>
+    <div class="form-control-wrapper">
+      <nb-select [(selected)]="profile.mode" size="small">
+        <nb-option [value]="0">Single pool + backups (stock behaviour)</nb-option>
+        <nb-option [value]="1">Pool 1 locked + Pool 2 overflow</nb-option>
+      </nb-select>
+    </div>
+  </div>
+
+  <div class="form-row" *ngIf="profile.mode === 1">
+    <label class="form-label">Pool 1 lock (TH/s):</label>
+    <div class="form-control-wrapper">
+      <input nbInput type="number" min="0" step="0.05" [(ngModel)]="lockTh" fieldSize="small" style="max-width: 9rem" />
+      <small class="hc-hint"> 0 = auto (stock rate ≈ {{ (expectedStockGh / 1000) | number:'1.2-2' }} TH/s).
+        Pool 1 gets this much hashrate; anything above it goes to Pool 2.</small>
+    </div>
+  </div>
+
+  <div class="form-row">
+    <label class="form-label">Pool 1 (primary):</label>
+    <div class="form-control-wrapper">
+      <nb-select [(selected)]="profile.primary" size="small">
+        <nb-option *ngFor="let s of slots" [value]="s.slot">{{ slotLabel(s) }}</nb-option>
+      </nb-select>
+    </div>
+  </div>
+  <div class="form-row">
+    <label class="form-label">Pool 1 backups:</label>
+    <div class="form-control-wrapper hc-backups">
+      <ng-container *ngFor="let s of slots">
+        <nb-checkbox *ngIf="s.slot !== profile.primary" [checked]="isBackup(profile.primaryBackups, s.slot)"
+          (checkedChange)="toggleBackup(profile.primaryBackups, s.slot, $event)">{{ s.slot }}</nb-checkbox>
+      </ng-container>
+    </div>
+  </div>
+
+  <ng-container *ngIf="profile.mode === 1">
+    <div class="form-row">
+      <label class="form-label">Pool 2 (overflow):</label>
+      <div class="form-control-wrapper">
+        <nb-select [(selected)]="profile.overflow" size="small">
+          <nb-option *ngFor="let s of slots" [value]="s.slot">{{ slotLabel(s) }}</nb-option>
+        </nb-select>
+      </div>
+    </div>
+    <div class="form-row">
+      <label class="form-label">Pool 2 backups:</label>
+      <div class="form-control-wrapper hc-backups">
+        <ng-container *ngFor="let s of slots">
+          <nb-checkbox *ngIf="s.slot !== profile.overflow" [checked]="isBackup(profile.overflowBackups, s.slot)"
+            (checkedChange)="toggleBackup(profile.overflowBackups, s.slot, $event)">{{ s.slot }}</nb-checkbox>
+        </ng-container>
+      </div>
+    </div>
+  </ng-container>
+  <small class="hc-hint">Backups are tried in slot order after 90 s without work; the preferred slot is retried every 30 min.
+    Disabled or empty slots are skipped.</small>
+</div>

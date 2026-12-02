@@ -1,0 +1,85 @@
+// hcukOS - Schedules page (weekday + time window, Europe/London incl. BST)
+import { Component, OnInit } from '@angular/core';
+import { NbToastrService } from '@nebular/theme';
+import { switchMap } from 'rxjs';
+import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
+import { DAY_NAMES, HcSchedule, HcService, HcSlot, HcStatus, hhmmToMin, minToHHMM } from './hc.service';
+
+interface UiSchedule extends HcSchedule { startStr: string; endStr: string; }
+
+@Component({
+  selector: 'hc-schedules',
+  templateUrl: './hc-schedules.component.html',
+  styleUrls: ['./hcukos.scss'],
+})
+export class HcSchedulesComponent implements OnInit {
+  loaded = false;
+  schedules: UiSchedule[] = [];
+  slots: HcSlot[] = [];
+  status?: HcStatus;
+  max = 8;
+  saving = false;
+  dayNames = DAY_NAMES;
+
+  constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService) {}
+
+  ngOnInit(): void { this.load(); }
+
+  load() {
+    this.hc.getPools().subscribe({ next: r => this.slots = r.slots, error: () => {} });
+    this.hc.getSchedules().subscribe({
+      next: r => {
+        this.schedules = r.schedules.map(s => ({ ...s, startStr: minToHHMM(s.start), endStr: minToHHMM(s.end),
+          profile: s.profile || this.defaultProfile() }));
+        this.max = r.maxSchedules;
+        this.status = r.status;
+        this.loaded = true;
+      },
+      error: e => this.toastr.danger('Could not load schedules: ' + e.message, 'Error'),
+    });
+  }
+
+  defaultProfile() {
+    return { mode: 1, lockGh: 0, primary: 1, primaryBackups: [2], overflow: 3, overflowBackups: [] as number[] };
+  }
+
+  add() {
+    if (this.schedules.length >= this.max) return;
+    this.schedules.push({
+      name: this.schedules.length ? `Turbo ${this.schedules.length + 1}` : 'Turbo', enabled: false, days: 0x7f,
+      start: 22 * 60, end: 7 * 60, startStr: '22:00', endStr: '07:00',
+      frequency: this.status?.baseFrequency || 0, coreVoltage: this.status?.baseCoreVoltage || 0,
+      profile: this.defaultProfile(),
+    });
+  }
+
+  remove(i: number) { this.schedules.splice(i, 1); }
+
+  hasDay(s: UiSchedule, d: number) { return (s.days >> d) & 1; }
+  toggleDay(s: UiSchedule, d: number) { s.days ^= (1 << d); }
+
+  warn(s: UiSchedule): string {
+    if (!this.status) return '';
+    const w: string[] = [];
+    if (s.frequency && s.frequency > this.status.maxFrequency) w.push(`frequency will be clamped to ${this.status.maxFrequency} MHz`);
+    if (s.coreVoltage && s.coreVoltage > this.status.maxCoreVoltage) w.push(`voltage will be clamped to ${this.status.maxCoreVoltage} mV`);
+    if (s.coreVoltage && s.coreVoltage < this.status.minCoreVoltage) w.push(`voltage will be raised to ${this.status.minCoreVoltage} mV`);
+    return w.join(', ');
+  }
+
+  save() {
+    const body = {
+      schedules: this.schedules.map(s => ({
+        name: s.name, enabled: s.enabled, days: s.days, start: hhmmToMin(s.startStr), end: hhmmToMin(s.endStr),
+        frequency: +s.frequency || 0, coreVoltage: +s.coreVoltage || 0, profile: s.profile,
+      })),
+    };
+    this.saving = true;
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.saveSchedules(body, totp)),
+    ).subscribe({
+      next: () => { this.saving = false; this.toastr.success('Schedules saved (applied within ~15 s)', 'Schedules'); setTimeout(() => this.load(), 1500); },
+      error: e => { this.saving = false; this.toastr.danger('Save failed: ' + e.message, 'Error'); },
+    });
+  }
+}

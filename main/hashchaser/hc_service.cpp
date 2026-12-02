@@ -27,6 +27,8 @@ static pthread_mutex_t s_mutex = PTHREAD_MUTEX_INITIALIZER;
 static BestStore s_best;            // internal RAM (~2KB)
 static volatile bool s_bestDirty = false;
 static volatile bool s_bestForceFlush = false;
+static volatile bool s_allTimeDirty = false;
+static const int64_t ALLTIME_FLUSH_US = 5LL * 60LL * 1000000LL;
 static int64_t s_lastFlushUs = 0;
 
 static StratumManagerHC *s_mgr = nullptr;
@@ -63,6 +65,7 @@ static void bestFlush()
         copy = s_best;
         s_bestDirty = false;
         s_bestForceFlush = false;
+        s_allTimeDirty = false;
     }
     nvs_handle_t h;
     esp_err_t err = nvs_open("hcbest", NVS_READWRITE, &h);
@@ -108,8 +111,10 @@ void bestRecord(int pool, double diff)
     int p = pool & 1;
     uint8_t slot = (uint8_t) (s_activeSlot[p] >= 0 ? s_activeSlot[p] : 0xff);
     PThreadGuard g(s_mutex);
+    double prevAll = s_best.allTime.diff;
     if (s_best.record(diff, ts, (uint8_t) p, slot)) {
         s_bestDirty = true;
+        if (s_best.allTime.diff > prevAll) s_allTimeDirty = true;
     }
 }
 
@@ -278,7 +283,8 @@ static void task(void *)
         }
 
         int64_t nowUs = esp_timer_get_time();
-        if (s_bestForceFlush || (s_bestDirty && (nowUs - s_lastFlushUs) > FLUSH_INTERVAL_US)) {
+        if (s_bestForceFlush || (s_bestDirty && (nowUs - s_lastFlushUs) > FLUSH_INTERVAL_US) ||
+            (s_allTimeDirty && (nowUs - s_lastFlushUs) > ALLTIME_FLUSH_US)) {
             bestFlush();
         }
 

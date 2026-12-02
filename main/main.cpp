@@ -395,7 +395,7 @@ extern "C" void app_main(void)
 
         // hcukOS: the multi-pool manager loads its profile only after the display, WiFi and web
         // server are up (see below). Stock managers load here exactly as upstream.
-        if (STRATUM_MANAGER->hcRole(0) < 0) {
+        if (!STRATUM_MANAGER->isHcManager()) {
             STRATUM_MANAGER->loadSettings();
         }
 
@@ -422,7 +422,7 @@ extern "C" void app_main(void)
             NETWORK.shutdownApOnce();
 
             // hcukOS: deferred multi-pool profile load (display + web server are already running)
-            if (STRATUM_MANAGER->hcRole(0) >= 0) {
+            if (STRATUM_MANAGER->isHcManager()) {
                 STRATUM_MANAGER->loadSettings();
             }
 

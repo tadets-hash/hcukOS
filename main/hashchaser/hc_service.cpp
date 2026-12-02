@@ -139,6 +139,22 @@ static void recToJson(const ShareRec &r, JsonObject o)
     o["slot"] = (r.diff > 0 && r.slot != 0xff) ? r.slot + 1 : 0;
 }
 
+void bestSnapshot(BestLcd &out)
+{
+    time_t now = 0;
+    time(&now);
+    out.timeValid = now >= 1700000000;
+    static const uint32_t win[4] = {86400u, 7u * 86400u, 30u * 86400u, 365u * 86400u};
+    PThreadGuard g(s_mutex); // no BestStore copy: the LCD task has a small stack
+    for (int i = 0; i < 5; i++) {
+        ShareRec r = i < 4 ? s_best.bestWithin((uint32_t) now, win[i]) : s_best.allTime;
+        out.diff[i] = r.diff;
+        out.ts[i] = r.ts;
+        out.pool[i] = r.pool;
+        out.slot[i] = r.slot;
+    }
+}
+
 void bestToJson(JsonObject obj)
 {
     time_t now = 0;

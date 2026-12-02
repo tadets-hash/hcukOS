@@ -22,6 +22,8 @@ struct SlotCfg {
 };
 
 void loadSlot(int slot, SlotCfg &out);
+// display name of a pool: its name, else its host ("" if empty)
+void slotName(int slot, char *buf, size_t len);
 // beta2: dedicated backup of a pool (keys hc_b<n>_*); out.enabled = backup toggle
 void loadBackup(int slot, SlotCfg &out);
 bool backupUsable(int slot);

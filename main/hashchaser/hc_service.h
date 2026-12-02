@@ -17,6 +17,9 @@ void serviceReload();                     // re-read schedules/base profile from
 void bestRecord(int pool, double diff);   // hot path, RAM only
 void bestReset();                         // explicit reset (all windows incl. all-time)
 void bestToJson(JsonObject obj);
+// LCD: best share of the last day, week, month, year and all time (index 0..4)
+struct BestLcd { double diff[5]; uint32_t ts[5]; uint8_t pool[5]; uint8_t slot[5]; bool timeValid; };
+void bestSnapshot(BestLcd &out);
 void statusToJson(JsonObject obj);
 
 const char *activeScheduleName();         // "" when no schedule is active

@@ -204,6 +204,25 @@ void saveSlot(int slot, JsonObjectConst o)
     }
 }
 
+void slotName(int slot, char *buf, size_t len)
+{
+    if (!buf || !len) return;
+    buf[0] = 0;
+    if (slot < 0 || slot >= NUM_SLOTS) return;
+    char k[24];
+    key(k, sizeof(k), slot, "name");
+    char *name = Config::cfgGetStrAlloc(k, "");
+    if (name && name[0]) {
+        snprintf(buf, len, "%s", name);
+    } else {
+        SlotCfg s;
+        loadSlot(slot, s);
+        snprintf(buf, len, "%s", s.host ? s.host : "");
+        freeSlot(s);
+    }
+    free(name);
+}
+
 void slotToJson(int slot, JsonObject obj, bool includePassword)
 {
     SlotCfg s;

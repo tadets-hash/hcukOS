@@ -311,7 +311,7 @@ void System::task() {
 
         // hcukOS: cycle through the connections used by the current profile (1..6)
         int shownPool = toggle;
-        if (STRATUM_MANAGER && STRATUM_MANAGER->hcRole(0) >= 0) {
+        if (STRATUM_MANAGER && STRATUM_MANAGER->isHcManager()) {
             static unsigned hcCycle = 0;
             int ch[STRATUM_MAX_CONN];
             int n = static_cast<StratumManagerHC *>(STRATUM_MANAGER)->displayChannels(ch, STRATUM_MAX_CONN);
@@ -320,6 +320,7 @@ void System::task() {
 
         m_display->updateGlobalState(shownPool);
         m_display->updateCurrentSettings(shownPool);
+        m_display->updateHcScreens(); // hcukOS redesigned screens
         m_display->refreshScreen();
 
         pushHistory();

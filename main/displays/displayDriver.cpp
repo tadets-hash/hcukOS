@@ -2,6 +2,7 @@
 #include "../stratum/stratum_manager_hc.h"
 #include <inttypes.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "lv_conf.h"
 
@@ -296,6 +297,17 @@ void DisplayDriver::safe_screen_change(lv_obj_t * new_scr, lv_scr_load_anim_t an
 
 }
 
+// hcukOS: show one of the redesigned screens (falls back to the stock mining screen)
+bool DisplayDriver::enterHcScreen(lv_obj_t *scr, const char *name)
+{
+    ESP_LOGI(TAG, "enter state hc %s", name);
+    if (m_ui->ui_Splash2) { lv_obj_clean(m_ui->ui_Splash2); m_ui->ui_Splash2 = NULL; }
+    enableLvglAnimations(true);
+    if (!scr) scr = m_ui->ui_MiningScreen;
+    safe_screen_change(scr, LV_SCR_LOAD_ANIM_MOVE_LEFT, 350, 0);
+    return true;
+}
+
 bool DisplayDriver::enterState(UiState s, int64_t now)
 {
     // we already are in this state
@@ -340,7 +352,7 @@ bool DisplayDriver::enterState(UiState s, int64_t now)
         ESP_LOGI(TAG, "enter state mining");
         if (m_ui->ui_Splash2) { lv_obj_clean(m_ui->ui_Splash2); m_ui->ui_Splash2 = NULL; }
         enableLvglAnimations(true);
-        if (previousState == UiState::GlobalStats) {
+        if (previousState == UiState::GlobalStats || previousState == UiState::HcBest) {
             safe_screen_change(m_ui->ui_MiningScreen, LV_SCR_LOAD_ANIM_MOVE_LEFT, 350, 0);
         } else {
             safe_screen_change(m_ui->ui_MiningScreen, LV_SCR_LOAD_ANIM_FADE_ON, 500, 0);
@@ -363,6 +375,18 @@ bool DisplayDriver::enterState(UiState s, int64_t now)
         ESP_LOGI(TAG, "enter state global stats");
         enableLvglAnimations(true);
         safe_screen_change(m_ui->ui_GlobalStats, LV_SCR_LOAD_ANIM_MOVE_LEFT, 350, 0);
+        break;
+    case UiState::HcHome:
+        enterHcScreen(m_hc ? m_hc->home : nullptr, "home");
+        break;
+    case UiState::HcPools:
+        enterHcScreen(m_hc ? m_hc->pools : nullptr, "pools");
+        break;
+    case UiState::HcTemps:
+        enterHcScreen(m_hc ? m_hc->temps : nullptr, "temps");
+        break;
+    case UiState::HcBest:
+        enterHcScreen(m_hc ? m_hc->best : nullptr, "best");
         break;
     case UiState::ShowQR:
         ESP_LOGI(TAG, "enter qr state");
@@ -451,21 +475,36 @@ void DisplayDriver::updateState(int64_t now, bool btn1Press, bool btn2Press, boo
             break;
         }
         if (btn1Press) {
-            enterState(UiState::Mining, now);
+            enterState(UiState::HcHome, now);
+        }
+        break;
+    case UiState::HcHome:
+    case UiState::HcPools:
+    case UiState::HcTemps:
+    case UiState::HcBest:
+        if (ledControl(btn1Press, btn2Press)) {
+            break;
+        }
+        if (btn1Press) {
+            UiState next = m_state == UiState::HcHome    ? UiState::HcPools
+                           : m_state == UiState::HcPools ? UiState::HcTemps
+                           : m_state == UiState::HcTemps ? UiState::HcBest
+                                                         : UiState::Mining;
+            enterState(next, now);
         }
         break;
     case UiState::ShowQR:
         if (btn1Press || btn2Press) {
             // abort enrollment
             otp.disableEnrollment();
-            enterState(UiState::Mining, now);
+            enterState(UiState::HcHome, now);
         }
         break;
     case UiState::Identify:
         if (btn1Press || btn2Press || (uint32_t) ms >= m_identifyDuration_ms) {
             m_isActiveOverlay = false;
             displayTurnOn();
-            enterState(UiState::Mining, now);
+            enterState(UiState::HcHome, now);
         } else {
             // blink: 500ms on, 500ms off
             if ((ms / 500) % 2 == 0) {
@@ -622,7 +661,7 @@ void DisplayDriver::handleUiQueueMessages(ui_msg_t &msg, int64_t tnow)
         }
         case UI_CMD_HIDE_QR:
             m_isActiveOverlay = false;
-            enterState(UiState::Mining, tnow);
+            enterState(UiState::HcHome, tnow);
             break;
         case UI_CMD_IDENTIFY:
             m_identifyDuration_ms = msg.param;
@@ -1125,7 +1164,7 @@ void DisplayDriver::logMessage(const char *message)
 void DisplayDriver::miningScreen(void)
 {
     PThreadGuard lock(m_lvglMutex);
-    enterState(UiState::Mining, now_us());
+    enterState(UiState::HcHome, now_us()); // hcukOS: branded home screen is the default
 }
 
 
@@ -1174,9 +1213,116 @@ void DisplayDriver::init(Board* board)
 
     m_ui = new UI();
     m_ui->init(board, this);
+
+    // hcukOS: redesigned LCD screens (home / pools / temps / best shares)
+    {
+        PThreadGuard lock(m_lvglMutex);
+        m_hc = new HcScreens();
+        m_hc->init();
+    }
     // manual_lvgl_update();
 
     // startUpdateScreenTask(); //Start screen update task
     mainCreatSysteTasks();
 }
 /**************************  Useful Electronics  ****************END OF FILE***/
+
+// ---------------------------------------------------------------------------------------------
+// hcukOS: data for the redesigned screens. Everything that can take another module's lock is
+// gathered first; the LVGL mutex is only held while the widgets are updated.
+void DisplayDriver::updateHcScreens()
+{
+    if (!m_hc || !STRATUM_MANAGER) return;
+
+    static HcLcdData d; // ~600 bytes: keep it off the (small) system task stack
+    d = HcLcdData();
+    Board *board = SYSTEM_MODULE.getBoard();
+    int64_t now = esp_timer_get_time();
+
+    d.hashGh = SYSTEM_MODULE.getCurrentHashrate();
+    d.asicT = POWER_MANAGEMENT_MODULE.getChipTempMax();
+    d.vrT = POWER_MANAGEMENT_MODULE.getVRTemp();
+    d.fanPct = POWER_MANAGEMENT_MODULE.getFanPerc(0);
+    d.fanRpm = POWER_MANAGEMENT_MODULE.getFanRPM(0);
+    d.powerW = POWER_MANAGEMENT_MODULE.getPower();
+    d.freq = board->getAsicFrequency();
+    d.mv = board->getAsicVoltageMillis();
+    snprintf(d.ip, sizeof(d.ip), "%s", SYSTEM_MODULE.getIPAddress());
+    snprintf(d.bestSession, sizeof(d.bestSession), "%s", STRATUM_MANAGER->getBestDiffString());
+
+    double up = (now - SYSTEM_MODULE.getStartTime()) / 1000000.0;
+    int days = (int) (up / 86400), hours = ((int) up % 86400) / 3600, mins = ((int) up % 3600) / 60;
+    snprintf(d.uptime, sizeof(d.uptime), "%dd %dh %dm", days, hours, mins);
+
+    if (m_hcNamesUs == 0 || now - m_hcNamesUs > 30LL * 1000000LL) {
+        for (int i = 0; i < 6; i++) hc::slotName(i, m_hcNames[i], sizeof(m_hcNames[i]));
+        m_hcNamesUs = now;
+    }
+
+    if (STRATUM_MANAGER->isHcManager()) {
+        auto *hcm = static_cast<StratumManagerHC *>(STRATUM_MANAGER);
+        d.hcActive = true;
+        d.mode = hcm->getMode();
+        d.lockGh = hcm->getLockGh();
+        snprintf(d.sched, sizeof(d.sched), "%s", hc::activeScheduleName());
+        StratumManagerHC::LcdPool lp[STRATUM_MAX_CONN];
+        int n = hcm->lcdSnapshot(lp, STRATUM_MAX_CONN);
+        for (int i = 0; i < n; i++) {
+            HcLcdPool &o = d.pools[i];
+            o.pool = lp[i].pool;
+            o.role = lp[i].role;
+            o.status = lp[i].status;
+            o.effPermille = lp[i].eff;
+            o.onBackup = lp[i].onBackup;
+            o.gh = d.hashGh * (float) lp[i].eff / 1000.0f;
+            int slot = lp[i].pool - 1;
+            snprintf(o.name, sizeof(o.name), "%s", (slot >= 0 && slot < 6) ? m_hcNames[slot] : "");
+        }
+        d.nPools = n;
+        // accepted/rejected of all connections
+        for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) {
+            d.accepted += hcm->getSharesAccepted(ch);
+            d.rejected += hcm->getSharesRejected(ch);
+        }
+    } else if (STRATUM_MANAGER->isDualPool()) {
+        auto *m = static_cast<StratumManagerDualPool *>(STRATUM_MANAGER);
+        d.mode = -1;
+        for (int i = 0; i < 2; i++) {
+            HcLcdPool &o = d.pools[i];
+            o.pool = i + 1;
+            o.role = 5;
+            o.gh = m->getActivePoolHashrate(i);
+            o.effPermille = d.hashGh > 0 ? (int) (o.gh * 1000.0f / d.hashGh) : 500;
+            o.status = o.gh > 0 ? hc::ST_ONLINE : hc::ST_CONNECTING;
+            m->getPoolHost(i, o.name, sizeof(o.name));
+            d.accepted += m->getSharesAccepted(i);
+            d.rejected += m->getSharesRejected(i);
+        }
+        d.nPools = 2;
+    } else if (STRATUM_MANAGER->isFallback()) {
+        auto *m = static_cast<StratumManagerFallback *>(STRATUM_MANAGER);
+        d.mode = -1;
+        HcLcdPool &o = d.pools[0];
+        o.pool = 1;
+        o.role = 4;
+        o.gh = d.hashGh;
+        o.effPermille = 1000;
+        o.status = d.hashGh > 0 ? hc::ST_ONLINE : hc::ST_CONNECTING;
+        m->getCurrentPoolHost(o.name, sizeof(o.name));
+        d.accepted = m->getSharesAccepted();
+        d.rejected = m->getSharesRejected();
+        d.nPools = 1;
+    }
+
+    hc::bestSnapshot(d.best);
+    for (int i = 0; i < 5; i++) {
+        int slot = d.best.slot[i];
+        const char *nm = (slot >= 0 && slot < 6) ? m_hcNames[slot] : "";
+        size_t l = strnlen(nm, sizeof(d.bestPoolName[i]) - 1);
+        memcpy(d.bestPoolName[i], nm, l);
+        d.bestPoolName[i][l] = 0;
+    }
+
+    PThreadGuard lock(m_lvglMutex);
+    m_hc->update(d);
+}

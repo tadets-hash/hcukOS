@@ -9,6 +9,7 @@
 #include "button.h"
 #include "ui_ipc.h"
 #include "stratum/stratum_manager.h"
+#include "hc_screens.h"
 
 /* INCLUDES ------------------------------------------------------------------*/
 
@@ -82,6 +83,10 @@ class DisplayDriver {
         BTCScreen,
         GlobalStats,
         ShowQR,
+        HcHome,   // hcukOS: branded home (total hashrate + split)
+        HcPools,  // hcukOS: pools / schedule
+        HcTemps,  // hcukOS: temperatures
+        HcBest,   // hcukOS: best shares (all time / year / month / week / day)
         Identify,
         PowerOff,
         NOP
@@ -123,6 +128,11 @@ class DisplayDriver {
     bool m_screenAnimationRunning = false;
 
     UI *m_ui;
+    HcScreens *m_hc = nullptr;      // hcukOS redesigned screens
+    int64_t m_hcNamesUs = 0;        // last refresh of the cached pool names
+    char m_hcNames[6][24] = {};     // pool (slot) display names, refreshed every 30 s
+
+    bool enterHcScreen(lv_obj_t *scr, const char *name);
 
     // Helper methods for LVGL handling
     static bool notifyLvglFlushReady(esp_lcd_panel_io_handle_t panelIo, esp_lcd_panel_io_event_data_t *edata, void *userCtx);
@@ -195,6 +205,7 @@ class DisplayDriver {
     void showFoundBlockOverlay();
     void updateGlobalState(int pool);                               // Update the global state on the display
     void updateCurrentSettings(int pool);                           // Update the current settings screen
+    void updateHcScreens();                                         // hcukOS: refresh the redesigned screens
     void refreshScreen();                                           // Refresh the display
     void logMessage(const char *message);                           // Log a message to the display
     void waitForSplashs();

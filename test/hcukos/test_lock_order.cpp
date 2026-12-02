@@ -75,6 +75,6 @@ int main()
     bool b1 = run(true, 1500);
     bool b11 = run(false, 1500);
     printf("beta1 lock order:   %s\n", b1 ? "DEADLOCK reproduced" : "no deadlock in this run");
-    printf("beta1.1 lock order: %s\n", b11 ? "DEADLOCK (regression!)" : "no deadlock");
+    printf("fixed lock order:   %s\n", b11 ? "DEADLOCK (regression!)" : "no deadlock");
     return (!b11) ? 0 : 1;
 }

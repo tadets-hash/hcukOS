@@ -96,5 +96,15 @@ class StratumManagerHC : public StratumManagerDualPool {
     // per pool (slot) status for API / LCD
     void poolsToJson(JsonArray arr);
     int slotStatus(int slot, int *effPermille, bool *onBackup);
+    // LCD pools screen: one entry per connection used by the current profile
+    struct LcdPool {
+        int8_t pool;     // 1..6 (the pool the connection is configured for)
+        int8_t status;   // hc::PoolStatus
+        int16_t eff;     // effective share, permille
+        bool onBackup;
+        int8_t role;     // 0 single, 1 locked, 2 overflow, 3 percentage
+    };
+    int lcdSnapshot(LcdPool *out, int max);
+    bool isHcManager() const override { return true; }
     static float expectedStockGh();
 };

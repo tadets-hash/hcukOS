@@ -451,6 +451,22 @@ int StratumManagerHC::displayChannels(int *out, int max)
     return n;
 }
 
+int StratumManagerHC::lcdSnapshot(LcdPool *out, int max)
+{
+    PThreadGuard lock(m_mutex);
+    int n = 0;
+    for (int ch = 0; ch < STRATUM_MAX_CONN && n < max; ch++) {
+        if (m_fsm[ch].numCand == 0) continue;
+        LcdPool &o = out[n++];
+        o.pool = (int8_t) (m_cand[ch][0].slot + 1);
+        o.status = (int8_t) statusLocked(ch);
+        o.eff = (int16_t) m_eff[ch];
+        o.onBackup = m_fsm[ch].candIdx > 0;
+        o.role = m_profile.mode == hc::MODE_PERCENT ? 3 : (m_profile.mode == hc::MODE_LOCKED ? (ch == 0 ? 1 : 2) : 0);
+    }
+    return n;
+}
+
 void StratumManagerHC::poolsToJson(JsonArray arr)
 {
     PThreadGuard lock(m_mutex);

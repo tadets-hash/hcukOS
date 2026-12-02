@@ -155,7 +155,7 @@ static void guardTask(void *)
         vTaskDelay(pdMS_TO_TICKS(2000));
         int64_t now = esp_timer_get_time();
         StratumManager *mgr = STRATUM_MANAGER;
-        bool hcMgr = mgr && mgr->hcRole(0) >= 0;
+        bool hcMgr = mgr && mgr->isHcManager();
         bool got = hcMgr ? mgr->lockProbe() : true;
         if (hcMgr && watch.step(now, got)) {
             ESP_LOGE(TAG, "stratum manager lock stuck for %llds (deadlock): forcing safe mode and restarting",

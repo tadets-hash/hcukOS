@@ -99,6 +99,7 @@ void StratumManager::task()
     System *system = &SYSTEM_MODULE;
 
     ESP_LOGI("StratumManager", "Subscribing to task watchdog.");
+    const int64_t taskStartUs = esp_timer_get_time();
     if (esp_task_wdt_add(NULL) != ESP_OK) {
         ESP_LOGE("StratumManager", "Failed to add task to watchdog!");
     }
@@ -141,7 +142,12 @@ void StratumManager::task()
         vTaskDelay(pdMS_TO_TICKS(30000));
 
         // Reset watchdog if there was a submit response within the last hour
-        if (m_lastSubmitResponseTimestamp && ((esp_timer_get_time() - m_lastSubmitResponseTimestamp) / 1000000) < 3600) {
+        // hcukOS beta3: the TWDT is 120 s now (was 3600 s), so also feed it during the first hour
+        // after this task started while no share has been answered yet (stock grace period)
+        int64_t nowUs = esp_timer_get_time();
+        bool graceFirstHour = !m_lastSubmitResponseTimestamp && (nowUs - taskStartUs) / 1000000 < 3600;
+        if (graceFirstHour ||
+            (m_lastSubmitResponseTimestamp && ((nowUs - m_lastSubmitResponseTimestamp) / 1000000) < 3600)) {
             esp_task_wdt_reset();
         }
     }

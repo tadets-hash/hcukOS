@@ -1,4 +1,4 @@
-// hcukOS (HashChaser) beta2 - pool slots, dedicated backups, pool profiles and schedules
+// hcukOS (HashChaser) beta3 - pool slots, dedicated backups, pool profiles and schedules
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hc_config.h"
 
@@ -264,96 +264,6 @@ bool isEnabled()
 void setEnabled(bool en)
 {
     Config::cfgSetU16("hc_en", en ? 1 : 0);
-}
-
-static int8_t parseSlot(JsonVariantConst v, int8_t def)
-{
-    if (v.isNull()) return def;
-    int s = v.as<int>(); // 1-based in JSON, 0 = none
-    if (s < 1 || s > NUM_SLOTS) return -1;
-    return (int8_t) (s - 1);
-}
-
-bool parseProfile(JsonVariantConst v, PoolProfile &p)
-{
-    if (!v.is<JsonObjectConst>()) return false;
-    PoolProfile n;
-    int mode = v["mode"].as<int>();
-    n.mode = mode == 1 ? MODE_LOCKED : (mode == 2 ? MODE_PERCENT : MODE_SINGLE);
-    // beta2: "overflowOn": true/false = overflow toggle (locked + overflow / percentage mode)
-    if (v["overflowOn"].is<bool>()) n.mode = v["overflowOn"].as<bool>() ? MODE_LOCKED : MODE_PERCENT;
-    float lock = v["lockGh"].as<float>();
-    if (!(lock >= 0)) lock = 0;
-    if (lock > 1000000.0f) lock = 1000000.0f;
-    n.lockGh = lock;
-    n.primary = parseSlot(v["primary"], 0);
-    if (n.primary < 0) n.primary = 0;
-    n.overflow = parseSlot(v["overflow"], -1);
-    // percentage mode
-    {
-        int in[NUM_POOLS] = {100, 0, 0, 0, 0, 0};
-        bool on[NUM_POOLS] = {true, false, false, false, false, false};
-        JsonArrayConst pa = v["percent"].as<JsonArrayConst>();
-        if (!pa.isNull()) {
-            int i = 0;
-            for (JsonVariantConst x : pa) { if (i >= NUM_POOLS) break; in[i++] = clampInt(x.as<int>(), 0, 100); }
-            for (; i < NUM_POOLS; i++) in[i] = 0;
-        }
-        JsonArrayConst oa = v["poolOn"].as<JsonArrayConst>();
-        if (!oa.isNull()) {
-            int i = 0;
-            for (JsonVariantConst x : oa) { if (i >= NUM_POOLS) break; on[i++] = x.as<bool>(); }
-            for (; i < NUM_POOLS; i++) on[i] = false;
-        } else if (!pa.isNull()) {
-            for (int i = 0; i < NUM_POOLS; i++) on[i] = in[i] > 0;
-        }
-        int out[NUM_POOLS];
-        if (normalizePercents(in, on, NUM_POOLS, out) == 0) {
-            // nothing enabled: fall back to pool 1 only
-            for (int i = 0; i < NUM_POOLS; i++) { out[i] = i == 0 ? 100 : 0; on[i] = i == 0; }
-        }
-        n.onMask = 0;
-        for (int i = 0; i < NUM_POOLS; i++) {
-            n.pct[i] = (uint8_t) out[i];
-            if (on[i]) n.onMask |= (uint8_t) (1u << i);
-        }
-    }
-    for (int i = 0; i < MAX_BACKUPS; i++) { n.pBackups[i] = -1; n.oBackups[i] = -1; }
-    JsonArrayConst pb = v["primaryBackups"].as<JsonArrayConst>();
-    int j = 0;
-    for (JsonVariantConst b : pb) {
-        int8_t s = parseSlot(b, -1);
-        if (s >= 0 && j < MAX_BACKUPS) n.pBackups[j++] = s;
-    }
-    JsonArrayConst ob = v["overflowBackups"].as<JsonArrayConst>();
-    j = 0;
-    for (JsonVariantConst b : ob) {
-        int8_t s = parseSlot(b, -1);
-        if (s >= 0 && j < MAX_BACKUPS) n.oBackups[j++] = s;
-    }
-    p = n;
-    return true;
-}
-
-void profileToJson(const PoolProfile &p, JsonObject o)
-{
-    o["mode"] = p.mode;
-    o["lockGh"] = p.lockGh;
-    o["primary"] = p.primary + 1;
-    o["overflow"] = p.overflow >= 0 ? p.overflow + 1 : 0; // slot (beta1 format)
-    o["overflowOn"] = p.mode == MODE_LOCKED;
-    JsonArray pa = o["percent"].to<JsonArray>();
-    JsonArray oa = o["poolOn"].to<JsonArray>();
-    for (int i = 0; i < NUM_POOLS; i++) {
-        pa.add(p.pct[i]);
-        oa.add((p.onMask >> i) & 1 ? true : false);
-    }
-    JsonArray pb = o["primaryBackups"].to<JsonArray>();
-    JsonArray ob = o["overflowBackups"].to<JsonArray>();
-    for (int i = 0; i < MAX_BACKUPS; i++) {
-        if (p.pBackups[i] >= 0) pb.add(p.pBackups[i] + 1);
-        if (p.oBackups[i] >= 0) ob.add(p.oBackups[i] + 1);
-    }
 }
 
 bool parseSchedule(JsonVariantConst v, ScheduleCfg &s)

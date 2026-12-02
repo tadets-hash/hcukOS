@@ -51,12 +51,6 @@ int main()
     CHECK(!scheduleMatches(1 << 3, 0, 0, 4, 0));
 
     // --- split math
-    CHECK(lockedSharePermille(3400, 3000) == 1000);
-    CHECK(lockedSharePermille(3400, 3400) == 1000);
-    CHECK(lockedSharePermille(3400, 4800) == 708);
-    CHECK(lockedSharePermille(3400, 6800) == 500);
-    CHECK(lockedSharePermille(0, 6800) == 1000);
-    CHECK(lockedSharePermille(3400, 0) == 1000);
     Dither d;
     int n1 = 0;
     for (int i = 0; i < 10000; i++) n1 += d.pick(708);

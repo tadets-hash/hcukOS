@@ -1,8 +1,5 @@
-// hcukOS (HashChaser) beta2 - multi-pool manager
-//   single            : pool 1 + backups (stock-like)
-//   locked + overflow : pool 1 gets a fixed hashrate, the rest goes to the overflow pool (overflow ON)
-//   percentage        : weighted job dispatch across pools 1-6 (overflow OFF)
-// Every pool can have a dedicated backup; a pool without a live backup is taken offline and its
+// hcukOS (HashChaser) beta3 - multi-pool manager: weighted job dispatch across pools 1-6 by
+// percentage (one pool at 100 % = stock-like single pool). Every pool can have a dedicated backup; a pool without a live backup is taken offline and its
 // share is redistributed proportionally to the live pools, rechecked every N minutes.
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Builds on StratumManagerDualPool from NerdOS (shufps/ESP-Miner-NerdQAxePlus).
@@ -19,14 +16,14 @@ struct ProbeReq {
     uint32_t gen = 0;
     bool all = false;           // false: probe candidate 0 only
     int n = 0;
-    char host[2 + MAX_BACKUPS][64];
-    uint16_t port[2 + MAX_BACKUPS];
+    char host[2][64];
+    uint16_t port[2];
 };
 } // namespace hc
 
 class StratumManagerHC : public StratumManagerDualPool {
   public:
-    static const int MAX_CAND = 2 + hc::MAX_BACKUPS; // pool, dedicated backup, legacy backup slots
+    static const int MAX_CAND = 2; // pool, its dedicated backup
 
   protected:
     struct Cand {
@@ -45,10 +42,7 @@ class StratumManagerHC : public StratumManagerDualPool {
     uint32_t m_gen = 0;
     int64_t m_recheckUs = 15LL * 60LL * 1000000LL;
     hc::WeightedPicker m_picker;
-    float m_lockGh = 0;
-    float m_autoLockGh = 0;
 
-    float effectiveLockGhLocked();
     void buildChannels(const hc::PoolProfile &p);
     void computeSharesLocked(bool *liveOut);
     bool liveLocked(int ch);
@@ -85,12 +79,7 @@ class StratumManagerHC : public StratumManagerDualPool {
     double getNetworkDifficulty() override;
     int getCompatPingPoolIndex() override;
 
-    bool isLockedMode();
-    int getMode();
-    int hcRole(int pool) override;
     int getActiveSlot(int ch);
-    float getLockGh();
-    int getPermille0();
     // LCD: connections to cycle through (returns count, fills channels)
     int displayChannels(int *out, int max);
     // per pool (slot) status for API / LCD
@@ -102,9 +91,7 @@ class StratumManagerHC : public StratumManagerDualPool {
         int8_t status;   // hc::PoolStatus
         int16_t eff;     // effective share, permille
         bool onBackup;
-        int8_t role;     // 0 single, 1 locked, 2 overflow, 3 percentage
     };
     int lcdSnapshot(LcdPool *out, int max);
     bool isHcManager() const override { return true; }
-    static float expectedStockGh();
 };

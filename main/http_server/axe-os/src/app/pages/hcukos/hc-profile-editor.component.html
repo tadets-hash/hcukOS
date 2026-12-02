@@ -1,70 +1,13 @@
 <div class="hc-profile">
-  <div class="hc-mode-row">
-    <nb-toggle [(checked)]="overflowOn" status="warning" labelPosition="end">
-      <b>Overflow mode</b> — Pool 1 locked + overflow pool
-    </nb-toggle>
-    <span class="hc-badge" [class.hc-badge-primary]="overflowOn" [class.hc-badge-gold]="!overflowOn">
-      {{ overflowOn ? 'ON · locked + overflow' : (singleMode ? 'OFF · single pool' : 'OFF · percentage split') }}
-    </span>
-  </div>
-
-  <!-- ===== overflow ON: locked + overflow ===== -->
-  <ng-container *ngIf="overflowOn">
-    <div class="form-row">
-      <label class="form-label">Pool 1 lock (TH/s):</label>
-      <div class="form-control-wrapper">
-        <input nbInput type="number" min="0" step="0.05" [(ngModel)]="lockTh" fieldSize="small" style="max-width: 9rem" />
-        <small class="hc-hint"> 0 = auto (stock rate ≈ {{ (expectedStockGh / 1000) | number:'1.2-2' }} TH/s).
-          Pool 1 gets this much hashrate; anything above it goes to the overflow pool.</small>
-      </div>
-    </div>
-    <div class="form-row">
-      <label class="form-label">Pool 1 (locked):</label>
-      <div class="form-control-wrapper">
-        <nb-select [(selected)]="profile.primary" size="small">
-          <nb-option *ngFor="let s of slots" [value]="s.slot">{{ slotLabel(s) }}</nb-option>
-        </nb-select>
-      </div>
-    </div>
-    <div class="form-row">
-      <label class="form-label">Overflow pool:</label>
-      <div class="form-control-wrapper">
-        <nb-select [(selected)]="profile.overflow" size="small">
-          <nb-option *ngFor="let s of slots" [value]="s.slot">{{ slotLabel(s) }}</nb-option>
-        </nb-select>
-      </div>
-    </div>
-    <details class="hc-more">
-      <summary>Extra backup pools (beta1 style, after each pool's dedicated backup)</summary>
-      <div class="form-row">
-        <label class="form-label">Pool 1 extra backups:</label>
-        <div class="form-control-wrapper hc-backups">
-          <ng-container *ngFor="let s of slots">
-            <nb-checkbox *ngIf="s.slot !== profile.primary" [checked]="isBackup(profile.primaryBackups, s.slot)"
-              (checkedChange)="toggleBackup(profile.primaryBackups, s.slot, $event)">{{ s.slot }}</nb-checkbox>
-          </ng-container>
-        </div>
-      </div>
-      <div class="form-row">
-        <label class="form-label">Overflow extra backups:</label>
-        <div class="form-control-wrapper hc-backups">
-          <ng-container *ngFor="let s of slots">
-            <nb-checkbox *ngIf="s.slot !== profile.overflow" [checked]="isBackup(profile.overflowBackups, s.slot)"
-              (checkedChange)="toggleBackup(profile.overflowBackups, s.slot, $event)">{{ s.slot }}</nb-checkbox>
-          </ng-container>
-        </div>
-      </div>
-    </details>
-  </ng-container>
-
-  <!-- ===== overflow OFF: percentage split ===== -->
-  <ng-container *ngIf="!overflowOn && !singleMode">
+  <!-- percentage split across pools 1-6 -->
+  <ng-container>
     <table class="hc-table hc-pct-table">
       <thead><tr><th>Pool</th><th>On</th><th>Share</th><th>%</th><th *ngIf="live">Now</th></tr></thead>
       <tbody>
         <tr *ngFor="let i of pools" [class.hc-off]="!profile.poolOn[i]">
           <td><b>{{ i + 1 }}</b> <small class="hc-hint">{{ slot(i)?.name || slot(i)?.url || '(empty)' }}</small>
-            <small class="hc-orange" *ngIf="profile.poolOn[i] && !usable(i)"><br />not configured / disabled</small></td>
+            <small class="hc-orange" *ngIf="profile.poolOn[i] && !usable(i)"><br />not configured / disabled</small>
+            <small class="hc-hint" *ngIf="profile.poolOn[i] && usable(i)"><br />backup: {{ hasBackup(i) ? 'on' : 'off' }}</small></td>
           <td><nb-checkbox [checked]="profile.poolOn[i]" (checkedChange)="toggle(i, $event)"></nb-checkbox></td>
           <td class="hc-slider-cell">
             <input type="range" min="0" max="100" step="1" class="hc-range" [disabled]="!profile.poolOn[i]"
@@ -86,32 +29,9 @@
       <button nbButton size="tiny" status="basic" (click)="normalize()" [disabled]="sum === 100">Normalise to 100%</button>
       <button nbButton size="tiny" status="basic" (click)="equal()">Equal split</button>
     </div>
-    <small class="hc-hint">Jobs are dispatched to the enabled pools by weight. If a pool and its backup are both down,
-      its share is spread proportionally over the pools that are still live, and given back when it recovers.</small>
+    <small class="hc-hint">Jobs are dispatched to the enabled pools by weight (one pool at 100 % = single pool).
+      If a pool fails it switches to its own backup (when switched on); if both are down its share is spread
+      proportionally over the pools that are still live and given back when it recovers (rechecked every few minutes).</small>
   </ng-container>
 
-  <ng-container *ngIf="!overflowOn">
-    <div class="form-row mt-2">
-      <nb-checkbox [(checked)]="singleMode">Single pool only (stock-like: one pool + backups)</nb-checkbox>
-    </div>
-    <ng-container *ngIf="singleMode">
-      <div class="form-row">
-        <label class="form-label">Pool:</label>
-        <div class="form-control-wrapper">
-          <nb-select [(selected)]="profile.primary" size="small">
-            <nb-option *ngFor="let s of slots" [value]="s.slot">{{ slotLabel(s) }}</nb-option>
-          </nb-select>
-        </div>
-      </div>
-      <div class="form-row">
-        <label class="form-label">Extra backups:</label>
-        <div class="form-control-wrapper hc-backups">
-          <ng-container *ngFor="let s of slots">
-            <nb-checkbox *ngIf="s.slot !== profile.primary" [checked]="isBackup(profile.primaryBackups, s.slot)"
-              (checkedChange)="toggleBackup(profile.primaryBackups, s.slot, $event)">{{ s.slot }}</nb-checkbox>
-          </ng-container>
-        </div>
-      </div>
-    </ng-container>
-  </ng-container>
 </div>

@@ -1,6 +1,7 @@
-// hcukOS (HashChaser) beta2 - schedules, per-pool failover supervision and best-share history
+// hcukOS (HashChaser) beta3 - schedules, per-pool failover supervision and best-share history
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hc_service.h"
+#include <new>
 
 #include <pthread.h>
 #include <string.h>
@@ -53,11 +54,13 @@ static void bestLoad()
     s_best.reset();
     if (nvs_open("hcbest", NVS_READONLY, &h) == ESP_OK) {
         size_t len = sizeof(BestStore);
-        BestStore tmp;
-        if (nvs_get_blob(h, "store", &tmp, &len) == ESP_OK && len == sizeof(BestStore) && tmp.valid()) {
-            s_best = tmp;
+        // beta3: heap, not the (3.5 KB) main task stack
+        BestStore *tmp = new (std::nothrow) BestStore();
+        if (tmp && nvs_get_blob(h, "store", tmp, &len) == ESP_OK && len == sizeof(BestStore) && tmp->valid()) {
+            s_best = *tmp;
             ESP_LOGI(TAG, "best-share history loaded (all-time %.0f)", s_best.allTime.diff);
         }
+        delete tmp;
         nvs_close(h);
     }
 }
@@ -231,15 +234,9 @@ void statusToJson(JsonObject obj)
         obj["maxCoreVoltage"] = board->getHcMaxVoltageMillis();
     }
     obj["hashrateGh"] = SYSTEM_MODULE.getCurrentHashrate();
-    obj["expectedStockGh"] = StratumManagerHC::expectedStockGh();
     obj["recheckMin"] = s_state.recheckMin;
     if (s_mgr) {
-        int mode = s_mgr->getMode();
-        obj["mode"] = mode;
-        obj["overflowOn"] = mode == MODE_LOCKED;
-        obj["lockedMode"] = s_mgr->isLockedMode();
-        obj["lockGh"] = s_mgr->getLockGh();
-        obj["pool1Permille"] = s_mgr->getPermille0();
+        obj["mode"] = "percentage";
         JsonArray a = obj["activeSlots"].to<JsonArray>();
         for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) a.add(s_mgr->getActiveSlot(ch) + 1);
         float hr = SYSTEM_MODULE.getCurrentHashrate();

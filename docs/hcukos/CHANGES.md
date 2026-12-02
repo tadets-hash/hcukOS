@@ -1,4 +1,101 @@
-# hcukOS v1.1.3-hc.beta2 (NerdQX) — changes
+# hcukOS v1.1.3-hc.beta3 (NerdQX) — changes
+
+hcukOS is a modified build of **NerdOS** (ESP-Miner-NerdQAxePlus) by **shufps** and contributors
+(https://github.com/shufps/ESP-Miner-NerdQAxePlus), licensed under the GNU GPL v3. Please don't report hcukOS
+issues to upstream. Base: upstream tag `v1.1.3-rc.1` + hcukOS beta1/beta2. ESP-IDF v5.3.6, `BOARD=NERDQX`.
+
+**Version string:** `hcukOS v1.1.3-hc.beta3`. **Stratum user agent:** `hcukOS/1.1.3-hc.beta3 (NerdQX)`.
+
+## beta2 field report: "web GUI lost, no restart; after a power-cycle no LCD and no web GUI"
+**The image was fine.** It has a valid header, the same IDF and chip revision as stock, and it fits the 4 MB slot. The stock
+`/api/system/OTA` endpoint is unchanged.
+
+**Before the power-cycle:** the "success" reply had already switched the boot slot. The **stock rc.1** updater
+then failed to restart, so the LCD kept the last stock frame. That is stock code; a power-cycle finishes it.
+
+**After the power-cycle (the probable cause, from a code review, since no serial log was available):** beta2 started its new
+redesigned LCD screens (4 extra screens, extra fonts, about 1.7 KB more stack) **inside the display init, on the 3.5 KB
+main task, before WiFi and the web server**. The LCD backlight is switched off at the start of that init.
+- A stack overflow there means a reset loop.
+- An LVGL assert (which spins forever) means a permanent hang.
+- Either way: no LCD, no web server and no mining.
+- Nothing recovered it:
+  - the boot-loop guard only acted when hcukOS multi-pool was configured, which it wasn't on a fresh install;
+  - the task watchdog was 1 hour and only watched the stratum task.
+- The "brief hashrate, then worker lost" on the pool fits stale pool-side averages from before the update.
+
+**Secondary findings, also fixed:**
+- the system task refreshed the new screens every 5 s on a 4 KB stack;
+- a web "save settings" took the LCD lock, so a hung LCD could also hang the web server.
+
+## Fixes in beta3
+1. **Conservative LCD.** The redesigned screens are **removed**. beta3 runs the stock NerdOS screen code (the beta1
+   driver, which ran on hardware) with the **recoloured hcukOS theme images**, the custom boot splash and the
+   pool share / schedule labels on the settings screen.
+2. **The display can never block WiFi, the web server or mining:**
+   - The display is initialised in its own task (12 KB stack). Start-up waits at most 10 s, then carries on.
+   - Every display call from other tasks (system task, web handlers) uses a 2 s try-lock and is skipped when
+     the display is not up or the LVGL task hangs.
+   - The splash wait is capped at 20 s.
+   - The LVGL task creation is checked.
+   - The UI message queue is created early, and posting to it is safe without a display.
+3. **The web server starts on its own.** It still starts before the WiFi wait, is retried up to 3 times, and its
+   start is reported to the guard.
+4. **Watchdogs.**
+   - **Task watchdog: 120 s** (was 3600 s).
+     - The stratum task still feeds it during the first hour and while shares are answered, so the stock
+       "no share response for 1 h, reboot" behaviour is unchanged.
+     - The guard task feeds it every 2 s.
+   - **Start-up watchdog** (in the guard task, which now starts right after NVS, before the board/display init):
+     - web server not up within **90 s** → restart;
+     - system task stalled for **300 s** → restart;
+     - the LVGL task stalled for **60 s** → *display fault*. No restart; mining and web keep going, and the next boot
+       uses the stock LCD theme.
+   - **Display-init crash tracking:** if 2 boots in a row die during the display init, the display is skipped on 2 out
+     of every 3 boots (no LCD, but web and mining run normally).
+   - The boot counter is only cleared after 60 s of healthy running **with the web server up**.
+5. **Safe mode, also on a fresh install.** 3 bad boots in a row (crash, watchdog or start-up hang) always enter
+   safe mode. Safe mode means:
+   - the **stock NerdQX LCD images** (unmodified upstream: boot, splash, mining, portal and settings screens; the
+     BTC and global-stats screens keep the recoloured image because of the 4 MB app limit);
+   - the **stock boot splash** (custom uploads are not read);
+   - multi-pool manager and schedules off.
+
+   Saving the Pools/Schedules page leaves safe mode (and the display fallback).
+6. The best-share history load no longer uses 2 KB of the main task stack.
+
+## Removed in beta3: locked + overflow mode (everything related)
+- **Firmware:**
+  - pool modes single and locked+overflow, the "Pool 1 lock" (TH/s), the overflow pool and the extra backup lists;
+  - the auto lock from the stock hashrate;
+  - the LCD "LOCKED"/"OVERFLOW" labels and `hcRole()`.
+- **API:** `mode` (number), `overflowOn`, `lockGh`, `primary`, `overflow`, `primaryBackups`, `overflowBackups`,
+  `lockedMode`, `pool1Permille`, `expectedStockGh`. `status.mode` / `hashchaser.mode` is now the string
+  `"percentage"`.
+- **Web:** the Overflow toggle, the lock and overflow fields, the "single pool" checkbox and the extra-backup checkboxes (Pools page and
+  every schedule).
+- **Migration:** saved beta1/beta2 profiles keep their percentages (if any) and the old keys are ignored. A profile
+  without percentages becomes **pool 1 = 100 %**. Dedicated backups, pools 1–6, schedules and best shares are kept.
+
+## What hcukOS beta3 does (kept from beta1/beta2)
+- **6 pools, percentage split.** Per-pool on/off and %, always normalised to 100 (largest remainder). One pool at
+  100 % = single pool.
+- **A dedicated backup per pool** with its own on/off. Failover after 90 s without valid work.
+- **Offline redistribution.** A pool whose pool and backup are both down is taken out and its share is spread
+  proportionally over the live pools. It is rechecked every 15 min (1–240, settable) and its share is given back.
+- **Up to 8 schedules** (UK time, days, start/end), each with frequency, core voltage and a pool % profile.
+- **Best Shares:** 1 day / 1 week / 1 month / 1 year / all time, top list and daily bests.
+- **Boot splash upload** (up to 5 images, fixed or rotate).
+- **hcukOS brand theme** on the web UI and on the LCD (recoloured stock screens).
+- **Safe mode / boot-loop guard / lock watchdog**, plus these ways to clear the settings:
+  - button 1 held for 3 s at power-up;
+  - the `/recovery` page;
+  - Pools page → Reset;
+  - `POST /api/v2/hc/recover`.
+
+---
+
+# Earlier: hcukOS v1.1.3-hc.beta2
 
 hcukOS is a modified build of **NerdOS** (ESP-Miner-NerdQAxePlus) by **shufps** and contributors
 (https://github.com/shufps/ESP-Miner-NerdQAxePlus), licensed under the GNU GPL v3. Please don't report hcukOS

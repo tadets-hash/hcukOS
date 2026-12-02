@@ -1,14 +1,18 @@
 <div class="hc-page" *ngIf="loaded; else loadingTpl">
   <div *ngIf="status?.safe?.safeMode" class="hc-safe">
     <b>hcukOS safe mode:</b> the multi-pool manager and schedules were switched off because {{ safeText() }}.
-    The miner is running stock-like. Check your pools, then tick Enable and save to turn it back on
-    (saving leaves safe mode).
+    The miner is running stock-like (stock LCD theme and boot splash). Check your pools, then tick Enable and save
+    to turn it back on (saving leaves safe mode).
+  </div>
+  <div *ngIf="!status?.safe?.safeMode && status?.safe?.displayFallback" class="hc-safe">
+    <b>hcukOS display fallback:</b> the LCD failed on an earlier boot, so the stock LCD theme is used.
+    Mining and the web interface are not affected. Saving on this page tries the hcukOS LCD theme again on the next restart.
   </div>
   <div class="hc-grid">
     <nb-card class="hc-card">
       <nb-card-header class="hc-title">hcukOS multi-pool</nb-card-header>
       <nb-card-body>
-        <nb-checkbox [(checked)]="enabled">Enable hcukOS multi-pool manager (pools 1-6, overflow / percentage split, per-pool backups)</nb-checkbox>
+        <nb-checkbox [(checked)]="enabled">Enable hcukOS multi-pool manager (pools 1-6, percentage split, per-pool backups)</nb-checkbox>
         <p class="hc-hint">
           When off, mining uses the stock pool mode from Settings (pools 1 and 2 are the stock primary/fallback pools).
           Changing this needs a restart.
@@ -24,7 +28,7 @@
           </div>
           <ng-container *ngIf="status.managerActive">
             <div class="hc-hint mt-2">Running: <b class="hc-gold">{{ modeLabel }}</b>
-              <span *ngIf="status.lockedMode"> · Pool 1 locked at {{ formatGh(status.lockGh) }}</span></div>
+</div>
             <div class="hc-split">
               <div *ngFor="let s of split; let k = index" class="hc-split-seg"
                 [style.width.%]="s.pct" [style.background]="splitColors[(s.pool - 1) % 6]"
@@ -60,7 +64,7 @@
     <nb-card class="hc-card">
       <nb-card-header class="hc-title">Base profile (when no schedule is active)</nb-card-header>
       <nb-card-body>
-        <hc-profile-editor [profile]="base" [slots]="slots" [expectedStockGh]="status?.expectedStockGh || 0"
+        <hc-profile-editor [profile]="base" [slots]="slots"
           [live]="status?.activeSchedule === -1 ? status?.pools : undefined"></hc-profile-editor>
       </nb-card-body>
     </nb-card>

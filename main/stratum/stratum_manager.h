@@ -155,8 +155,6 @@ class StratumManager {
 
     virtual bool isDualPool() const { return false; }
 
-    // hcukOS: LCD role of a connection: -1 = not hcukOS, 0 = single pool, 1 = locked pool 1, 2 = overflow pool 2
-    virtual int hcRole(int pool) { return -1; }
     // hcukOS: lock-free type check (the guard task must never block on m_mutex)
     virtual bool isHcManager() const { return false; }
     // hcukOS: non-blocking deadlock probe for the boot/lock guard (true = mutex was free)

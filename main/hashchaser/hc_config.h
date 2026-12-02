@@ -1,9 +1,10 @@
-// hcukOS (HashChaser) beta2 - pool slots, pool profiles and schedules stored in the flat JSON config
+// hcukOS (HashChaser) beta3 - pool slots, pool profiles and schedules stored in the flat JSON config
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include "ArduinoJson.h"
 #include "hc_core.h"
+#include "hc_profile.h"
 
 namespace hc {
 
@@ -32,23 +33,10 @@ void freeSlot(SlotCfg &s);
 void saveSlot(int slot, JsonObjectConst obj);
 void slotToJson(int slot, JsonObject obj, bool includePassword);
 
-enum PoolModeHC : uint8_t {
-    MODE_SINGLE = 0,  // pool 1 + backups (stock-like)
-    MODE_LOCKED = 1,  // overflow ON: pool 1 locked hashrate + overflow pool 2, each with own backups
-    MODE_PERCENT = 2  // overflow OFF: weighted split across pools 1-6 by percentage
-};
-
-struct PoolProfile {
-    uint8_t mode = MODE_SINGLE;
-    float lockGh = 0;          // 0 = auto (stock expected hashrate)
-    int8_t primary = 0;
-    int8_t pBackups[MAX_BACKUPS] = {1, -1, -1, -1};
-    int8_t overflow = 2;
-    int8_t oBackups[MAX_BACKUPS] = {-1, -1, -1, -1};
-    // beta2 percentage mode: per-pool share (normalised to sum 100 over enabled pools) + on/off
-    uint8_t pct[NUM_POOLS] = {100, 0, 0, 0, 0, 0};
-    uint8_t onMask = 0x01;
-};
+// beta3: one pool mode only - weighted split across pools 1-6 by percentage. Each pool has
+// its own dedicated backup; a pool with neither reachable is taken out and its share is
+// redistributed to the live pools. (The beta1/beta2 locked + overflow mode was removed.)
+// (struct PoolProfile, parseProfile, profileToJson: hc_profile.h)
 
 struct ScheduleCfg {
     char name[24] = {0};
@@ -77,8 +65,6 @@ bool isEnabled();
 void setEnabled(bool en);
 
 void loadState(HcState &st);
-bool parseProfile(JsonVariantConst v, PoolProfile &p);
-void profileToJson(const PoolProfile &p, JsonObject obj);
 void scheduleToJson(const ScheduleCfg &s, JsonObject obj);
 bool parseSchedule(JsonVariantConst v, ScheduleCfg &s);
 

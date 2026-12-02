@@ -7,6 +7,7 @@
 #include "esp_timer.h"
 #include "../macros.h"
 #include "../hashchaser/hc_splash.h"
+#include "../hashchaser/hc_guard.h"
 
 
 #pragma GCC diagnostic ignored "-Wdeprecated-enum-enum-conversion"
@@ -965,6 +966,14 @@ void UI::init(Board* board, DisplayDriver *display)
     m_board = board;
     m_theme = board->getTheme();
     m_display = display;
+#ifdef NERDQX
+    // hcukOS: safe mode (boot loop / hang / display fault) uses the unmodified upstream images
+    if (hc::safeMode() || hc::displayFallback()) {
+        static ThemeNerdqxStock s_stockTheme;
+        m_theme = &s_stockTheme;
+        ESP_LOGW("ui", "safe mode: stock NerdQX display theme");
+    }
+#endif
 
     lv_disp_t *dispp = lv_disp_get_default();
     lv_theme_t *m_theme =

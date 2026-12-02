@@ -54,7 +54,11 @@
 #include "network/mdns_service.h"
 #include "network/network_manager.h"
 
-#define STRATUM_WATCHDOG_TIMEOUT_SECONDS 3600
+// hcukOS beta3: task watchdog 120 s (stock: 3600 s). The stratum manager task still feeds it only
+// while shares are being answered (first hour after boot, then a response within the last hour),
+// so the stock "no share response for an hour -> reboot" behaviour is unchanged; the hcukOS guard
+// task feeds it every 2 s, so a hung guard reboots within 2 minutes.
+#define TASK_WATCHDOG_TIMEOUT_SECONDS 120
 
 System SYSTEM_MODULE;
 
@@ -153,7 +157,16 @@ static void setup_network(bool hasEth)
     ESP_ERROR_CHECK(NETWORK.start(wifi_ssid, wifi_pass, hostname, hasEth));
 
     // REST server for AP fallback/config (and also reachable via LAN/WiFi)
-    start_rest_server(NULL);
+    // hcukOS beta3: retried; the guard restarts the miner if it never comes up
+    for (int attempt = 1; attempt <= 3; attempt++) {
+        if (start_rest_server(NULL) == ESP_OK) {
+            hc::bootMark(hc::BOOT_WEB);
+            ESP_LOGI(TAG, "web server started");
+            break;
+        }
+        ESP_LOGE(TAG, "web server start failed (attempt %d)", attempt);
+        vTaskDelay(pdMS_TO_TICKS(2000));
+    }
 
     // Wait until ANY interface has an IP
     for (;;) {
@@ -180,7 +193,7 @@ void initWatchdog()
 {
     // Initialize the Task Watchdog Timer configuration
     esp_task_wdt_config_t wdt_config = {
-        .timeout_ms = STRATUM_WATCHDOG_TIMEOUT_SECONDS * 1000, // Convert seconds to milliseconds
+        .timeout_ms = TASK_WATCHDOG_TIMEOUT_SECONDS * 1000, // Convert seconds to milliseconds
         .idle_core_mask = 0,                                   // No specific core
         .trigger_panic = true                                  // Enable panic on timeout
     };
@@ -193,7 +206,7 @@ void initWatchdog()
 }
 
 StratumManager* newStratumManager() {
-    // hcukOS: multi-pool manager (6 slots, locked primary + overflow) when enabled.
+    // hcukOS: multi-pool manager (pools 1-6, percentage split) when enabled.
     // The stock pool_mode key is left untouched so a rollback to stock firmware keeps working.
     if (hc::isEnabled()) {
         StratumManagerHC *hcm = new StratumManagerHC();
@@ -253,7 +266,7 @@ extern "C" void app_main(void)
     mbedtls_platform_set_calloc_free(psram_calloc, free_psram);
 
     ESP_LOGI(TAG, "Welcome to the Nerd*Axe - hack the planet!");
-    ESP_LOGI(TAG, "hcukOS v1.1.3-hc.beta2 - based on NerdOS by shufps (GPL-3.0)");
+    ESP_LOGI(TAG, "hcukOS v1.1.3-hc.beta3 - based on NerdOS by shufps (GPL-3.0)");
     ESP_ERROR_CHECK(nvs_flash_init());
 
     // shows and saves last reset reason
@@ -264,6 +277,8 @@ extern "C" void app_main(void)
 
     // hcukOS: recovery button + boot-loop guard, before any stratum / hcukOS code runs
     hc::guardEarly();
+    // hcukOS beta3: start the guard (start-up / liveness watchdog) before the board and display
+    hc::guardStart();
 
     // hcukOS: load best-share history (internal RAM, before PSRAM-stack tasks run)
     hc::serviceInit();
@@ -344,6 +359,7 @@ extern "C" void app_main(void)
     uint64_t best_diff = Config::getBestDiff();
     bool should_self_test = Config::isSelfTestEnabled();
     if (should_self_test && !best_diff) {
+        hc::bootMark(hc::BOOT_WEB); // factory self-test: no web server, do not restart
         board->selfTest();
         vTaskDelay(pdMS_TO_TICKS(60 * 60 * 1000));
     }
@@ -357,6 +373,7 @@ extern "C" void app_main(void)
         // returns nonces via CAN.
         // ----------------------------------------------------------------
         ESP_LOGI(TAG, "CAN Slave mode");
+        hc::bootMark(hc::BOOT_WEB); // no web server on a CAN slave
 
         SYSTEM_MODULE.init();
         SYSTEM_MODULE.initDisplay();
@@ -364,7 +381,6 @@ extern "C" void app_main(void)
         xTaskCreatePSRAM(SYSTEM_MODULE.taskWrapper, "SYSTEM_task", 4096, &SYSTEM_MODULE, 3, NULL);
         xTaskCreatePSRAM(POWER_MANAGEMENT_MODULE.taskWrapper, "power mangement", 8192, (void *) &POWER_MANAGEMENT_MODULE, 10, NULL);
         SYSTEM_MODULE.setStartupDone();
-        hc::guardStart();
 
         can_init(board->getCanTxPin(), board->getCanRxPin());
 
@@ -410,7 +426,6 @@ extern "C" void app_main(void)
         xTaskCreatePSRAM(SYSTEM_MODULE.taskWrapper, "SYSTEM_task", 4096, &SYSTEM_MODULE, 3, NULL);
         xTaskCreatePSRAM(POWER_MANAGEMENT_MODULE.taskWrapper, "power mangement", 8192, (void *) &POWER_MANAGEMENT_MODULE, 10, NULL);
         SYSTEM_MODULE.setStartupDone();
-        hc::guardStart();
 
         setup_network(board->hasEthernet());
 

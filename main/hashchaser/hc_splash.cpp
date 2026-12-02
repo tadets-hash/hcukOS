@@ -1,6 +1,7 @@
 // hcukOS beta2 - custom LCD boot splash images
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hc_splash.h"
+#include "hc_guard.h"
 
 #include <string.h>
 
@@ -109,6 +110,11 @@ static uint8_t nextBootCounter()
 
 void splashPreload()
 {
+    // safe mode: always the stock splash (nothing read from the splash area)
+    if (safeMode()) {
+        ESP_LOGW(TAG, "safe mode: custom boot splash skipped");
+        return;
+    }
     int mode = splashMode();
     if (mode == SPLASH_DEFAULT || !splashSupported()) return;
 

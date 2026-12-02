@@ -32,8 +32,8 @@ $hc-navy-2: #13294b;
 .hc-off { opacity: .55; }
 .hc-badge { display: inline-block; border-radius: 999px; padding: .05rem .6rem; font-size: .7rem; font-weight: 700;
   text-transform: uppercase; border: 1px solid rgba(127,127,127,.6); }
-.hc-badge-primary, .hc-badge-locked { border-color: $hc-orange; color: $hc-orange; background: rgba($hc-orange, .12); }
-.hc-badge-overflow, .hc-badge-gold, .hc-badge-split { border-color: $hc-gold; color: $hc-gold; background: rgba($hc-gold, .1); }
+.hc-badge-primary { border-color: $hc-orange; color: $hc-orange; background: rgba($hc-orange, .12); }
+.hc-badge-gold, .hc-badge-split { border-color: $hc-gold; color: $hc-gold; background: rgba($hc-gold, .1); }
 .hc-badge-backup { border-color: #8aa; }
 .hc-badge-unused, .hc-badge-spare { opacity: .55; border-style: dashed; }
 .hc-status { display: inline-block; border-radius: 6px; padding: .05rem .5rem; font-size: .75rem; font-weight: 700; white-space: nowrap; }

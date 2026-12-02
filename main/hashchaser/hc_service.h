@@ -1,4 +1,4 @@
-// HashChaser (hcukOS beta2) - schedules, per-pool failover supervision and best-share history
+// HashChaser (hcukOS beta3) - schedules, per-pool failover supervision and best-share history
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 

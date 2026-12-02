@@ -1,4 +1,4 @@
-// hcukOS (HashChaser) beta2 - REST API: /api/v2/hc/{status,pools,schedules,best,best/reset,splash...}
+// hcukOS (HashChaser) beta3 - REST API: /api/v2/hc/{status,pools,schedules,best,best/reset,splash...}
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <string.h>
 

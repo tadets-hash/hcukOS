@@ -40,8 +40,7 @@ export class HcSchedulesComponent implements OnInit {
   }
 
   defaultProfile(): HcProfile {
-    return { mode: 1, lockGh: 0, primary: 1, primaryBackups: [] as number[], overflow: 3, overflowBackups: [] as number[],
-             percent: [60, 40, 0, 0, 0, 0], poolOn: [true, true, false, false, false, false] };
+    return { percent: [60, 40, 0, 0, 0, 0], poolOn: [true, true, false, false, false, false] };
   }
 
   add() {

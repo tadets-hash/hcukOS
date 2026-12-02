@@ -57,11 +57,7 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
     if (!p) return '';
     const s = this.slots.find(x => x.slot === slot);
     if (s && (!s.enabled || !s.url)) return 'unused';
-    if (p.mode === 2) return p.poolOn[slot - 1] && p.percent[slot - 1] > 0 ? 'split' : 'spare';
-    if (p.primary === slot) return p.mode === 1 ? 'locked' : 'primary';
-    if (p.mode === 1 && p.overflow === slot) return 'overflow';
-    if (p.primaryBackups.includes(slot) || (p.mode === 1 && p.overflowBackups.includes(slot))) return 'backup';
-    return 'spare';
+    return p.poolOn[slot - 1] && p.percent[slot - 1] > 0 ? 'split' : 'spare';
   }
 
   roleLabel(slot: number): string {
@@ -83,8 +79,9 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
   }
 
   get modeLabel(): string {
-    const m = this.status?.mode;
-    return m === 1 ? 'Overflow ON · locked + overflow' : m === 2 ? 'Overflow OFF · percentage split' : 'Single pool';
+    const p = this.base;
+    const n = p ? p.poolOn.filter((on, i) => on && p.percent[i] > 0).length : 0;
+    return n <= 1 ? 'Single pool (100 %)' : `Percentage split · ${n} pools`;
   }
 
   secs(s?: number): string {
@@ -120,7 +117,8 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
 
   safeText(): string {
     switch (this.status?.safe?.reason) {
-      case 'boot-loop': return 'the miner reset 3 times in a row without running 60 s';
+      case 'boot-loop': return 'the miner reset or hung 3 times in a row without running 60 s';
+      case 'hang': return 'start-up hung and the miner restarted itself';
       case 'deadlock': return 'the stratum manager stopped responding and the miner restarted itself';
       case 'button': return 'button 1 was held at power-up';
       case 'recovery': return 'it was reset from the recovery page';

@@ -21,6 +21,9 @@
 #include "displays/displayDriver.h"
 #include "system.h"
 #include "stratum/stratum_manager_hc.h"
+#include "hashchaser/hc_guard.h"
+#include "displays/ui_ipc.h"
+#include "freertos/semphr.h"
 #include "i2c_master.h"
 #include "nvs_config.h"
 #include "influx_task.h"
@@ -70,8 +73,53 @@ void System::init() {
     }
 }
 
+// hcukOS beta3: the display is initialised in its own task. app_main waits at most
+// DISPLAY_INIT_TIMEOUT_MS and then continues with WiFi, the web server and mining whatever the
+// display does (a hang or failure there only costs the LCD).
+static const int DISPLAY_INIT_TIMEOUT_MS = 10000;
+
+struct DisplayInitCtx {
+    DisplayDriver *display;
+    Board *board;
+    SemaphoreHandle_t done;
+};
+
+static void displayInitTask(void *arg)
+{
+    DisplayInitCtx *ctx = (DisplayInitCtx *) arg;
+    ctx->display->init(ctx->board);
+    bool ok = ctx->display->isReady();
+    hc::displayInitDone(ok);
+    ESP_LOGI(TAG, "display init %s (stack left %u bytes)", ok ? "done" : "FAILED",
+             (unsigned) uxTaskGetStackHighWaterMark(NULL));
+    xSemaphoreGive(ctx->done);
+    vTaskDelete(NULL);
+}
+
 void System::initDisplay() {
-    m_display->init(m_board);
+    ui_ipc_init(); // before anything can post to the UI queue (HTTP OTP handler)
+    if (!hc::displayInitBegin()) {
+        return;
+    }
+    static DisplayInitCtx ctx;
+    ctx.display = m_display;
+    ctx.board = m_board;
+    ctx.done = xSemaphoreCreateBinary();
+    if (!ctx.done) {
+        ESP_LOGE(TAG, "no memory for the display init semaphore, display disabled");
+        hc::displayInitDone(false);
+        return;
+    }
+    // internal RAM stack, same core as the stock init (main task, core 0)
+    if (xTaskCreatePinnedToCore(displayInitTask, "display init", 12288, &ctx, 2, NULL, 0) != pdPASS) {
+        ESP_LOGE(TAG, "could not start the display init task, display disabled");
+        hc::displayInitDone(false);
+        return;
+    }
+    if (xSemaphoreTake(ctx.done, pdMS_TO_TICKS(DISPLAY_INIT_TIMEOUT_MS)) != pdTRUE) {
+        ESP_LOGE(TAG, "display init did not finish within %d s: continuing without the LCD", DISPLAY_INIT_TIMEOUT_MS / 1000);
+        hc::displayFault("display init timeout");
+    }
 }
 
 esp_netif_t* System::getWifiInterface() {
@@ -226,6 +274,7 @@ void System::task() {
     startTimer();
 
     ESP_LOGI(TAG, "SYSTEM_task started");
+    hc::heartbeat(hc::HB_SYSTEM);
 
     // wait until splash1 and splash2 timed out
     m_display->waitForSplashs();
@@ -237,6 +286,7 @@ void System::task() {
         while (!NETWORK.getPreferredIpAddr(m_ipAddress, sizeof(m_ipAddress), nullptr)) {
             // STA not connected yet -> show captive/config info
             showApInformation(nullptr);
+            hc::heartbeat(hc::HB_SYSTEM);
             vTaskDelay(pdMS_TO_TICKS(5000)); // avoid flicker/spam
         }
         m_display->updateIpAddress(m_ipAddress);
@@ -259,9 +309,11 @@ void System::task() {
         pthread_mutex_lock(&m_loop_mutex);
         pthread_cond_wait(&m_loop_cond, &m_loop_mutex); // Wait for the timer
         pthread_mutex_unlock(&m_loop_mutex);
+        hc::heartbeat(hc::HB_SYSTEM);
 
         if (POWER_MANAGEMENT_MODULE.isShutdown()) {
             ESP_LOGW(TAG, "suspended");
+            hc::heartbeatStop(hc::HB_SYSTEM);
             vTaskSuspend(NULL);
         }
 
@@ -320,7 +372,6 @@ void System::task() {
 
         m_display->updateGlobalState(shownPool);
         m_display->updateCurrentSettings(shownPool);
-        m_display->updateHcScreens(); // hcukOS redesigned screens
         m_display->refreshScreen();
 
         pushHistory();

@@ -54,7 +54,7 @@
         </div>
       </div>
       <div class="hc-warn" *ngIf="warn(s)">⚠ {{ warn(s) }}</div>
-      <hc-profile-editor [profile]="s.profile" [slots]="slots" [expectedStockGh]="status?.expectedStockGh || 0"></hc-profile-editor>
+      <hc-profile-editor [profile]="s.profile" [slots]="slots"></hc-profile-editor>
       <div class="mt-2"><button nbButton size="tiny" status="basic" (click)="remove(i)">Remove schedule</button></div>
     </nb-card-body>
   </nb-card>

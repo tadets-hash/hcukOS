@@ -1,8 +1,9 @@
 #include "../hashchaser/hc_service.h"
+#include "../hashchaser/hc_guard.h"
 #include "../stratum/stratum_manager_hc.h"
 #include <inttypes.h>
 #include <stdio.h>
-#include <string.h>
+#include <atomic>
 
 #include "lv_conf.h"
 
@@ -57,6 +58,48 @@ static void formatHashrate(char *buf, int len, float hashrate) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// hcukOS beta3: the display must never block WiFi / web / mining.
+// Every entry point used by other tasks (system task, HTTP handlers) takes the LVGL mutex with a
+// timeout and simply skips the update when the display is not up yet, failed to initialise or the
+// LVGL task hangs while holding the mutex. After one timeout further calls only try once (no
+// waiting) until the mutex is obtainable again.
+class LvglTryLock {
+  public:
+    LvglTryLock(pthread_mutex_t &m, bool ready, std::atomic<bool> &stuck) : m_mutex(m)
+    {
+        if (!ready) return;
+        int waitMs = stuck.load() ? 0 : 2000;
+        for (int t = 0;; t += 5) {
+            if (pthread_mutex_trylock(&m_mutex) == 0) {
+                m_ok = true;
+                if (stuck.load()) {
+                    stuck.store(false);
+                    ESP_LOGW("display", "LVGL mutex free again");
+                }
+                return;
+            }
+            if (t >= waitMs) break;
+            vTaskDelay(pdMS_TO_TICKS(5));
+        }
+        if (!stuck.exchange(true)) ESP_LOGE("display", "LVGL mutex busy for 2 s: skipping display updates");
+    }
+    ~LvglTryLock()
+    {
+        if (m_ok) pthread_mutex_unlock(&m_mutex);
+    }
+    bool ok() const { return m_ok; }
+
+  private:
+    pthread_mutex_t &m_mutex;
+    bool m_ok = false;
+};
+
+#define LVGL_TRY_LOCK_OR_RETURN(...)                                                                                 \
+    LvglTryLock lvglLock(m_lvglMutex, m_ready.load(), m_lvglStuck);                                                  \
+    if (!lvglLock.ok()) return __VA_ARGS__
+
+
 DisplayDriver::DisplayDriver() {
     m_animationsEnabled = false;
     m_lastKeypressTime = 0;
@@ -77,13 +120,18 @@ DisplayDriver::DisplayDriver() {
 }
 
 void DisplayDriver::loadSettings() {
-    PThreadGuard lock(m_lvglMutex);
-    m_isAutoScreenOffEnabled = Config::isAutoScreenOffEnabled();
-    m_tempControlMode = SYSTEM_MODULE.getBoard()->getFanMode(0);
-    m_fanSpeed = Config::getFanSpeed();
-    m_showFoundBlockEnabled = Config::isShowBlockFoundEnabled();
+    // read the settings first (no lock needed for the plain fields; also works before init())
+    bool autoOff = Config::isAutoScreenOffEnabled();
+    int fanMode = SYSTEM_MODULE.getBoard()->getFanMode(0);
+    int fanSpeed = Config::getFanSpeed();
+    bool showBlock = Config::isShowBlockFoundEnabled();
+    m_isAutoScreenOffEnabled = autoOff;
+    m_tempControlMode = fanMode;
+    m_fanSpeed = fanSpeed;
+    m_showFoundBlockEnabled = showBlock;
 
-    // when setting was changed, turn on the display LED
+    // when setting was changed, turn on the display LED (only if the display is up)
+    LVGL_TRY_LOCK_OR_RETURN();
     if (!m_isAutoScreenOffEnabled) {
         displayTurnOn();
     }
@@ -243,7 +291,7 @@ void DisplayDriver::refreshScreen(void) {
 }
 
 void DisplayDriver::showError(const char *error_message, uint32_t error_code) {
-    PThreadGuard lock(m_lvglMutex);
+    LVGL_TRY_LOCK_OR_RETURN();
     // hide the overlay and free the memory in case it was open
     m_ui->hideErrorOverlay();
 
@@ -254,14 +302,14 @@ void DisplayDriver::showError(const char *error_message, uint32_t error_code) {
 }
 
 void DisplayDriver::hideError() {
-    PThreadGuard lock(m_lvglMutex);
+    LVGL_TRY_LOCK_OR_RETURN();
     // hide the overlay and free the memory
     m_ui->hideErrorOverlay();
     m_isActiveOverlay = false;
 }
 
 void DisplayDriver::showFoundBlockOverlay() {
-    PThreadGuard lock(m_lvglMutex);
+    LVGL_TRY_LOCK_OR_RETURN();
     // hide the overlay and free the memory in case it was open
     m_ui->hideImageOverlay();
 
@@ -295,17 +343,6 @@ void DisplayDriver::safe_screen_change(lv_obj_t * new_scr, lv_scr_load_anim_t an
     m_screenAnimationRunning = true;
     _ui_screen_change(new_scr, anim_type, speed, delay);
 
-}
-
-// hcukOS: show one of the redesigned screens (falls back to the stock mining screen)
-bool DisplayDriver::enterHcScreen(lv_obj_t *scr, const char *name)
-{
-    ESP_LOGI(TAG, "enter state hc %s", name);
-    if (m_ui->ui_Splash2) { lv_obj_clean(m_ui->ui_Splash2); m_ui->ui_Splash2 = NULL; }
-    enableLvglAnimations(true);
-    if (!scr) scr = m_ui->ui_MiningScreen;
-    safe_screen_change(scr, LV_SCR_LOAD_ANIM_MOVE_LEFT, 350, 0);
-    return true;
 }
 
 bool DisplayDriver::enterState(UiState s, int64_t now)
@@ -352,7 +389,7 @@ bool DisplayDriver::enterState(UiState s, int64_t now)
         ESP_LOGI(TAG, "enter state mining");
         if (m_ui->ui_Splash2) { lv_obj_clean(m_ui->ui_Splash2); m_ui->ui_Splash2 = NULL; }
         enableLvglAnimations(true);
-        if (previousState == UiState::GlobalStats || previousState == UiState::HcBest) {
+        if (previousState == UiState::GlobalStats) {
             safe_screen_change(m_ui->ui_MiningScreen, LV_SCR_LOAD_ANIM_MOVE_LEFT, 350, 0);
         } else {
             safe_screen_change(m_ui->ui_MiningScreen, LV_SCR_LOAD_ANIM_FADE_ON, 500, 0);
@@ -375,18 +412,6 @@ bool DisplayDriver::enterState(UiState s, int64_t now)
         ESP_LOGI(TAG, "enter state global stats");
         enableLvglAnimations(true);
         safe_screen_change(m_ui->ui_GlobalStats, LV_SCR_LOAD_ANIM_MOVE_LEFT, 350, 0);
-        break;
-    case UiState::HcHome:
-        enterHcScreen(m_hc ? m_hc->home : nullptr, "home");
-        break;
-    case UiState::HcPools:
-        enterHcScreen(m_hc ? m_hc->pools : nullptr, "pools");
-        break;
-    case UiState::HcTemps:
-        enterHcScreen(m_hc ? m_hc->temps : nullptr, "temps");
-        break;
-    case UiState::HcBest:
-        enterHcScreen(m_hc ? m_hc->best : nullptr, "best");
         break;
     case UiState::ShowQR:
         ESP_LOGI(TAG, "enter qr state");
@@ -475,36 +500,21 @@ void DisplayDriver::updateState(int64_t now, bool btn1Press, bool btn2Press, boo
             break;
         }
         if (btn1Press) {
-            enterState(UiState::HcHome, now);
-        }
-        break;
-    case UiState::HcHome:
-    case UiState::HcPools:
-    case UiState::HcTemps:
-    case UiState::HcBest:
-        if (ledControl(btn1Press, btn2Press)) {
-            break;
-        }
-        if (btn1Press) {
-            UiState next = m_state == UiState::HcHome    ? UiState::HcPools
-                           : m_state == UiState::HcPools ? UiState::HcTemps
-                           : m_state == UiState::HcTemps ? UiState::HcBest
-                                                         : UiState::Mining;
-            enterState(next, now);
+            enterState(UiState::Mining, now);
         }
         break;
     case UiState::ShowQR:
         if (btn1Press || btn2Press) {
             // abort enrollment
             otp.disableEnrollment();
-            enterState(UiState::HcHome, now);
+            enterState(UiState::Mining, now);
         }
         break;
     case UiState::Identify:
         if (btn1Press || btn2Press || (uint32_t) ms >= m_identifyDuration_ms) {
             m_isActiveOverlay = false;
             displayTurnOn();
-            enterState(UiState::HcHome, now);
+            enterState(UiState::Mining, now);
         } else {
             // blink: 500ms on, 500ms off
             if ((ms / 500) % 2 == 0) {
@@ -525,7 +535,13 @@ void DisplayDriver::updateState(int64_t now, bool btn1Press, bool btn2Press, boo
 
 void DisplayDriver::waitForSplashs() {
     // wait until state is not Splash1 or Splash2
-    while ((int) m_state < (int) UiState::Wait) {
+    // hcukOS beta3: bounded (the splashes take ~5 s); a display that is not up / hangs never
+    // blocks the system task
+    for (int t = 0; (int) m_state < (int) UiState::Wait; t += 100) {
+        if (t >= 20000) {
+            ESP_LOGE(TAG, "display splash not finished after 20 s, continuing without it");
+            return;
+        }
         vTaskDelay(pdMS_TO_TICKS(100));
     }
 }
@@ -555,6 +571,7 @@ uint32_t DisplayDriver::handleLvglTick(int32_t &elapsed_Ani_cycles)
         increaseLvglTick();
         wait_ms = lv_timer_handler();
     }
+    hc::heartbeat(hc::HB_LVGL); // hcukOS: watched by the guard task (display fault detection)
 
     if (m_animationsEnabled) {
         const uint32_t fast_cap = 5; // ~200 FPS
@@ -661,7 +678,7 @@ void DisplayDriver::handleUiQueueMessages(ui_msg_t &msg, int64_t tnow)
         }
         case UI_CMD_HIDE_QR:
             m_isActiveOverlay = false;
-            enterState(UiState::HcHome, tnow);
+            enterState(UiState::Mining, tnow);
             break;
         case UI_CMD_IDENTIFY:
             m_identifyDuration_ms = msg.param;
@@ -736,9 +753,14 @@ void DisplayDriver::enableLvglAnimations(bool enable)
     m_animationsEnabled = enable;
 }
 
-void DisplayDriver::mainCreatSysteTasks(void)
+bool DisplayDriver::mainCreatSysteTasks(void)
 {
-    xTaskCreatePinnedToCore(lvglTimerTaskWrapper, "lvgl Timer", 6000, (void*) this, 4, NULL, 1); // Antes 10000
+    // hcukOS beta3: result checked (no LVGL task = no display, everything else keeps running)
+    if (xTaskCreatePinnedToCore(lvglTimerTaskWrapper, "lvgl Timer", 6000, (void*) this, 4, NULL, 1) != pdPASS) {
+        ESP_LOGE(TAG, "could not create the LVGL task: display disabled");
+        return false;
+    }
+    return true;
 }
 
 lv_obj_t *DisplayDriver::initTDisplayS3(void)
@@ -947,36 +969,61 @@ void DisplayDriver::updateTime(System *module)
 
 void DisplayDriver::updateCurrentSettings(int pool)
 {
-    PThreadGuard lock(m_lvglMutex);
+    // hcukOS: everything that takes the stratum manager lock is read BEFORE the LVGL lock
+    // (never hold the LVGL mutex while waiting for another module's lock)
+    char hcRoleStr[20] = "";
+    char hcSched[24] = "";
+    int poolNr = pool + 1;
+    if (STRATUM_MANAGER && STRATUM_MANAGER->isHcManager()) {
+        auto *hcm = static_cast<StratumManagerHC *>(STRATUM_MANAGER);
+        int slot = hcm->getActiveSlot(pool);
+        if (slot >= 0) poolNr = slot + 1;
+        int eff = 0;
+        bool onBackup = false;
+        int st = slot >= 0 ? hcm->slotStatus(slot, &eff, &onBackup) : hc::ST_IDLE;
+        if (st == hc::ST_REDISTRIBUTED) {
+            snprintf(hcRoleStr, sizeof(hcRoleStr), "REDIST");
+        } else if (st == hc::ST_OFFLINE) {
+            snprintf(hcRoleStr, sizeof(hcRoleStr), "OFFLINE");
+        } else if (slot >= 0) {
+            snprintf(hcRoleStr, sizeof(hcRoleStr), onBackup ? "%d%% BKP" : "%d%%", (eff + 5) / 10);
+        }
+        snprintf(hcSched, sizeof(hcSched), "%s", hc::activeScheduleName());
+    } else if (hc::safeMode()) {
+        snprintf(hcSched, sizeof(hcSched), "SAFE MODE");
+    }
+
+    // pool host/port (manager locks) also before the LVGL lock
+    char host[64] = "";
+    int port = 0;
+    bool havePool = false, dual = false;
+    if (STRATUM_MANAGER && STRATUM_MANAGER->isDualPool()) {
+        auto *manager = static_cast<StratumManagerDualPool*>(STRATUM_MANAGER);
+        manager->getPoolHost(pool, host, 20); // stock label width
+        port = manager->getPoolPort(pool);
+        havePool = dual = true;
+    } else if (STRATUM_MANAGER && STRATUM_MANAGER->isFallback()) {
+        auto *manager = static_cast<StratumManagerFallback*>(STRATUM_MANAGER);
+        manager->getCurrentPoolHost(host, sizeof(host));
+        port = manager->getCurrentPoolPort();
+        havePool = true;
+    }
+
+    LVGL_TRY_LOCK_OR_RETURN();
     char strData[20];
     if (m_ui->ui_SettingsScreen == NULL || !STRATUM_MANAGER)
         return;
 
     Board *board = SYSTEM_MODULE.getBoard();
 
-    if (STRATUM_MANAGER->isDualPool()) {
-        auto *manager = static_cast<StratumManagerDualPool*>(STRATUM_MANAGER);
-        manager->getPoolHost(pool, strData, sizeof(strData));
-        lv_label_set_text(m_ui->ui_lbPoolSet, strData); // Update label
-        snprintf(strData, sizeof(strData), "%d", manager->getPoolPort(pool));
-        lv_label_set_text(m_ui->ui_lbPortSet, strData); // Update label
-        int poolNr = pool + 1;
-        if (STRATUM_MANAGER->hcRole(pool) >= 0) {
-            // hcukOS: show the pool number (1..6) the connection serves
-            int slot = static_cast<StratumManagerHC *>(STRATUM_MANAGER)->getActiveSlot(pool);
-            if (slot >= 0) poolNr = slot + 1;
-        }
-        snprintf(strData, sizeof(strData), "%d", poolNr);
-        lv_label_set_text(m_ui->ui_lbPoolNr, strData);
-    }
-
-    if (STRATUM_MANAGER->isFallback()) {
-        auto *manager = static_cast<StratumManagerFallback*>(STRATUM_MANAGER);
-        char host[64];
-        manager->getCurrentPoolHost(host, sizeof(host));
+    if (havePool) {
         lv_label_set_text(m_ui->ui_lbPoolSet, host); // Update label
-        snprintf(strData, sizeof(strData), "%d", manager->getCurrentPoolPort());
+        snprintf(strData, sizeof(strData), "%d", port);
         lv_label_set_text(m_ui->ui_lbPortSet, strData); // Update label
+        if (dual) {
+            snprintf(strData, sizeof(strData), "%d", poolNr);
+            lv_label_set_text(m_ui->ui_lbPoolNr, strData);
+        }
     }
 
     snprintf(strData, sizeof(strData), "%d", board->getAsicFrequency());
@@ -984,33 +1031,10 @@ void DisplayDriver::updateCurrentSettings(int pool)
 
     // hcukOS: pool role + active schedule
     if (m_ui->ui_lbHcRole) {
-        int role = STRATUM_MANAGER->hcRole(pool);
-        char roleStr[20] = "";
-        if (role >= 0) {
-            auto *hcm = static_cast<StratumManagerHC *>(STRATUM_MANAGER);
-            int slot = hcm->getActiveSlot(pool);
-            int eff = 0;
-            bool onBackup = false;
-            int st = slot >= 0 ? hcm->slotStatus(slot, &eff, &onBackup) : hc::ST_IDLE;
-            // locked/overflow use the pool the connection serves; status from that pool
-            if (st == hc::ST_REDISTRIBUTED) {
-                snprintf(roleStr, sizeof(roleStr), "REDIST");
-            } else if (st == hc::ST_OFFLINE) {
-                snprintf(roleStr, sizeof(roleStr), "OFFLINE");
-            } else if (role == 1) {
-                snprintf(roleStr, sizeof(roleStr), onBackup ? "LOCK BKP" : "LOCKED");
-            } else if (role == 2) {
-                snprintf(roleStr, sizeof(roleStr), onBackup ? "OVFL BKP" : "OVERFLOW");
-            } else if (role == 3) {
-                snprintf(roleStr, sizeof(roleStr), onBackup ? "%d%% BKP" : "%d%%", (eff + 5) / 10);
-            } else if (onBackup) {
-                snprintf(roleStr, sizeof(roleStr), "BACKUP");
-            }
-        }
-        lv_label_set_text(m_ui->ui_lbHcRole, roleStr);
+        lv_label_set_text(m_ui->ui_lbHcRole, hcRoleStr);
     }
     if (m_ui->ui_lbHcSched) {
-        lv_label_set_text(m_ui->ui_lbHcSched, hc::activeScheduleName());
+        lv_label_set_text(m_ui->ui_lbHcSched, hcSched);
     }
 
     snprintf(strData, sizeof(strData), "%d", board->getAsicVoltageMillis());
@@ -1079,7 +1103,7 @@ void DisplayDriver::updateGlobalMiningStats(void)
 
 void DisplayDriver::updateGlobalState(int pool)
 {
-    PThreadGuard lock(m_lvglMutex);
+    LVGL_TRY_LOCK_OR_RETURN();
     char strData[20];
 
     if (m_ui->ui_MiningScreen == NULL)
@@ -1118,7 +1142,7 @@ void DisplayDriver::updateGlobalState(int pool)
 
 void DisplayDriver::updateIpAddress(const char *ip_address_str)
 {
-    PThreadGuard lock(m_lvglMutex);
+    LVGL_TRY_LOCK_OR_RETURN();
     if (m_ui->ui_MiningScreen == NULL)
         return;
     if (m_ui->ui_SettingsScreen == NULL)
@@ -1130,6 +1154,7 @@ void DisplayDriver::updateIpAddress(const char *ip_address_str)
 
 void DisplayDriver::setNetworkIcon(bool eth_connected)
 {
+    LVGL_TRY_LOCK_OR_RETURN();
     if (m_ui->ui_imgNet == nullptr)
         return;
 
@@ -1145,6 +1170,7 @@ void DisplayDriver::setNetworkIcon(bool eth_connected)
 
 void DisplayDriver::setCanIcon()
 {
+    LVGL_TRY_LOCK_OR_RETURN();
     if (m_ui->ui_imgNet == nullptr)
         return;
 
@@ -1153,7 +1179,7 @@ void DisplayDriver::setCanIcon()
 
 void DisplayDriver::logMessage(const char *message)
 {
-    PThreadGuard lock(m_lvglMutex);
+    LVGL_TRY_LOCK_OR_RETURN();
     if (m_ui->ui_LogScreen == NULL)
         m_ui->logScreenInit();
     lv_label_set_text(m_ui->ui_LogLabel, message);
@@ -1163,14 +1189,14 @@ void DisplayDriver::logMessage(const char *message)
 
 void DisplayDriver::miningScreen(void)
 {
-    PThreadGuard lock(m_lvglMutex);
-    enterState(UiState::HcHome, now_us()); // hcukOS: branded home screen is the default
+    LVGL_TRY_LOCK_OR_RETURN();
+    enterState(UiState::Mining, now_us());
 }
 
 
 void DisplayDriver::portalScreen(const char *message)
 {
-    PThreadGuard lock(m_lvglMutex);
+    LVGL_TRY_LOCK_OR_RETURN();
     strlcpy(m_portalWifiName, message, sizeof(m_portalWifiName));
     lv_label_set_text(m_ui->ui_lbSSID, m_portalWifiName);
     enterState(UiState::Portal, now_us());
@@ -1178,7 +1204,7 @@ void DisplayDriver::portalScreen(const char *message)
 
 void DisplayDriver::updateWifiStatus(const char *message)
 {
-    PThreadGuard lock(m_lvglMutex);
+    LVGL_TRY_LOCK_OR_RETURN();
     if (m_ui->ui_lbConnect != NULL)
         lv_label_set_text(m_ui->ui_lbConnect, message); // Actualiza el label
     refreshScreen();
@@ -1210,119 +1236,16 @@ void DisplayDriver::init(Board* board)
     ui_ipc_init();
 
     lv_obj_t *scr = initTDisplayS3();
+    (void) scr;
 
     m_ui = new UI();
     m_ui->init(board, this);
-
-    // hcukOS: redesigned LCD screens (home / pools / temps / best shares)
-    {
-        PThreadGuard lock(m_lvglMutex);
-        m_hc = new HcScreens();
-        m_hc->init();
-    }
     // manual_lvgl_update();
 
     // startUpdateScreenTask(); //Start screen update task
-    mainCreatSysteTasks();
+    // hcukOS beta3: other tasks only touch the display once it is fully initialised
+    if (mainCreatSysteTasks()) {
+        m_ready.store(true);
+    }
 }
 /**************************  Useful Electronics  ****************END OF FILE***/
-
-// ---------------------------------------------------------------------------------------------
-// hcukOS: data for the redesigned screens. Everything that can take another module's lock is
-// gathered first; the LVGL mutex is only held while the widgets are updated.
-void DisplayDriver::updateHcScreens()
-{
-    if (!m_hc || !STRATUM_MANAGER) return;
-
-    static HcLcdData d; // ~600 bytes: keep it off the (small) system task stack
-    d = HcLcdData();
-    Board *board = SYSTEM_MODULE.getBoard();
-    int64_t now = esp_timer_get_time();
-
-    d.hashGh = SYSTEM_MODULE.getCurrentHashrate();
-    d.asicT = POWER_MANAGEMENT_MODULE.getChipTempMax();
-    d.vrT = POWER_MANAGEMENT_MODULE.getVRTemp();
-    d.fanPct = POWER_MANAGEMENT_MODULE.getFanPerc(0);
-    d.fanRpm = POWER_MANAGEMENT_MODULE.getFanRPM(0);
-    d.powerW = POWER_MANAGEMENT_MODULE.getPower();
-    d.freq = board->getAsicFrequency();
-    d.mv = board->getAsicVoltageMillis();
-    snprintf(d.ip, sizeof(d.ip), "%s", SYSTEM_MODULE.getIPAddress());
-    snprintf(d.bestSession, sizeof(d.bestSession), "%s", STRATUM_MANAGER->getBestDiffString());
-
-    double up = (now - SYSTEM_MODULE.getStartTime()) / 1000000.0;
-    int days = (int) (up / 86400), hours = ((int) up % 86400) / 3600, mins = ((int) up % 3600) / 60;
-    snprintf(d.uptime, sizeof(d.uptime), "%dd %dh %dm", days, hours, mins);
-
-    if (m_hcNamesUs == 0 || now - m_hcNamesUs > 30LL * 1000000LL) {
-        for (int i = 0; i < 6; i++) hc::slotName(i, m_hcNames[i], sizeof(m_hcNames[i]));
-        m_hcNamesUs = now;
-    }
-
-    if (STRATUM_MANAGER->isHcManager()) {
-        auto *hcm = static_cast<StratumManagerHC *>(STRATUM_MANAGER);
-        d.hcActive = true;
-        d.mode = hcm->getMode();
-        d.lockGh = hcm->getLockGh();
-        snprintf(d.sched, sizeof(d.sched), "%s", hc::activeScheduleName());
-        StratumManagerHC::LcdPool lp[STRATUM_MAX_CONN];
-        int n = hcm->lcdSnapshot(lp, STRATUM_MAX_CONN);
-        for (int i = 0; i < n; i++) {
-            HcLcdPool &o = d.pools[i];
-            o.pool = lp[i].pool;
-            o.role = lp[i].role;
-            o.status = lp[i].status;
-            o.effPermille = lp[i].eff;
-            o.onBackup = lp[i].onBackup;
-            o.gh = d.hashGh * (float) lp[i].eff / 1000.0f;
-            int slot = lp[i].pool - 1;
-            snprintf(o.name, sizeof(o.name), "%s", (slot >= 0 && slot < 6) ? m_hcNames[slot] : "");
-        }
-        d.nPools = n;
-        // accepted/rejected of all connections
-        for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) {
-            d.accepted += hcm->getSharesAccepted(ch);
-            d.rejected += hcm->getSharesRejected(ch);
-        }
-    } else if (STRATUM_MANAGER->isDualPool()) {
-        auto *m = static_cast<StratumManagerDualPool *>(STRATUM_MANAGER);
-        d.mode = -1;
-        for (int i = 0; i < 2; i++) {
-            HcLcdPool &o = d.pools[i];
-            o.pool = i + 1;
-            o.role = 5;
-            o.gh = m->getActivePoolHashrate(i);
-            o.effPermille = d.hashGh > 0 ? (int) (o.gh * 1000.0f / d.hashGh) : 500;
-            o.status = o.gh > 0 ? hc::ST_ONLINE : hc::ST_CONNECTING;
-            m->getPoolHost(i, o.name, sizeof(o.name));
-            d.accepted += m->getSharesAccepted(i);
-            d.rejected += m->getSharesRejected(i);
-        }
-        d.nPools = 2;
-    } else if (STRATUM_MANAGER->isFallback()) {
-        auto *m = static_cast<StratumManagerFallback *>(STRATUM_MANAGER);
-        d.mode = -1;
-        HcLcdPool &o = d.pools[0];
-        o.pool = 1;
-        o.role = 4;
-        o.gh = d.hashGh;
-        o.effPermille = 1000;
-        o.status = d.hashGh > 0 ? hc::ST_ONLINE : hc::ST_CONNECTING;
-        m->getCurrentPoolHost(o.name, sizeof(o.name));
-        d.accepted = m->getSharesAccepted();
-        d.rejected = m->getSharesRejected();
-        d.nPools = 1;
-    }
-
-    hc::bestSnapshot(d.best);
-    for (int i = 0; i < 5; i++) {
-        int slot = d.best.slot[i];
-        const char *nm = (slot >= 0 && slot < 6) ? m_hcNames[slot] : "";
-        size_t l = strnlen(nm, sizeof(d.bestPoolName[i]) - 1);
-        memcpy(d.bestPoolName[i], nm, l);
-        d.bestPoolName[i][l] = 0;
-    }
-
-    PThreadGuard lock(m_lvglMutex);
-    m_hc->update(d);
-}

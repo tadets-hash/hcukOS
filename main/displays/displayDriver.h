@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 //#include "../global_state.h"
 
 #include "../boards/board.h"
@@ -9,7 +11,6 @@
 #include "button.h"
 #include "ui_ipc.h"
 #include "stratum/stratum_manager.h"
-#include "hc_screens.h"
 
 /* INCLUDES ------------------------------------------------------------------*/
 
@@ -83,10 +84,6 @@ class DisplayDriver {
         BTCScreen,
         GlobalStats,
         ShowQR,
-        HcHome,   // hcukOS: branded home (total hashrate + split)
-        HcPools,  // hcukOS: pools / schedule
-        HcTemps,  // hcukOS: temperatures
-        HcBest,   // hcukOS: best shares (all time / year / month / week / day)
         Identify,
         PowerOff,
         NOP
@@ -97,6 +94,8 @@ class DisplayDriver {
     int64_t m_stateStart_us = 0;
 
     pthread_mutex_t m_lvglMutex;
+    std::atomic<bool> m_ready{false};      // hcukOS beta3: init() finished, LVGL task running
+    std::atomic<bool> m_lvglStuck{false};  // hcukOS beta3: last try-lock timed out
     bool m_animationsEnabled;   // Flag for enabling animations
     int64_t m_lastKeypressTime; // Time of the last keypress event
     bool m_displayIsOn;         // Flag indicating if the display is currently on
@@ -128,11 +127,6 @@ class DisplayDriver {
     bool m_screenAnimationRunning = false;
 
     UI *m_ui;
-    HcScreens *m_hc = nullptr;      // hcukOS redesigned screens
-    int64_t m_hcNamesUs = 0;        // last refresh of the cached pool names
-    char m_hcNames[6][24] = {};     // pool (slot) display names, refreshed every 30 s
-
-    bool enterHcScreen(lv_obj_t *scr, const char *name);
 
     // Helper methods for LVGL handling
     static bool notifyLvglFlushReady(esp_lcd_panel_io_handle_t panelIo, esp_lcd_panel_io_event_data_t *edata, void *userCtx);
@@ -161,7 +155,7 @@ class DisplayDriver {
     void updateGlobalMiningStats();    // Update Global mining stats
 
     // LVGL task handling
-    void mainCreatSysteTasks();                    // Creates system tasks for LVGL
+    bool mainCreatSysteTasks();                    // Creates system tasks for LVGL (false = failed)
     static void lvglTimerTaskWrapper(void *param); // Wrapper for LVGL timer task
     void lvglTimerTask(void *param);               // LVGL timer task implementation
 
@@ -196,6 +190,7 @@ class DisplayDriver {
     DisplayDriver();
     // Public methods
     void init(Board *board);                                        // Initialize the display system
+    bool isReady() const { return m_ready.load(); }                // hcukOS beta3
     void updateWifiStatus(const char *message);                     // Update the WiFi status on the display
     void portalScreen(const char *message);                         // Switch to the portal screen
     void showError(const char *error_message, uint32_t error_code); // Show generic error
@@ -205,7 +200,6 @@ class DisplayDriver {
     void showFoundBlockOverlay();
     void updateGlobalState(int pool);                               // Update the global state on the display
     void updateCurrentSettings(int pool);                           // Update the current settings screen
-    void updateHcScreens();                                         // hcukOS: refresh the redesigned screens
     void refreshScreen();                                           // Refresh the display
     void logMessage(const char *message);                           // Log a message to the display
     void waitForSplashs();

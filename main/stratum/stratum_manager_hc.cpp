@@ -1,4 +1,4 @@
-// hcukOS (HashChaser) beta2 - multi-pool manager (single / locked + overflow / percentage)
+// hcukOS (HashChaser) beta3 - multi-pool manager (percentage split across pools 1-6)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "stratum_manager_hc.h"
 
@@ -24,15 +24,6 @@ StratumManagerHC::StratumManagerHC() : StratumManagerDualPool()
     // and web server have started (beta1 field report: a bad multi-pool start must never take the
     // LCD and web UI down with it).
     ESP_LOGI(TAG, "hcukOS multi-pool manager created (profile loaded after network start)");
-}
-
-float StratumManagerHC::expectedStockGh()
-{
-    Board *board = SYSTEM_MODULE.getBoard();
-    if (!board || !board->getAsics()) return 0;
-    // GH/s = MHz * small cores * asics / 1000
-    return (float) board->getDefaultAsicFrequency() * (float) board->getAsics()->getSmallCoreCount() *
-           (float) board->getAsicCount() / 1000.0f;
 }
 
 static bool slotUsable(int slot)
@@ -68,25 +59,12 @@ void StratumManagerHC::buildChannels(const hc::PoolProfile &p)
         m_eff[ch] = 0;
     }
 
-    if (p.mode == hc::MODE_PERCENT) {
-        // connection n serves pool n
-        for (int s = 0; s < hc::NUM_POOLS && s < STRATUM_MAX_CONN; s++) {
-            if (!((p.onMask >> s) & 1) || p.pct[s] == 0) continue;
-            add(s, s, 0);
-            add(s, s, 1);
-            if (nc[s]) { m_poolSlot[s] = s; m_preset[s] = p.pct[s] * 10; }
-        }
-    } else {
-        add(0, p.primary, 0);
-        add(0, p.primary, 1);
-        for (int i = 0; i < hc::MAX_BACKUPS; i++) add(0, p.pBackups[i], 0);
-        if (nc[0]) { m_poolSlot[0] = p.primary; m_preset[0] = 1000; }
-        if (p.mode == hc::MODE_LOCKED && p.overflow >= 0 && p.overflow != p.primary) {
-            add(1, p.overflow, 0);
-            add(1, p.overflow, 1);
-            for (int i = 0; i < hc::MAX_BACKUPS; i++) add(1, p.oBackups[i], 0);
-            if (nc[1]) { m_poolSlot[1] = p.overflow; m_preset[1] = 0; } // set at dispatch from the lock
-        }
+    // connection n serves pool n (with its dedicated backup as the second candidate)
+    for (int sl = 0; sl < hc::NUM_POOLS && sl < STRATUM_MAX_CONN; sl++) {
+        if (!((p.onMask >> sl) & 1) || p.pct[sl] == 0) continue;
+        add(sl, sl, 0);
+        add(sl, sl, 1);
+        if (nc[sl]) { m_poolSlot[sl] = sl; m_preset[sl] = p.pct[sl] * 10; }
     }
 
     int active = 0;
@@ -96,7 +74,6 @@ void StratumManagerHC::buildChannels(const hc::PoolProfile &p)
         m_selDiff[ch] = 0xffffffffu;
     }
     m_activeCount = active;
-    m_lockGh = p.lockGh; // 0 = auto, resolved at dispatch time (ASICs may not be initialised yet)
     m_picker.reset();
 }
 
@@ -157,9 +134,8 @@ void StratumManagerHC::applyProfile(const hc::PoolProfile &p)
 {
     PThreadGuard lock(m_mutex);
     buildChannels(p);
-    static const char *modes[] = {"single", "locked+overflow", "percentage"};
-    ESP_LOGI(TAG, "apply profile: mode=%s lock=%.1fGH/s active connections=%d", modes[p.mode % 3], m_lockGh,
-             (int) m_activeCount);
+    ESP_LOGI(TAG, "apply profile: %d %d %d %d %d %d %% (on mask 0x%02x), active connections=%d", p.pct[0], p.pct[1],
+             p.pct[2], p.pct[3], p.pct[4], p.pct[5], p.onMask, (int) m_activeCount);
     StratumManager::loadSettings(false);
     for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) {
         if (m_stratumTasks[ch] && m_fsm[ch].numCand == 0) {
@@ -304,21 +280,9 @@ void StratumManagerHC::reconnectTimerCallback(int index)
     m_stratumTasks[index]->connect();
 }
 
-float StratumManagerHC::effectiveLockGhLocked()
-{
-    if (m_lockGh > 0) return m_lockGh;
-    if (m_autoLockGh <= 0) m_autoLockGh = expectedStockGh();
-    return m_autoLockGh;
-}
-
 void StratumManagerHC::computeSharesLocked(bool *live)
 {
     for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) live[ch] = liveLocked(ch);
-    if (m_profile.mode == hc::MODE_LOCKED && m_fsm[1].numCand > 0) {
-        float total = SYSTEM_MODULE.getCurrentHashrate();
-        m_preset[0] = hc::lockedSharePermille(effectiveLockGhLocked(), total);
-        m_preset[1] = 1000 - m_preset[0];
-    }
     if (hc::redistribute(m_preset, live, STRATUM_MAX_CONN, m_eff) == 0) {
         for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) m_eff[ch] = 0;
     }
@@ -354,34 +318,10 @@ uint32_t StratumManagerHC::selectAsicDiff(int pool, uint32_t poolDiff)
     return std::max(std::min(poolDiff, asicMax), asicMin);
 }
 
-bool StratumManagerHC::isLockedMode()
-{
-    PThreadGuard lock(m_mutex);
-    return m_profile.mode == hc::MODE_LOCKED && m_fsm[1].numCand > 0;
-}
-
-int StratumManagerHC::getMode()
-{
-    PThreadGuard lock(m_mutex);
-    return m_profile.mode;
-}
-
 int StratumManagerHC::getActiveSlot(int ch)
 {
     PThreadGuard lock(m_mutex);
     return activeSlotLocked(ch);
-}
-
-float StratumManagerHC::getLockGh()
-{
-    PThreadGuard lock(m_mutex);
-    return effectiveLockGhLocked();
-}
-
-int StratumManagerHC::getPermille0()
-{
-    PThreadGuard lock(m_mutex);
-    return m_eff[0];
 }
 
 int StratumManagerHC::getActivePoolBalance(int pool)
@@ -462,7 +402,6 @@ int StratumManagerHC::lcdSnapshot(LcdPool *out, int max)
         o.status = (int8_t) statusLocked(ch);
         o.eff = (int16_t) m_eff[ch];
         o.onBackup = m_fsm[ch].candIdx > 0;
-        o.role = m_profile.mode == hc::MODE_PERCENT ? 3 : (m_profile.mode == hc::MODE_LOCKED ? (ch == 0 ? 1 : 2) : 0);
     }
     return n;
 }
@@ -548,18 +487,6 @@ void StratumManagerHC::getManagerInfoJson(JsonObject &obj, bool verbose)
         }
     }
     JsonObject h = obj["hashchaser"].to<JsonObject>();
-    h["mode"] = m_profile.mode;
-    h["overflowOn"] = m_profile.mode == hc::MODE_LOCKED;
-    h["lockGh"] = effectiveLockGhLocked();
-    h["pool1Permille"] = m_eff[0];
+    h["mode"] = "percentage";
     h["connections"] = (int) m_activeCount;
-}
-
-int StratumManagerHC::hcRole(int pool)
-{
-    // -1 = not hcukOS, 0 = single, 1 = locked pool 1, 2 = overflow, 3 = percentage pool
-    int mode = getMode();
-    if (mode == hc::MODE_PERCENT) return 3;
-    if (!isLockedMode()) return 0;
-    return pool == 0 ? 1 : 2;
 }

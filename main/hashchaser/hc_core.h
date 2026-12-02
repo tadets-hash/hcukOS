@@ -1,4 +1,4 @@
-// hcukOS (HashChaser) beta2 - pure logic helpers (no ESP-IDF dependencies, host unit-testable)
+// hcukOS (HashChaser) beta3 - pure logic helpers (no ESP-IDF dependencies, host unit-testable)
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Part of a modified version of NerdOS / ESP-Miner-NerdQAxePlus (https://github.com/shufps/ESP-Miner-NerdQAxePlus)
 #pragma once
@@ -10,7 +10,6 @@
 namespace hc {
 
 static const int NUM_SLOTS = 6;
-static const int MAX_BACKUPS = 4;
 static const int MAX_SCHEDULES = 8;
 
 // ---------------------------------------------------------------- UK time
@@ -106,16 +105,6 @@ inline bool scheduleMatches(uint8_t daysMask, int startMin, int endMin, int wday
 }
 
 // ---------------------------------------------------------------- split math
-// share (per mille) of jobs for pool 1 so that it receives lockGh of totalGh
-inline int lockedSharePermille(double lockGh, double totalGh)
-{
-    if (lockGh <= 0.0) return 1000; // unknown lock: everything stays on pool 1 (safe default)
-    if (totalGh <= 0.0 || totalGh <= lockGh) return 1000;
-    double p = lockGh / totalGh * 1000.0 + 0.5;
-    if (p < 0) p = 0;
-    if (p > 1000) p = 1000;
-    return (int) p;
-}
 
 // error-diffusion dither: returns 0 (pool 1) or 1 (pool 2)
 struct Dither {
@@ -449,7 +438,8 @@ enum SafeReason : uint8_t {
     SAFE_BOOTLOOP = 1, // repeated early resets
     SAFE_BUTTON = 2,   // button 1 held at power-up: hcukOS settings cleared
     SAFE_DEADLOCK = 3, // stratum manager lock stuck, forced restart
-    SAFE_API = 4       // cleared from the recovery page / API
+    SAFE_API = 4,      // cleared from the recovery page / API
+    SAFE_HANG = 5      // start-up never reached the web server / system task stalled: forced restart
 };
 
 inline const char *safeReasonName(int r)
@@ -459,6 +449,7 @@ inline const char *safeReasonName(int r)
     case SAFE_BUTTON: return "button";
     case SAFE_DEADLOCK: return "deadlock";
     case SAFE_API: return "recovery";
+    case SAFE_HANG: return "hang";
     default: return "";
     }
 }
@@ -471,9 +462,10 @@ inline bool bootGuardTrip(uint8_t afterIncrement) { return afterIncrement >= BOO
 struct HealthGate {
     bool marked = false;
     // returns true exactly once, when the boot counter should be cleared
-    bool step(int64_t uptimeUs, bool lockFreeRecently)
+    // (beta3: only once the web server is up as well)
+    bool step(int64_t uptimeUs, bool lockFreeRecently, bool webUp = true)
     {
-        if (marked || uptimeUs < BOOTGUARD_STABLE_US || !lockFreeRecently) return false;
+        if (marked || uptimeUs < BOOTGUARD_STABLE_US || !lockFreeRecently || !webUp) return false;
         marked = true;
         return true;
     }
@@ -492,5 +484,34 @@ struct LockWatch {
     bool freeWithin(int64_t now, int64_t us) const { return now - lastFreeUs <= us; }
 };
 
+// beta3: start-up / liveness watchdog (polled by the guard task)
+//  - the web server must be started within BOOT_WEB_DEADLINE_US of boot (it starts before the
+//    WiFi connection is waited for, so this does not depend on the network)
+//  - once the system task runs, its heartbeat must not stall for SYS_STALL_US
+//  - the LVGL task heartbeat stalling for LVGL_STALL_US after the display came up is a display
+//    fault: reported once (mining and web keep running, next boot uses the stock display theme)
+static const int64_t BOOT_WEB_DEADLINE_US = 90LL * 1000000LL;
+static const int64_t SYS_STALL_US = 300LL * 1000000LL;
+static const int64_t LVGL_STALL_US = 60LL * 1000000LL;
+
+struct BootWatch {
+    enum Action { NONE = 0, RESTART_NO_WEB = 1, RESTART_SYS_STALL = 2, DISPLAY_FAULT = 3 };
+    bool displayFaultReported = false;
+    // sysHbUs / lvglHbUs: 0 = task not running (yet)
+    int step(int64_t now, bool webUp, int64_t sysHbUs, bool displayUp, int64_t lvglHbUs)
+    {
+        if (!webUp && now >= BOOT_WEB_DEADLINE_US) return RESTART_NO_WEB;
+        if (sysHbUs > 0 && now - sysHbUs >= SYS_STALL_US) return RESTART_SYS_STALL;
+        if (displayUp && !displayFaultReported && lvglHbUs > 0 && now - lvglHbUs >= LVGL_STALL_US) {
+            displayFaultReported = true;
+            return DISPLAY_FAULT;
+        }
+        return NONE;
+    }
+};
+
+// display init crash policy: after 2+ boots in a row that died during the display init, skip the
+// display on two boots out of three (WiFi / web / mining keep running), retry on every 3rd
+inline bool displaySkip(uint8_t crashes) { return crashes >= 2 && (crashes % 3) != 0; }
 
 } // namespace hc

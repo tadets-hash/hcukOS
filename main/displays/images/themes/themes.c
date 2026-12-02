@@ -66,6 +66,14 @@
 #include "./NerdQX/ui_img_splashscreen2_png.c"
 #include "./NerdQX/ui_img_globalStats_png.c"
 
+// hcukOS: unmodified NerdQX images (safe mode falls back to these; BTC / global stats screens
+// keep the recoloured images to stay inside the 4 MB app partition)
+#include "./NerdQXStock/ui_img_initscreen2_png.c"
+#include "./NerdQXStock/ui_img_miningscreen2_png.c"
+#include "./NerdQXStock/ui_img_portalscreen_png.c"
+#include "./NerdQXStock/ui_img_settingsscreen_png.c"
+#include "./NerdQXStock/ui_img_splashscreen2_png.c"
+
 #include "./NerdOctaxePlus/ui_img_initscreen2_png.c"
 #include "./NerdOctaxePlus/ui_img_miningscreen2_png.c"
 #include "./NerdOctaxePlus/ui_img_portalscreen_png.c"

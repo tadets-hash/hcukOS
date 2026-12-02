@@ -11,11 +11,9 @@ export interface HcSlot {
   tls: boolean; enonceSubscribe: boolean; protocol: number; enabled: boolean; stock: boolean;
   backup: HcBackup;
 }
-/** mode: 0 = single pool, 1 = overflow ON (pool 1 locked + overflow pool), 2 = overflow OFF (percentage split) */
+/** beta3: percentage split across pools 1-6 (one pool at 100 % = single pool); each pool has its own backup */
 export interface HcProfile {
-  mode: number; lockGh: number; primary: number; primaryBackups: number[];
-  overflow: number; overflowBackups: number[];
-  percent: number[]; poolOn: boolean[]; overflowOn?: boolean;
+  percent: number[]; poolOn: boolean[];
 }
 export interface HcPoolStatus {
   pool: number; connection: number; status: 'idle' | 'connecting' | 'online' | 'on_backup' | 'offline' | 'redistributed';
@@ -36,11 +34,10 @@ export interface HcStatus {
   activeSchedule: number; activeScheduleName: string;
   frequency: number; coreVoltage: number; baseFrequency: number; baseCoreVoltage: number;
   maxFrequency: number; minCoreVoltage: number; maxCoreVoltage: number;
-  hashrateGh: number; expectedStockGh: number;
-  lockedMode?: boolean; lockGh?: number; pool1Permille?: number; activeSlots?: number[];
+  hashrateGh: number; activeSlots?: number[];
   pool1Gh?: number; pool2Gh?: number;
-  mode?: number; overflowOn?: boolean; recheckMin?: number; pools?: HcPoolStatus[];
-  safe?: { safeMode: boolean; reason: string; bootCount: number };
+  mode?: string; recheckMin?: number; pools?: HcPoolStatus[];
+  safe?: { safeMode: boolean; reason: string; bootCount: number; displayFallback?: boolean; displayUp?: boolean; webUp?: boolean };
 }
 export interface HcShare { diff: number; ts: number; pool: number; slot: number; }
 export interface HcBest {
@@ -129,21 +126,24 @@ export function normalizePercents(input: number[], on: boolean[]): number[] {
   return out;
 }
 
-/** fill in beta2 fields for profiles saved by beta1 */
+/** make sure a profile has the 6 percentages + on flags (older profiles: pool 1 = 100 %) */
 export function upgradeProfile(p: HcProfile): HcProfile {
+  if (!p) p = {} as HcProfile;
   if (!p.percent || p.percent.length !== NUM_POOLS) p.percent = [100, 0, 0, 0, 0, 0];
   if (!p.poolOn || p.poolOn.length !== NUM_POOLS) p.poolOn = p.percent.map(x => x > 0);
-  p.primaryBackups = p.primaryBackups || [];
-  p.overflowBackups = p.overflowBackups || [];
-  if (!p.overflow) p.overflow = 2;
+  if (!p.poolOn.some(x => x)) { p.poolOn[0] = true; p.percent[0] = 100; }
   return p;
+}
+
+/** default profile: pool 1 = 100 % */
+export function defaultProfile(): HcProfile {
+  return { percent: [100, 0, 0, 0, 0, 0], poolOn: [true, false, false, false, false, false] };
 }
 
 /** profile as sent to the firmware (percentages normalised) */
 export function profileForSave(p: HcProfile): any {
   const percent = normalizePercents(p.percent, p.poolOn);
-  return { mode: p.mode, lockGh: +p.lockGh || 0, primary: p.primary, primaryBackups: p.primaryBackups,
-           overflow: p.overflow, overflowBackups: p.overflowBackups, percent, poolOn: p.poolOn };
+  return { percent, poolOn: p.poolOn };
 }
 
 export const STATUS_LABEL: { [k: string]: string } = {

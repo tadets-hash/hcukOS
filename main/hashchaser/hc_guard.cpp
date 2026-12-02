@@ -1,10 +1,11 @@
-// hcukOS beta2 - boot-loop guard, stratum-lock watchdog and recovery
+// hcukOS beta3 - boot-loop guard, start-up/liveness watchdog, stratum-lock watchdog and recovery
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hc_guard.h"
 
 #include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -27,6 +28,9 @@ namespace hc {
 
 static volatile uint8_t s_safe = SAFE_NONE;
 static uint8_t s_bootCount = 0;
+static volatile bool s_dispFallback = false; // this boot uses the stock display theme (display fault)
+static volatile int s_stages = 0;            // BootStage bits reached
+static volatile int64_t s_hb[HB_COUNT] = {};  // last heartbeat per task (esp_timer us, 0 = not running)
 
 static uint8_t nvsGet(const char *key)
 {
@@ -52,15 +56,6 @@ static void nvsSet(const char *key, uint8_t v)
     }
 }
 
-static bool hcConfigured()
-{
-    if (isEnabled()) return true;
-    char *sch = Config::cfgGetStrAlloc("hc_sched", "");
-    bool any = sch && sch[0] && strcmp(sch, "[]") != 0;
-    free(sch);
-    return any;
-}
-
 void recoveryClear(uint8_t reason)
 {
     ESP_LOGW(TAG, "recovery (%s): multi-pool manager off, hcukOS profile + schedules cleared", safeReasonName(reason));
@@ -71,14 +66,15 @@ void recoveryClear(uint8_t reason)
     s_safe = reason;
     nvsSet("safe", reason);
     nvsSet("cnt", 0);
+    nvsSet("dispfb", 0);
 }
 
 static void enterSafeMode(uint8_t reason)
 {
     // keep the user's profile and schedules (only switched off) so they can turn them back on
-    ESP_LOGE(TAG, "SAFE MODE (%s): multi-pool manager and schedules disabled, booting stock-like",
+    ESP_LOGE(TAG, "SAFE MODE (%s): multi-pool manager and schedules disabled, stock display theme and splash",
              safeReasonName(reason));
-    setEnabled(false);
+    if (isEnabled()) setEnabled(false);
     Config::flush();
     s_safe = reason;
     nvsSet("safe", reason);
@@ -108,6 +104,8 @@ static bool recoveryButtonHeld()
 void guardEarly()
 {
     s_safe = nvsGet("safe");
+    s_dispFallback = nvsGet("dispfb") != 0;
+    if (s_dispFallback) ESP_LOGW(TAG, "display fault on an earlier boot: using the stock display theme");
 
     if (recoveryButtonHeld()) {
         recoveryClear(SAFE_BUTTON);
@@ -118,11 +116,9 @@ void guardEarly()
     s_bootCount = next;
     ESP_LOGI(TAG, "boot %d without a healthy run (limit %d)", next, BOOTGUARD_LIMIT);
     if (bootGuardTrip(next)) {
-        if (hcConfigured()) {
-            enterSafeMode(SAFE_BOOTLOOP);
-        } else {
-            nvsSet("cnt", 0); // nothing hcukOS-specific to switch off
-        }
+        // beta3: always, also when no hcukOS feature is configured (safe mode = stock display theme,
+        // stock splash, multi-pool manager + schedules off)
+        enterSafeMode(SAFE_BOOTLOOP);
         return;
     }
     nvsSet("cnt", next);
@@ -133,10 +129,69 @@ bool safeMode() { return s_safe != SAFE_NONE; }
 
 void safeClear()
 {
-    if (s_safe == SAFE_NONE) return;
+    if (s_safe == SAFE_NONE && !s_dispFallback) return;
     ESP_LOGI(TAG, "leaving safe mode (settings saved)");
     s_safe = SAFE_NONE;
     nvsSet("safe", 0);
+    nvsSet("dispfb", 0); // the next boot tries the hcukOS display theme again
+}
+
+bool displayFallback() { return s_dispFallback; }
+
+// A boot that dies (panic / reset) while the display is being initialised leaves "dinit" = 1.
+// Two such boots in a row: the display is skipped (no LCD) so WiFi, web and mining still run;
+// the third boot tries again with the stock theme, and so on.
+bool displayInitBegin()
+{
+    uint8_t crashes = nvsGet("dcrash");
+    if (nvsGet("dinit")) {
+        crashes = crashes >= 250 ? 250 : crashes + 1;
+        nvsSet("dcrash", crashes);
+        nvsSet("dispfb", 1);
+        s_dispFallback = true;
+        ESP_LOGE(TAG, "previous boot died during the display init (%d in a row)", crashes);
+    }
+    if (displaySkip(crashes)) {
+        ESP_LOGE(TAG, "display init skipped this boot (no LCD); web and mining run normally");
+        nvsSet("dinit", 0);
+        nvsSet("dcrash", crashes >= 250 ? 250 : crashes + 1); // every 3rd boot tries the display again
+        return false;
+    }
+    nvsSet("dinit", 1);
+    return true;
+}
+
+void displayInitDone(bool ok)
+{
+    nvsSet("dinit", 0);
+    if (ok) {
+        nvsSet("dcrash", 0);
+        bootMark(BOOT_DISPLAY);
+    }
+}
+
+void displayFault(const char *why)
+{
+    ESP_LOGE(TAG, "DISPLAY FAULT (%s): WiFi, web and mining keep running; next boot uses the stock display theme",
+             why);
+    nvsSet("dispfb", 1);
+}
+
+void bootMark(int stage)
+{
+    s_stages |= stage;
+}
+
+bool bootReached(int stage) { return (s_stages & stage) != 0; }
+
+void heartbeat(int who)
+{
+    if (who >= 0 && who < HB_COUNT) s_hb[who] = esp_timer_get_time();
+}
+
+void heartbeatStop(int who)
+{
+    if (who >= 0 && who < HB_COUNT) s_hb[who] = 0;
 }
 
 void guardToJson(JsonObject obj)
@@ -144,15 +199,33 @@ void guardToJson(JsonObject obj)
     obj["safeMode"] = safeMode();
     obj["reason"] = safeReasonName(s_safe);
     obj["bootCount"] = s_bootCount;
+    obj["displayFallback"] = (bool) s_dispFallback;
+    obj["displayUp"] = bootReached(BOOT_DISPLAY);
+    obj["webUp"] = bootReached(BOOT_WEB);
+}
+
+static void forceRestart(uint8_t reason, const char *msg)
+{
+    ESP_LOGE(TAG, "%s: restarting (counts towards the boot-loop guard -> safe mode on the 3rd time)", msg);
+    // the boot counter is still > 0 (only cleared after a healthy run), so repeated hangs reach
+    // BOOTGUARD_LIMIT and the next boot enters safe mode
+    (void) reason;
+    vTaskDelay(pdMS_TO_TICKS(1500)); // let the config flush task write
+    esp_restart();
 }
 
 static void guardTask(void *)
 {
     LockWatch watch;
     HealthGate gate;
+    BootWatch boot;
     watch.init(esp_timer_get_time());
+    // beta3: the task watchdog also covers this task (a hung guard reboots the miner)
+    bool wdt = esp_task_wdt_add(NULL) == ESP_OK;
+    if (!wdt) ESP_LOGW(TAG, "could not subscribe to the task watchdog");
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(2000));
+        if (wdt) esp_task_wdt_reset();
         int64_t now = esp_timer_get_time();
         StratumManager *mgr = STRATUM_MANAGER;
         bool hcMgr = mgr && mgr->isHcManager();
@@ -165,7 +238,25 @@ static void guardTask(void *)
             esp_restart();
         }
         if (!hcMgr) watch.init(now);
-        if (gate.step(now, watch.freeWithin(now, 10LL * 1000000LL))) {
+
+        // start-up / liveness
+        bool shutdown = POWER_MANAGEMENT_MODULE.isShutdown(); // the system task suspends itself on shutdown
+        int64_t sysHb = shutdown ? 0 : s_hb[HB_SYSTEM];
+        switch (boot.step(now, bootReached(BOOT_WEB), sysHb, bootReached(BOOT_DISPLAY), s_hb[HB_LVGL])) {
+        case BootWatch::RESTART_NO_WEB:
+            forceRestart(SAFE_HANG, "start-up hang: web server not started within 90 s");
+            break;
+        case BootWatch::RESTART_SYS_STALL:
+            forceRestart(SAFE_HANG, "system task stalled for 300 s");
+            break;
+        case BootWatch::DISPLAY_FAULT:
+            displayFault("LVGL task stalled for 60 s");
+            break;
+        default:
+            break;
+        }
+
+        if (gate.step(now, watch.freeWithin(now, 10LL * 1000000LL), bootReached(BOOT_WEB))) {
             nvsSet("cnt", 0);
             s_bootCount = 0;
             ESP_LOGI(TAG, "healthy for 60 s, boot-loop counter cleared");
@@ -175,8 +266,13 @@ static void guardTask(void *)
 
 void guardStart()
 {
+    static bool started = false;
+    if (started) return;
+    started = true;
     // internal RAM stack: this task writes NVS
-    xTaskCreate(guardTask, "hc_guard", 3072, NULL, 4, NULL);
+    if (xTaskCreate(guardTask, "hc_guard", 3584, NULL, 4, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "could not start the guard task");
+    }
 }
 
 } // namespace hc

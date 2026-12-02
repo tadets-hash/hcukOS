@@ -4,7 +4,7 @@
       <div class="hc-stat-label">{{ c.label }}</div>
       <div class="hc-stat-value">{{ formatDiff(c.share.diff) }}</div>
       <div class="hc-stat-sub">{{ c.share.diff ? formatTs(c.share.ts) : 'no share yet' }}</div>
-      <span class="hc-badge" [class.hc-badge-primary]="c.all" [class.hc-badge-overflow]="!c.all" *ngIf="c.share.diff">{{ poolName(c.share) }}</span>
+      <span class="hc-badge" [class.hc-badge-primary]="c.all" [class.hc-badge-gold]="!c.all" *ngIf="c.share.diff">{{ poolName(c.share) }}</span>
     </div>
   </div>
   <div class="hc-hint" *ngIf="!best.timeValid">Clock not synced yet — shares are only placed in the day/week/month/year windows once the time is known. All Time is always tracked.</div>

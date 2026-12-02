@@ -39,6 +39,9 @@
 #include "serial.h"
 #include "stratum/stratum_manager_fallback.h"
 #include "stratum/stratum_manager_dual_pool.h"
+#include "stratum/stratum_manager_hc.h"
+#include "hashchaser/hc_config.h"
+#include "hashchaser/hc_service.h"
 #include "system.h"
 #include "wifi_health.h"
 #include "can_task.h"
@@ -188,6 +191,13 @@ void initWatchdog()
 }
 
 StratumManager* newStratumManager() {
+    // hcukOS: multi-pool manager (6 slots, locked primary + overflow) when enabled.
+    // The stock pool_mode key is left untouched so a rollback to stock firmware keeps working.
+    if (hc::isEnabled()) {
+        StratumManagerHC *hcm = new StratumManagerHC();
+        hc::serviceSetManager(hcm);
+        return hcm;
+    }
     int mode = (int) Config::getPoolMode();
     switch (mode) {
     case 0:
@@ -241,6 +251,7 @@ extern "C" void app_main(void)
     mbedtls_platform_set_calloc_free(psram_calloc, free_psram);
 
     ESP_LOGI(TAG, "Welcome to the Nerd*Axe - hack the planet!");
+    ESP_LOGI(TAG, "hcukOS v1.1.3-hc.beta1 - based on NerdOS by shufps (GPL-3.0)");
     ESP_ERROR_CHECK(nvs_flash_init());
 
     // shows and saves last reset reason
@@ -248,6 +259,9 @@ extern "C" void app_main(void)
 
     // migrate config
     Config::migrate_config();
+
+    // hcukOS: load best-share history (internal RAM, before PSRAM-stack tasks run)
+    hc::serviceInit();
 
     esp_err_t err = gpio_install_isr_service(0);
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
@@ -431,6 +445,8 @@ extern "C" void app_main(void)
             // OTA writes SPI flash which disables cache — must NOT run on PSRAM stack
             xTaskCreate(FACTORY_OTA_UPDATER.taskWrapper, "ota updater", 8192, (void *) &FACTORY_OTA_UPDATER, 1, NULL);
             xTaskCreatePSRAM(StratumManager::taskWrapper, "stratum manager", 8192, (void *) STRATUM_MANAGER, 5, NULL);
+            // hcukOS: schedules, per-pool failover, best-share persistence (internal RAM stack)
+            hc::serviceStart();
 
             if (board->hasHashrateCounter()) {
                 HASHRATE_MONITOR.start(board, board->getAsics());

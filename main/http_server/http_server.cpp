@@ -27,6 +27,7 @@
 #include "handler_file.h"
 #include "handler_alert.h"
 #include "handler_otp.h"
+#include "handler_hc.h"
 #include "macros.h"
 
 #pragma GCC diagnostic error "-Wall"
@@ -146,7 +147,7 @@ esp_err_t start_rest_server(void * pvParameters)
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.uri_match_fn = httpd_uri_match_wildcard;
-    config.max_uri_handlers = 50;
+    config.max_uri_handlers = 56; // HashChaser: +3 handlers
     config.lru_purge_enable = true;
     config.max_open_sockets = 10;
     config.stack_size = 12288;
@@ -241,6 +242,17 @@ esp_err_t start_rest_server(void * pvParameters)
     httpd_uri_t v2_system_options = {
         .uri = "/api/v2/system", .method = HTTP_OPTIONS, .handler = handle_options_request, .user_ctx = NULL};
     httpd_register_uri_handler(http_server, &v2_system_options);
+
+    // hcukOS: pools / schedules / best shares
+    httpd_uri_t hc_get = {
+        .uri = "/api/v2/hc/*", .method = HTTP_GET, .handler = GET_hc, .user_ctx = rest_context};
+    httpd_register_uri_handler(http_server, &hc_get);
+    httpd_uri_t hc_post = {
+        .uri = "/api/v2/hc/*", .method = HTTP_POST, .handler = POST_hc, .user_ctx = rest_context};
+    httpd_register_uri_handler(http_server, &hc_post);
+    httpd_uri_t hc_options = {
+        .uri = "/api/v2/hc/*", .method = HTTP_OPTIONS, .handler = handle_options_request, .user_ctx = NULL};
+    httpd_register_uri_handler(http_server, &hc_options);
 
 #if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH
     httpd_uri_t system_coredump_get_uri = {

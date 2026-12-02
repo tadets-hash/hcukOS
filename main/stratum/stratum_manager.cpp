@@ -27,6 +27,7 @@
 #include "stratum_task_v2.h"
 #include "utils.h"
 #include "discord.h"
+#include "hashchaser/hc_service.h"
 
 // ------------  stratum manager
 StratumManager::StratumManager(PoolMode poolmode) : m_poolmode(poolmode)
@@ -72,6 +73,11 @@ void StratumManager::taskWrapper(void *pvParameters)
 {
     StratumManager *manager = static_cast<StratumManager *>(pvParameters);
     manager->task();
+}
+
+bool StratumManager::reloadConfig(int index)
+{
+    return m_stratumConfig[index]->reload();
 }
 
 StratumTaskBase* StratumManager::createTask(int index)
@@ -295,7 +301,7 @@ void StratumManager::loadSettings(bool reconnect)
 
     // load and compare config
     for (int i=0; i<2; i++) {
-        bool changed = m_stratumConfig[i]->reload();
+        bool changed = reloadConfig(i);
         if (changed) {
             requiresReconnect[i] = true;
         }
@@ -412,12 +418,17 @@ void StratumManager::resetAllTimeStats()
     suffixString(0, m_totalBestDiffString, DIFF_STRING_SIZE, 0);
     Config::setBestDiff(0);
     Config::setTotalFoundBlocks(0);
+    // hcukOS: an explicit all-time reset also clears the best-share history
+    hc::bestReset();
 }
 
 // ---
 
 void StratumManager::checkForBestDiff(int pool, double diff, uint32_t nbits)
 {
+    // hcukOS: rolling best-share history (RAM only on this path)
+    hc::bestRecord(pool, diff);
+
     if ((uint64_t) diff <= m_totalBestDiff) {
         return;
     }

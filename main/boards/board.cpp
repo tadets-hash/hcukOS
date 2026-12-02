@@ -50,6 +50,11 @@ void Board::loadSettings()
         m_asicVoltageMillis = (int) Config::getAsicVoltage(m_asicVoltageMillis);
     }
 
+    // HashChaser: remember the configured values, then apply a schedule override (if any)
+    m_baseAsicFrequency = m_asicFrequency;
+    m_baseAsicVoltageMillis = m_asicVoltageMillis;
+    applyHcOverride();
+
     m_asicJobIntervalMs = Config::getAsicJobInterval(m_asicJobIntervalMs);
     m_fanInvertPolarity = Config::isFanPolarity(m_fanInvertPolarity);
     m_flipScreen = Config::isFlipScreenEnabled(m_flipScreen);
@@ -197,4 +202,53 @@ bool Board::validateFrequency(float frequency) {
         return false;
     }
     return true;
+}
+
+// ---------------------------------------------------------------- HashChaser
+int Board::getHcMaxFrequency()
+{
+    if (m_absMaxAsicFrequency) return m_absMaxAsicFrequency;
+    // no board limit: largest frequency offered in the UI
+    int maxF = m_defaultAsicFrequency;
+    for (uint32_t f : m_asicFrequencies) maxF = std::max(maxF, (int) f);
+    return maxF;
+}
+
+int Board::getHcMaxVoltageMillis()
+{
+    if (m_absMaxAsicVoltageMillis) return m_absMaxAsicVoltageMillis;
+    int maxV = m_defaultAsicVoltageMillis;
+    for (uint32_t v : m_asicVoltages) maxV = std::max(maxV, (int) v);
+    return maxV;
+}
+
+int Board::getHcMinVoltageMillis()
+{
+    if (m_absMinAsicVoltageMillis) return m_absMinAsicVoltageMillis;
+    if (m_ecoAsicVoltageMillis) return m_ecoAsicVoltageMillis;
+    int minV = m_defaultAsicVoltageMillis;
+    for (uint32_t v : m_asicVoltages) minV = std::min(minV, (int) v);
+    return minV;
+}
+
+void Board::applyHcOverride()
+{
+    int f = m_hcOverrideFreq;
+    int v = m_hcOverrideMv;
+    int minF = m_ecoAsicFrequency ? m_ecoAsicFrequency : 100;
+    m_asicFrequency = f ? std::max(minF, std::min(f, getHcMaxFrequency())) : m_baseAsicFrequency;
+    m_asicVoltageMillis = v ? std::max(getHcMinVoltageMillis(), std::min(v, getHcMaxVoltageMillis())) : m_baseAsicVoltageMillis;
+}
+
+void Board::setHcOverride(int freqMHz, int voltageMv)
+{
+    if (!m_baseAsicFrequency) {
+        m_baseAsicFrequency = m_asicFrequency;
+        m_baseAsicVoltageMillis = m_asicVoltageMillis;
+    }
+    m_hcOverrideFreq = freqMHz > 0 ? freqMHz : 0;
+    m_hcOverrideMv = voltageMv > 0 ? voltageMv : 0;
+    applyHcOverride();
+    ESP_LOGI(TAG, "HashChaser override: %dMHz / %dmV (base %dMHz / %dmV)", m_asicFrequency, m_asicVoltageMillis,
+             m_baseAsicFrequency, m_baseAsicVoltageMillis);
 }

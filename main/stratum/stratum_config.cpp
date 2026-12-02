@@ -83,6 +83,33 @@ bool StratumConfig::reload()
     return true;
 }
 
+bool StratumConfig::assign(const char *host, int port, const char *user, const char *password, bool enonceSub, bool tls,
+                           StratumProtocol protocol)
+{
+    if (!host) host = "";
+    if (!user) user = "";
+    if (!password) password = "";
+
+    bool same = strEq(m_host, host) && m_port == port && strEq(m_user, user) && strEq(m_password, password) &&
+                m_enonceSub == enonceSub && m_tls == tls && m_protocol == protocol;
+    if (same) {
+        return false;
+    }
+
+    safe_free(m_host);
+    safe_free(m_user);
+    safe_free(m_password);
+
+    m_host = strdup(host);
+    m_port = port;
+    m_user = strdup(user);
+    m_password = strdup(password);
+    m_enonceSub = enonceSub;
+    m_tls = tls;
+    m_protocol = protocol;
+    return true;
+}
+
 void StratumConfig::copyInto(StratumConfig *dst)
 {
     safe_free(dst->m_host);

@@ -1,0 +1,297 @@
+// HashChaser beta1 - schedules, per-pool failover supervision and best-share history
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "hc_service.h"
+
+#include <pthread.h>
+#include <string.h>
+#include <time.h>
+
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "nvs.h"
+
+#include "global_state.h"
+#include "hc_config.h"
+#include "hc_core.h"
+#include "macros.h"
+#include "nvs_config.h"
+#include "stratum/stratum_manager_hc.h"
+
+static const char *TAG = "hashchaser";
+
+namespace hc {
+
+static pthread_mutex_t s_mutex = PTHREAD_MUTEX_INITIALIZER;
+static BestStore s_best;            // internal RAM (~2KB)
+static volatile bool s_bestDirty = false;
+static volatile bool s_bestForceFlush = false;
+static int64_t s_lastFlushUs = 0;
+
+static StratumManagerHC *s_mgr = nullptr;
+static volatile int s_activeSlot[2] = {0, 1};
+
+static HcState s_state;
+static volatile bool s_reload = true;
+static int s_activeSched = -2; // -2 = never evaluated
+static char s_activeName[24] = "";
+
+static const int64_t FLUSH_INTERVAL_US = 30LL * 60LL * 1000000LL;
+
+// ---------------------------------------------------------------- persistence
+static void bestLoad()
+{
+    nvs_handle_t h;
+    s_best.reset();
+    if (nvs_open("hcbest", NVS_READONLY, &h) == ESP_OK) {
+        size_t len = sizeof(BestStore);
+        BestStore tmp;
+        if (nvs_get_blob(h, "store", &tmp, &len) == ESP_OK && len == sizeof(BestStore) && tmp.valid()) {
+            s_best = tmp;
+            ESP_LOGI(TAG, "best-share history loaded (all-time %.0f)", s_best.allTime.diff);
+        }
+        nvs_close(h);
+    }
+}
+
+static void bestFlush()
+{
+    BestStore copy;
+    {
+        PThreadGuard g(s_mutex);
+        copy = s_best;
+        s_bestDirty = false;
+        s_bestForceFlush = false;
+    }
+    nvs_handle_t h;
+    esp_err_t err = nvs_open("hcbest", NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = nvs_set_blob(h, "store", &copy, sizeof(copy));
+        if (err == ESP_OK) err = nvs_commit(h);
+        nvs_close(h);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "best-share flush failed: %s", esp_err_to_name(err));
+    } else {
+        ESP_LOGI(TAG, "best-share history saved");
+    }
+    s_lastFlushUs = esp_timer_get_time();
+}
+
+void serviceInit()
+{
+    bestLoad();
+    // seed all-time from the stock persisted best difficulty (timestamp unknown)
+    uint64_t stock = Config::getBestDiff();
+    PThreadGuard g(s_mutex);
+    if ((double) stock > s_best.allTime.diff) {
+        s_best.allTime.diff = (double) stock;
+        s_best.allTime.ts = 0;
+        s_best.allTime.pool = 0;
+        s_best.allTime.slot = 0xff;
+    }
+}
+
+void serviceSetManager(StratumManagerHC *mgr)
+{
+    s_mgr = mgr;
+}
+
+void bestRecord(int pool, double diff)
+{
+    // cheap reject without the lock: below everything we track
+    if (!(diff > 0)) return;
+    time_t now = 0;
+    time(&now);
+    uint32_t ts = now >= 1700000000 ? (uint32_t) now : 0;
+    int p = pool & 1;
+    uint8_t slot = (uint8_t) (s_activeSlot[p] >= 0 ? s_activeSlot[p] : 0xff);
+    PThreadGuard g(s_mutex);
+    if (s_best.record(diff, ts, (uint8_t) p, slot)) {
+        s_bestDirty = true;
+    }
+}
+
+void bestReset()
+{
+    PThreadGuard g(s_mutex);
+    s_best.reset();
+    s_bestDirty = true;
+    s_bestForceFlush = true;
+}
+
+static void recToJson(const ShareRec &r, JsonObject o)
+{
+    o["diff"] = r.diff;
+    o["ts"] = r.ts;
+    o["pool"] = r.diff > 0 ? r.pool + 1 : 0;
+    o["slot"] = (r.diff > 0 && r.slot != 0xff) ? r.slot + 1 : 0;
+}
+
+void bestToJson(JsonObject obj)
+{
+    time_t now = 0;
+    time(&now);
+    BestStore copy;
+    {
+        PThreadGuard g(s_mutex);
+        copy = s_best;
+    }
+    obj["now"] = (uint32_t) now;
+    obj["timeValid"] = now >= 1700000000;
+    JsonObject w = obj["windows"].to<JsonObject>();
+    recToJson(copy.bestWithin((uint32_t) now, 86400), w["day"].to<JsonObject>());
+    recToJson(copy.bestWithin((uint32_t) now, 7 * 86400), w["week"].to<JsonObject>());
+    recToJson(copy.bestWithin((uint32_t) now, 30 * 86400), w["month"].to<JsonObject>());
+    recToJson(copy.bestWithin((uint32_t) now, 365 * 86400), w["year"].to<JsonObject>());
+    recToJson(copy.allTime, w["allTime"].to<JsonObject>());
+    JsonArray top = obj["top"].to<JsonArray>();
+    for (int i = 0; i < BEST_TOP; i++) {
+        if (copy.top[i].diff <= 0) break;
+        recToJson(copy.top[i], top.add<JsonObject>());
+    }
+    JsonArray daily = obj["daily"].to<JsonArray>();
+    for (int i = 0; i < BEST_DAYS; i++) {
+        if (copy.daily[i].diff <= 0) continue;
+        if (now - copy.daily[i].ts > 31 * 86400) continue;
+        recToJson(copy.daily[i], daily.add<JsonObject>());
+    }
+}
+
+// ---------------------------------------------------------------- schedules
+const char *activeScheduleName()
+{
+    return s_activeName;
+}
+
+int activeScheduleIndex()
+{
+    return s_activeSched < 0 ? -1 : s_activeSched;
+}
+
+void serviceReload()
+{
+    s_reload = true;
+}
+
+void statusToJson(JsonObject obj)
+{
+    time_t now = 0;
+    time(&now);
+    obj["enabled"] = s_state.enabled;
+    obj["managerActive"] = s_mgr != nullptr;
+    obj["timeValid"] = now >= 1700000000;
+    if (now >= 1700000000) {
+        LocalTime lt = ukLocal(now);
+        char buf[32];
+        snprintf(buf, sizeof(buf), "%04d-%02d-%02d %02d:%02d %s", lt.year, lt.month, lt.day, lt.minuteOfDay / 60,
+                 lt.minuteOfDay % 60, lt.bst ? "BST" : "GMT");
+        obj["localTime"] = buf;
+        obj["weekday"] = lt.wday;
+    }
+    obj["activeSchedule"] = activeScheduleIndex();
+    obj["activeScheduleName"] = s_activeName;
+    Board *board = SYSTEM_MODULE.getBoard();
+    if (board) {
+        obj["frequency"] = board->getAsicFrequency();
+        obj["coreVoltage"] = board->getAsicVoltageMillis();
+        obj["baseFrequency"] = board->getBaseAsicFrequency();
+        obj["baseCoreVoltage"] = board->getBaseAsicVoltageMillis();
+        obj["maxFrequency"] = board->getHcMaxFrequency();
+        obj["minCoreVoltage"] = board->getHcMinVoltageMillis();
+        obj["maxCoreVoltage"] = board->getHcMaxVoltageMillis();
+    }
+    obj["hashrateGh"] = SYSTEM_MODULE.getCurrentHashrate();
+    obj["expectedStockGh"] = StratumManagerHC::expectedStockGh();
+    if (s_mgr) {
+        obj["lockedMode"] = s_mgr->isLockedMode();
+        obj["lockGh"] = s_mgr->getLockGh();
+        obj["pool1Permille"] = s_mgr->getPermille0();
+        JsonArray a = obj["activeSlots"].to<JsonArray>();
+        a.add(s_mgr->getActiveSlot(0) + 1);
+        a.add(s_mgr->getActiveSlot(1) + 1);
+        float hr = SYSTEM_MODULE.getCurrentHashrate();
+        obj["pool1Gh"] = hr * s_mgr->getActivePoolBalance(0) / 100.0f;
+        obj["pool2Gh"] = hr * s_mgr->getActivePoolBalance(1) / 100.0f;
+    }
+}
+
+static int findActiveSchedule(time_t now)
+{
+    if (now < 1700000000) return -1;
+    LocalTime lt = ukLocal(now);
+    for (int i = 0; i < s_state.numSched; i++) {
+        const ScheduleCfg &s = s_state.sched[i];
+        if (!s.enabled) continue;
+        if (scheduleMatches(s.days, s.start, s.end, lt.wday, lt.minuteOfDay)) return i;
+    }
+    return -1;
+}
+
+static void evaluateSchedules(bool force)
+{
+    time_t now = 0;
+    time(&now);
+    int idx = findActiveSchedule(now);
+    if (!force && idx == s_activeSched) return;
+    s_activeSched = idx;
+
+    Board *board = SYSTEM_MODULE.getBoard();
+    const ScheduleCfg *s = idx >= 0 ? &s_state.sched[idx] : nullptr;
+    snprintf(s_activeName, sizeof(s_activeName), "%s", s ? s->name : "");
+    ESP_LOGI(TAG, "schedule: %s", s ? s->name : "(base settings)");
+
+    if (board) {
+        board->setHcOverride(s ? s->freq : 0, s ? s->mv : 0);
+    }
+    if (s_mgr) {
+        const PoolProfile &p = (s && s->hasProfile) ? s->profile : s_state.base;
+        s_mgr->applyProfile(p);
+    }
+}
+
+static void task(void *)
+{
+    int tick = 0;
+    for (;;) {
+        if (POWER_MANAGEMENT_MODULE.isShutdown()) {
+            if (s_bestDirty) bestFlush();
+            vTaskDelay(pdMS_TO_TICKS(5000));
+            continue;
+        }
+
+        bool force = false;
+        if (s_reload) {
+            s_reload = false;
+            loadState(s_state);
+            force = true;
+        }
+        if (force || tick % 3 == 0) {
+            evaluateSchedules(force);
+        }
+
+        if (s_mgr) {
+            s_mgr->supervise();
+            s_activeSlot[0] = s_mgr->getActiveSlot(0);
+            s_activeSlot[1] = s_mgr->getActiveSlot(1);
+        }
+
+        int64_t nowUs = esp_timer_get_time();
+        if (s_bestForceFlush || (s_bestDirty && (nowUs - s_lastFlushUs) > FLUSH_INTERVAL_US)) {
+            bestFlush();
+        }
+
+        tick++;
+        vTaskDelay(pdMS_TO_TICKS(5000));
+    }
+}
+
+void serviceStart()
+{
+    s_lastFlushUs = esp_timer_get_time();
+    // internal RAM stack on purpose: this task writes to flash (NVS)
+    xTaskCreate(task, "hashchaser", 6144, NULL, 3, NULL);
+}
+
+} // namespace hc

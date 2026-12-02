@@ -75,6 +75,13 @@ public:
     int m_absMinAsicVoltageMillis;
     int m_absMaxAsicVoltageMillis;
 
+    // HashChaser: schedule override (0 = none) and the base values from the config
+    volatile int m_hcOverrideFreq = 0;
+    volatile int m_hcOverrideMv = 0;
+    int m_baseAsicFrequency = 0;
+    int m_baseAsicVoltageMillis = 0;
+    void applyHcOverride();
+
     // frequency and voltage options
     std::vector<uint32_t> m_asicFrequencies;
     std::vector<uint32_t> m_asicVoltages;
@@ -129,6 +136,17 @@ public:
     virtual bool initAsics() = 0;
 
     void loadSettings();
+
+    // HashChaser schedules: runtime-only frequency/voltage override (clamped to safe limits).
+    // Pass 0 to keep the configured value. Never written to the config.
+    void setHcOverride(int freqMHz, int voltageMv);
+    bool hasHcOverride() { return m_hcOverrideFreq || m_hcOverrideMv; }
+    int getBaseAsicFrequency() { return m_baseAsicFrequency ? m_baseAsicFrequency : m_asicFrequency; }
+    int getBaseAsicVoltageMillis() { return m_baseAsicVoltageMillis ? m_baseAsicVoltageMillis : m_asicVoltageMillis; }
+    int getHcMaxFrequency();
+    int getHcMaxVoltageMillis();
+    int getHcMinVoltageMillis();
+
     const char *getDeviceModel();
     const char *getMiningAgent();
     int getVersion();

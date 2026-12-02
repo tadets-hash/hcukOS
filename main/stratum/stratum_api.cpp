@@ -1,3 +1,4 @@
+#include "../hashchaser/hc_version.h"
 /******************************************************************************
  *  *
  * References:
@@ -480,10 +481,10 @@ bool StratumApi::send(StratumTransport *transport, const char *message)
 //--------------------------------------------------------------------
 bool StratumApi::subscribe(StratumTransport *transport, const char *device, const char *asic)
 {
-    const esp_app_desc_t *app_desc = esp_app_get_description();
-    const char *version = app_desc->version;
-    snprintf(m_requestBuffer, BUFFER_SIZE, "{\"id\": %d, \"method\": \"mining.subscribe\", \"params\": [\"%s/%s/%s\"]}\n",
-             m_send_uid++, device, asic, version);
+    // hcukOS user agent, e.g. "hcukOS/1.1.3-hc.beta1 (NerdQX)" (asic model kept out of the agent)
+    (void) asic;
+    snprintf(m_requestBuffer, BUFFER_SIZE, "{\"id\": %d, \"method\": \"mining.subscribe\", \"params\": [\"" HCUKOS_NAME "/" HCUKOS_VERSION " (%s)\"]}\n",
+             m_send_uid++, device);
 
     return send(transport, m_requestBuffer);
 }

@@ -37,6 +37,10 @@ class StratumConfig {
     void copyInto(StratumConfig *dst);
     bool reload();
 
+    // HashChaser: assign values directly (strings are copied); returns true if changed
+    bool assign(const char *host, int port, const char *user, const char *password, bool enonceSub, bool tls,
+                StratumProtocol protocol);
+
     bool isPrimary()
     {
         return m_primary;

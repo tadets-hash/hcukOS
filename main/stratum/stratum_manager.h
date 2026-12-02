@@ -94,6 +94,9 @@ class StratumManager {
     // Factory method for creating protocol-specific tasks
     virtual StratumTaskBase* createTask(int index);
 
+    // HashChaser: reload the config of one connection (default: stock NVS keys)
+    virtual bool reloadConfig(int index);
+
     // Core Stratum management task
     void task();
 

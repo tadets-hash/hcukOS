@@ -50,8 +50,8 @@ esp_err_t GET_V2_settings(httpd_req_t *req)
     }
 
     // --- asic settings (current + defaults + options merged from /asic endpoint) ---
-    doc["frequency"]        = board->getAsicFrequency();
-    doc["coreVoltage"]      = board->getAsicVoltageMillis();
+    doc["frequency"]        = board->getBaseAsicFrequency();
+    doc["coreVoltage"]      = board->getBaseAsicVoltageMillis();
     doc["vrFrequency"]      = board->getVrFrequency();
     doc["defaultFrequency"] = board->getDefaultAsicFrequency();
     doc["defaultCoreVoltage"] = board->getDefaultAsicVoltageMillis();

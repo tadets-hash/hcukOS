@@ -1,5 +1,11 @@
 #include "../hashchaser/hc_service.h"
 #include "../hashchaser/hc_guard.h"
+#include "../hashchaser/hc_lcd.h"
+#include "../hashchaser/hc_splash.h"
+#include "../hashchaser/hc_config.h"
+#include "../hashchaser/hc_core.h"
+#include "../stratum/stratum_manager_fallback.h"
+#include "esp_heap_caps.h"
 #include "../stratum/stratum_manager_hc.h"
 #include <inttypes.h>
 #include <stdio.h>
@@ -421,6 +427,35 @@ bool DisplayDriver::enterState(UiState s, int64_t now)
     case UiState::Identify:
         ESP_LOGI(TAG, "enter state identify (blink %lums)", m_identifyDuration_ms);
         break;
+    case UiState::HcHome:
+    case UiState::HcPools:
+    case UiState::HcTemps:
+    case UiState::HcBest:
+    case UiState::HcSplash: {
+        // hcukOS beta4 branded screens
+        lv_obj_t *scr = nullptr;
+        if (m_hc) {
+            scr = s == UiState::HcHome ? m_hc->home
+                : s == UiState::HcPools ? m_hc->pools
+                : s == UiState::HcTemps ? m_hc->temps
+                : s == UiState::HcBest ? m_hc->best : m_hc->splash;
+        }
+        if (!scr) {
+            m_state = previousState;
+            return enterState(UiState::Mining, now);
+        }
+        if (m_ui->ui_Splash2) { lv_obj_clean(m_ui->ui_Splash2); m_ui->ui_Splash2 = NULL; }
+        ESP_LOGI(TAG, "enter hcukOS screen %d", (int) s);
+        enableLvglAnimations(true);
+        if (s == UiState::HcSplash) {
+            m_hcSplShown = 0;
+            m_hcSplNextUs = 0; // show the next image right away
+        }
+        bool fade = s == UiState::HcSplash || previousState == UiState::HcSplash || previousState == UiState::Mining ||
+                    (int) previousState < (int) UiState::Mining;
+        safe_screen_change(scr, fade ? LV_SCR_LOAD_ANIM_FADE_ON : LV_SCR_LOAD_ANIM_MOVE_LEFT, fade ? 400 : 350, 0);
+        break;
+    }
     case UiState::PowerOff:
         if (!m_ui->ui_PowerOffScreen) {
             m_ui->powerOffScreenInit();
@@ -500,8 +535,66 @@ void DisplayDriver::updateState(int64_t now, bool btn1Press, bool btn2Press, boo
             break;
         }
         if (btn1Press) {
-            enterState(UiState::Mining, now);
+            enterState(m_hc ? UiState::HcHome : UiState::Mining, now);
         }
+        break;
+    // hcukOS beta4: HcHome -> HcPools -> HcTemps -> HcBest -> [images] -> stock screens -> HcHome
+    case UiState::HcHome:
+        if (ledControl(btn1Press, btn2Press)) {
+            break;
+        }
+        if (btn1Press) {
+            enterState(UiState::HcPools, now);
+        } else if (m_hcRunMode == hc::RUN_IDLE && hc::splashRuntimeCount() > 0 && !m_isActiveOverlay &&
+                   !m_foundBlockOverlay && ms >= m_hcIdleSec * 1000 &&
+                   (now - m_lastKeypressTime) >= (int64_t) m_hcIdleSec * 1000000LL) {
+            m_hcSplAuto = true;
+            enterState(UiState::HcSplash, now);
+        }
+        break;
+    case UiState::HcPools:
+        if (ledControl(btn1Press, btn2Press)) {
+            break;
+        }
+        if (btn1Press) enterState(UiState::HcTemps, now);
+        break;
+    case UiState::HcTemps:
+        if (ledControl(btn1Press, btn2Press)) {
+            break;
+        }
+        if (btn1Press) enterState(UiState::HcBest, now);
+        break;
+    case UiState::HcBest:
+        if (ledControl(btn1Press, btn2Press)) {
+            break;
+        }
+        if (btn1Press) {
+            if (m_hcRunMode != hc::RUN_OFF && hc::splashRuntimeCount() > 0) {
+                m_hcSplAuto = false;
+                enterState(UiState::HcSplash, now);
+            } else {
+                enterState(UiState::Mining, now);
+            }
+        }
+        break;
+    case UiState::HcSplash:
+        if (m_hcSplAuto) {
+            // idle slideshow: any button returns to the home screen
+            if (btn1Press || btn2Press) {
+                displayTurnOn();
+                m_hcSplAuto = false;
+                enterState(UiState::HcHome, now);
+            } else if (hc::splashRuntimeCount() == 0 ||
+                       m_hcSplShown > hc::splashRuntimeCount()) {
+                m_hcSplAuto = false;
+                enterState(UiState::HcHome, now);
+            }
+            break;
+        }
+        if (ledControl(btn1Press, btn2Press)) {
+            break;
+        }
+        if (btn1Press || hc::splashRuntimeCount() == 0) enterState(UiState::Mining, now);
         break;
     case UiState::ShowQR:
         if (btn1Press || btn2Press) {
@@ -716,6 +809,7 @@ void DisplayDriver::lvglTimerTask(void *param)
     while (true) {
         const int64_t tnow = now_us();
         uint32_t wait_ms = handleLvglTick(elapsed_Ani_cycles);
+        hcLvglService(tnow); // hcukOS beta4: lazy build / data / slideshow (cheap when idle)
 
         if (POWER_MANAGEMENT_MODULE.isShutdown()) {
             // switch into poweroff state
@@ -756,6 +850,14 @@ void DisplayDriver::enableLvglAnimations(bool enable)
 bool DisplayDriver::mainCreatSysteTasks(void)
 {
     // hcukOS beta3: result checked (no LVGL task = no display, everything else keeps running)
+    // hcukOS beta4: 10 KB internal stack (branded screens: gradients, recoloured labels, images);
+    // falls back to the stock 6000 bytes (and no branded screens) when internal RAM is short
+    if (xTaskCreatePinnedToCore(lvglTimerTaskWrapper, "lvgl Timer", 10240, (void*) this, 4, NULL, 1) == pdPASS) {
+        return true;
+    }
+    ESP_LOGW(TAG, "LVGL task with 10 KB stack not possible, using 6000 bytes (stock screens only)");
+    m_hcTried = true;
+    hc::lcdSetState(hc::LCD_FALLBACK, "no internal RAM for the display task");
     if (xTaskCreatePinnedToCore(lvglTimerTaskWrapper, "lvgl Timer", 6000, (void*) this, 4, NULL, 1) != pdPASS) {
         ESP_LOGE(TAG, "could not create the LVGL task: display disabled");
         return false;
@@ -1247,5 +1349,220 @@ void DisplayDriver::init(Board* board)
     if (mainCreatSysteTasks()) {
         m_ready.store(true);
     }
+}
+
+// =============================================================================================
+// hcukOS beta4: branded screens
+
+bool DisplayDriver::hcBuild()
+{
+    // LVGL mutex held by the caller (LVGL task)
+    HcScreens *h = new (std::nothrow) HcScreens();
+    if (!h) return false;
+    if (!h->init()) {
+        // partial build: delete what was created, keep the stock screens
+        lv_obj_t *scr[5] = {h->home, h->pools, h->temps, h->best, h->splash};
+        for (int i = 0; i < 5; i++)
+            if (scr[i]) lv_obj_del(scr[i]);
+        delete h;
+        return false;
+    }
+    m_hc = h;
+    return true;
+}
+
+void DisplayDriver::hcLvglService(int64_t now)
+{
+    if (!m_hc) {
+        if (m_hcTried || now < m_hcCheckUs) return;
+        m_hcCheckUs = now + 1000000LL;
+        // only from the stock mining screens: never during splash / portal / QR / identify / power off
+        if (m_state != UiState::Mining && m_state != UiState::SettingsScreen && m_state != UiState::BTCScreen &&
+            m_state != UiState::GlobalStats)
+            return;
+        if (hc::safeMode() || hc::displayFallback()) {
+            m_hcTried = true;
+            hc::lcdSetState(hc::LCD_SAFE, hc::safeMode() ? "safe mode" : "display fault on an earlier boot");
+            return;
+        }
+        if (!hc::lcdScreensEnabled()) {
+            m_hcTried = true;
+            hc::lcdSetState(hc::LCD_DISABLED, "switched off on the Splash page");
+            return;
+        }
+        if (!hc::lcdAppReady()) return; // WiFi / web server / mining not up long enough yet
+        m_hcTried = true;
+        if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 512 * 1024 ||
+            heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 8 * 1024) {
+            hc::lcdSetState(hc::LCD_FALLBACK, "not enough free memory");
+            return;
+        }
+        if (!hc::lcdBuildBegin()) return;
+        int64_t t0 = esp_timer_get_time();
+        bool ok;
+        {
+            PThreadGuard lock(m_lvglMutex);
+            ok = hcBuild();
+        }
+        hc::lcdBuildDone(ok, ok ? "" : "LVGL object creation failed");
+        ESP_LOGI(TAG, "hcukOS screens %s in %lld ms, LVGL task stack free %u bytes", ok ? "built" : "NOT built",
+                 (long long) ((esp_timer_get_time() - t0) / 1000), (unsigned) uxTaskGetStackHighWaterMark(NULL));
+        if (!ok) return;
+        m_hcSettingsUs = 0;
+        m_hcDataNew = true; // apply the latest data right away
+        // switch from the stock mining screen to the branded home screen once
+        if (m_state == UiState::Mining && !m_isActiveOverlay && !m_foundBlockOverlay && !m_screenAnimationRunning) {
+            enterState(UiState::HcHome, now);
+        }
+        return;
+    }
+
+    // settings (RAM config) every 5 s
+    if (now >= m_hcSettingsUs) {
+        m_hcSettingsUs = now + 5000000LL;
+        m_hcRunMode = hc::splashRunMode();
+        m_hcRunSec = hc::splashRunSeconds();
+        m_hcIdleSec = hc::splashIdleSeconds();
+        m_hcLogoTile = hc::splashLogoTile();
+    }
+
+    bool needLock = false;
+    bool newData = false;
+    if (m_hcDataNew) {
+        PThreadGuard g(m_hcDataMutex);
+        m_hcApplied = m_hcPending;
+        m_hcDataNew = false;
+        newData = true;
+        needLock = true;
+    }
+    int nImg = hc::splashRuntimeCount();
+    uint32_t gen = hc::splashRuntimeGen();
+    bool genChanged = gen != m_hcSplGen;
+    bool logoDue = now >= m_hcLogoNextUs;
+    bool splashDue = m_state == UiState::HcSplash && now >= m_hcSplNextUs;
+    if (!newData && !genChanged && !logoDue && !splashDue) return;
+
+    PThreadGuard lock(m_lvglMutex);
+    if (newData) m_hc->update(m_hcApplied);
+    if (genChanged || logoDue) {
+        m_hcSplGen = gen;
+        m_hcLogoNextUs = now + (int64_t) m_hcRunSec * 1000000LL;
+        if (m_hcLogoTile && nImg > 0) {
+            m_hcLogoIdx = (m_hcLogoIdx + (genChanged ? 0 : 1)) % nImg;
+            m_hc->setLogo(hc::splashRuntimeThumb(m_hcLogoIdx));
+        } else {
+            m_hc->setLogo(nullptr);
+        }
+    }
+    if (splashDue || (genChanged && m_state == UiState::HcSplash)) {
+        m_hcSplNextUs = now + (int64_t) m_hcRunSec * 1000000LL;
+        if (nImg > 0) {
+            m_hcSplIdx = (m_hcSplIdx + 1) % nImg;
+            m_hc->setSplash(hc::splashRuntimeImage(m_hcSplIdx));
+            m_hcSplShown++;
+        }
+    }
+    (void) needLock;
+}
+
+void DisplayDriver::updateHcScreens()
+{
+    // system task (small PSRAM stack): gathers data without the LVGL lock; the LVGL task applies
+    // it. Nothing here touches LVGL objects.
+    if (!m_hc || !STRATUM_MANAGER) return;
+
+    static HcLcdData d; // ~700 bytes: off the system task stack
+    d = HcLcdData();
+    Board *board = SYSTEM_MODULE.getBoard();
+    int64_t now = esp_timer_get_time();
+
+    d.hashGh = SYSTEM_MODULE.getCurrentHashrate();
+    d.asicT = POWER_MANAGEMENT_MODULE.getChipTempMax();
+    d.vrT = POWER_MANAGEMENT_MODULE.getVRTemp();
+    d.fanPct = POWER_MANAGEMENT_MODULE.getFanPerc(0);
+    d.fanRpm = POWER_MANAGEMENT_MODULE.getFanRPM(0);
+    d.powerW = POWER_MANAGEMENT_MODULE.getPower();
+    d.freq = board->getAsicFrequency();
+    d.mv = board->getAsicVoltageMillis();
+    d.safeMode = hc::safeMode();
+    snprintf(d.ip, sizeof(d.ip), "%s", SYSTEM_MODULE.getIPAddress());
+    snprintf(d.bestSession, sizeof(d.bestSession), "%s", STRATUM_MANAGER->getBestDiffString());
+
+    double up = (now - SYSTEM_MODULE.getStartTime()) / 1000000.0;
+    int days = (int) (up / 86400), hours = ((int) up % 86400) / 3600, mins = ((int) up % 3600) / 60;
+    snprintf(d.uptime, sizeof(d.uptime), "%dd %dh %dm", days, hours, mins);
+
+    time_t t = 0;
+    time(&t);
+    if (t >= 1700000000) {
+        hc::LocalTime lt = hc::ukLocal((int64_t) t);
+        snprintf(d.clock, sizeof(d.clock), "%02d:%02d", lt.minuteOfDay / 60, lt.minuteOfDay % 60);
+    }
+
+    if (m_hcNamesUs == 0 || now - m_hcNamesUs > 30LL * 1000000LL) {
+        for (int i = 0; i < 6; i++) hc::slotName(i, m_hcNames[i], sizeof(m_hcNames[i]));
+        m_hcNamesUs = now;
+    }
+
+    if (STRATUM_MANAGER->isHcManager()) {
+        auto *hcm = static_cast<StratumManagerHC *>(STRATUM_MANAGER);
+        d.hcActive = true;
+        snprintf(d.sched, sizeof(d.sched), "%s", hc::activeScheduleName());
+        StratumManagerHC::LcdPool lp[STRATUM_MAX_CONN];
+        int n = hcm->lcdSnapshot(lp, STRATUM_MAX_CONN);
+        if (n < 0) return; // manager busy: keep the previous values on screen
+        for (int i = 0; i < n; i++) {
+            HcLcdPool &o = d.pools[i];
+            o.pool = lp[i].pool;
+            o.status = lp[i].status;
+            o.effPermille = lp[i].eff;
+            o.onBackup = lp[i].onBackup;
+            o.gh = d.hashGh * (float) lp[i].eff / 1000.0f;
+            int slot = lp[i].pool - 1;
+            snprintf(o.name, sizeof(o.name), "%s", (slot >= 0 && slot < 6) ? m_hcNames[slot] : "");
+        }
+        d.nPools = n;
+        for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) {
+            d.accepted += hcm->getSharesAccepted(ch);
+            d.rejected += hcm->getSharesRejected(ch);
+        }
+    } else if (STRATUM_MANAGER->isDualPool()) {
+        auto *m = static_cast<StratumManagerDualPool *>(STRATUM_MANAGER);
+        for (int i = 0; i < 2; i++) {
+            HcLcdPool &o = d.pools[i];
+            o.pool = i + 1;
+            o.gh = m->getActivePoolHashrate(i);
+            o.effPermille = d.hashGh > 0 ? (int) (o.gh * 1000.0f / d.hashGh) : 500;
+            o.status = o.gh > 0 ? hc::ST_ONLINE : hc::ST_CONNECTING;
+            m->getPoolHost(i, o.name, sizeof(o.name));
+            d.accepted += m->getSharesAccepted(i);
+            d.rejected += m->getSharesRejected(i);
+        }
+        d.nPools = 2;
+    } else if (STRATUM_MANAGER->isFallback()) {
+        auto *m = static_cast<StratumManagerFallback *>(STRATUM_MANAGER);
+        HcLcdPool &o = d.pools[0];
+        o.pool = 1;
+        o.gh = d.hashGh;
+        o.effPermille = 1000;
+        o.status = d.hashGh > 0 ? hc::ST_ONLINE : hc::ST_CONNECTING;
+        m->getCurrentPoolHost(o.name, sizeof(o.name));
+        d.accepted = m->getSharesAccepted();
+        d.rejected = m->getSharesRejected();
+        d.nPools = 1;
+    }
+
+    hc::bestSnapshot(d.best);
+    for (int i = 0; i < 5; i++) {
+        int slot = d.best.slot[i];
+        const char *nm = (slot >= 0 && slot < 6) ? m_hcNames[slot] : "";
+        size_t l = strnlen(nm, sizeof(d.bestPoolName[i]) - 1);
+        memcpy(d.bestPoolName[i], nm, l);
+        d.bestPoolName[i][l] = 0;
+    }
+
+    PThreadGuard g(m_hcDataMutex);
+    m_hcPending = d;
+    m_hcDataNew = true;
 }
 /**************************  Useful Electronics  ****************END OF FILE***/

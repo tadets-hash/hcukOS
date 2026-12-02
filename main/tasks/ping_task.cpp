@@ -9,6 +9,8 @@
 #include "macros.h"
 #include "nvs_config.h"
 #include "ping/ping_sock.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "stratum/stratum_manager.h"
 
 // Configuration for ping intervals and history
@@ -207,6 +209,12 @@ void PingTask::ping_task()
     }
 
     StratumConfig* cfg = new StratumConfig(m_pool);
+
+    // hcukOS beta4: no pings during the first 30 s after boot and the 6 ping tasks start
+    // out of phase. Each esp_ping session opens a raw socket and its own task; with 6 pools all
+    // sessions used to run at the same moment every 60 s, taking up to 6 of the 16 lwIP sockets
+    // the web server needs (see s_pingLock below).
+    vTaskDelay(pdMS_TO_TICKS(30000 + m_pool * 9000));
     while (true) {
         {
             if (POWER_MANAGEMENT_MODULE.isShutdown()) {
@@ -242,7 +250,13 @@ void PingTask::ping_task()
                 continue;
             }
 
+            // hcukOS beta4: only one ping session at a time across all pools (one raw socket +
+            // one ping thread instead of up to six). A session takes ~9 s, so 6 pools still fit
+            // into the 60 s round.
+            static SemaphoreHandle_t s_pingLock = xSemaphoreCreateMutex();
+            bool locked = s_pingLock && xSemaphoreTake(s_pingLock, pdMS_TO_TICKS(60000)) == pdTRUE;
             PingResult result = perform_ping(ip_str, hostname);
+            if (locked) xSemaphoreGive(s_pingLock);
 
             ESP_LOGI(m_tag, "--- %s ping statistics ---", hostname);
             double loss_current = 100.0 * (PING_COUNT - result.replies) / (double) PING_COUNT;

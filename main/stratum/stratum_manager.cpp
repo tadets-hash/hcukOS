@@ -121,7 +121,13 @@ void StratumManager::task()
 
     if (m_poolmode == PoolMode::DUAL) {
         // hcukOS: connections without a host stay idle inside the stratum task
-        for (int i = 0; i < m_numConn; i++) connect(i);
+        // hcukOS beta4: with the multi-pool manager, start the connections 1.5 s apart instead of
+        // all at once (6 DNS lookups + 6 TCP/TLS handshakes + 6 subscribe/notify bursts at the same
+        // moment as the web UI is first opened). Idle (unused) connections cost nothing.
+        for (int i = 0; i < m_numConn; i++) {
+            connect(i);
+            if (isHcManager() && i + 1 < m_numConn) vTaskDelay(pdMS_TO_TICKS(1500));
+        }
     } else {
         connect(PRIMARY);
     }
@@ -301,6 +307,16 @@ void StratumManager::copyConfigInto(int pool, StratumConfig *dst) {
         return;
     }
     m_stratumConfig[pool]->copyInto(dst);
+}
+
+// hcukOS beta4: stratum user of a connection ("" when the connection has no config)
+void StratumManager::copyUser(int pool, char *buf, size_t len) {
+    if (!buf || !len) return;
+    buf[0] = 0;
+    if (pool < 0 || pool >= STRATUM_MAX_CONN) return;
+    PThreadGuard lock(m_mutex);
+    const char *u = m_stratumConfig[pool] ? m_stratumConfig[pool]->getUser() : nullptr;
+    if (u) snprintf(buf, len, "%s", u);
 }
 
 void StratumManager::loadSettings(bool reconnect)

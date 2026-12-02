@@ -341,12 +341,10 @@
       <!-- Power Usage + Heat (new row under pools) -->
 
 
-      <!-- GAIA footer: version text + Nerd*OS logo bottom-right -->
+      <!-- GAIA footer: version text + hcukOS / IxTech brand bottom-right (beta4) -->
       <div class="nerd-footer">
         <span class="nerd-footer__text" *ngIf="sysInfo$ | async as sys">{{ sys.deviceModel }} · MinerOS {{ sys.version }}</span>
-        <div class="nerdos-logo-wrap__inner nerd-footer__logo" [style.--nerdos-logo-color]="nerdOsLogoColor">
-          <div class="nerdos-logo" aria-label="Nerd*OS"></div>
-        </div>
+        <hc-brand-footer class="nerd-footer__logo"></hc-brand-footer>
       </div>
 
     </div>

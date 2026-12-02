@@ -5,7 +5,7 @@
       <thead><tr><th>Pool</th><th>On</th><th>Share</th><th>%</th><th *ngIf="live">Now</th></tr></thead>
       <tbody>
         <tr *ngFor="let i of pools" [class.hc-off]="!profile.poolOn[i]">
-          <td><b>{{ i + 1 }}</b> <small class="hc-hint">{{ slot(i)?.name || slot(i)?.url || '(empty)' }}</small>
+          <td><b>P{{ i + 1 }}</b>&nbsp;<small class="hc-hint">{{ slot(i)?.name || slot(i)?.url || '(empty)' }}</small>
             <small class="hc-orange" *ngIf="profile.poolOn[i] && !usable(i)"><br />not configured / disabled</small>
             <small class="hc-hint" *ngIf="profile.poolOn[i] && usable(i)"><br />backup: {{ hasBackup(i) ? 'on' : 'off' }}</small></td>
           <td><nb-checkbox [checked]="profile.poolOn[i]" (checkedChange)="toggle(i, $event)"></nb-checkbox></td>

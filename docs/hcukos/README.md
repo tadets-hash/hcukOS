@@ -12,3 +12,4 @@ Unit tests (from test/hcukos):
 - `g++ -std=c++17 -I../../main/hashchaser test_hc_beta2.cpp -o t2 && ./t2`
 - `g++ -std=c++17 -I../../main/hashchaser -I../../components/arduinojson test_hc_beta3.cpp -o t3 && ./t3`
 - `g++ -std=c++17 -pthread -I../../main/hashchaser test_lock_order.cpp -o t4 && ./t4`
+- `g++ -std=c++17 -I../../main/hashchaser -I../../main -I../../components/arduinojson test_hc_beta4.cpp -o t5 && ./t5`

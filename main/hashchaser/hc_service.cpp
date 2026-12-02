@@ -21,6 +21,8 @@
 #include "hc_config.h"
 #include "hc_core.h"
 #include "hc_guard.h"
+#include "hc_lcd.h"
+#include "hc_splash.h"
 #include "macros.h"
 #include "nvs_config.h"
 #include "stratum/stratum_manager_hc.h"
@@ -31,6 +33,8 @@ namespace hc {
 
 static pthread_mutex_t s_mutex = PTHREAD_MUTEX_INITIALIZER;
 static BestStore s_best;            // internal RAM (~2KB)
+static WorkerTable s_workers;       // beta4: worker names (part after the last '.') of the records
+static volatile uint16_t s_chanWorker[STRATUM_MAX_CONN] = {0}; // current worker index per connection
 static volatile bool s_bestDirty = false;
 static volatile bool s_bestForceFlush = false;
 static volatile bool s_allTimeDirty = false;
@@ -52,6 +56,7 @@ static void bestLoad()
 {
     nvs_handle_t h;
     s_best.reset();
+    s_workers.reset();
     if (nvs_open("hcbest", NVS_READONLY, &h) == ESP_OK) {
         size_t len = sizeof(BestStore);
         // beta3: heap, not the (3.5 KB) main task stack
@@ -61,16 +66,26 @@ static void bestLoad()
             ESP_LOGI(TAG, "best-share history loaded (all-time %.0f)", s_best.allTime.diff);
         }
         delete tmp;
+        WorkerTable *wt = new (std::nothrow) WorkerTable();
+        len = sizeof(WorkerTable);
+        if (wt && nvs_get_blob(h, "workers", wt, &len) == ESP_OK && len == sizeof(WorkerTable) && wt->valid()) {
+            s_workers = *wt;
+        }
+        delete wt;
         nvs_close(h);
     }
 }
 
 static void bestFlush()
 {
-    BestStore copy;
+    // beta4: static copies (BestStore ~2 KB + worker table ~0.5 KB, off the service task stack;
+    // only the service task flushes)
+    static BestStore copy;
+    static WorkerTable wcopy;
     {
         PThreadGuard g(s_mutex);
         copy = s_best;
+        wcopy = s_workers;
         s_bestDirty = false;
         s_bestForceFlush = false;
         s_allTimeDirty = false;
@@ -79,6 +94,7 @@ static void bestFlush()
     esp_err_t err = nvs_open("hcbest", NVS_READWRITE, &h);
     if (err == ESP_OK) {
         err = nvs_set_blob(h, "store", &copy, sizeof(copy));
+        if (err == ESP_OK) err = nvs_set_blob(h, "workers", &wcopy, sizeof(wcopy));
         if (err == ESP_OK) err = nvs_commit(h);
         nvs_close(h);
     }
@@ -120,7 +136,7 @@ void bestRecord(int pool, double diff)
     uint8_t slot = (uint8_t) (s_activeSlot[p] >= 0 ? s_activeSlot[p] : 0xff);
     PThreadGuard g(s_mutex);
     double prevAll = s_best.allTime.diff;
-    if (s_best.record(diff, ts, (uint8_t) p, slot)) {
+    if (s_best.record(diff, ts, (uint8_t) p, slot, s_chanWorker[p])) {
         s_bestDirty = true;
         if (s_best.allTime.diff > prevAll) s_allTimeDirty = true;
     }
@@ -130,16 +146,58 @@ void bestReset()
 {
     PThreadGuard g(s_mutex);
     s_best.reset();
+    // keep the names the connections currently use
+    WorkerTable keep;
+    keep.reset();
+    for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) {
+        uint16_t w = s_chanWorker[ch];
+        if (w) memcpy(keep.name[w - 1], s_workers.name[w - 1], WORKER_LEN);
+    }
+    s_workers = keep;
     s_bestDirty = true;
     s_bestForceFlush = true;
 }
 
-static void recToJson(const ShareRec &r, JsonObject o)
+static void recToJson(const ShareRec &r, JsonObject o, const WorkerTable *wt)
 {
     o["diff"] = r.diff;
     o["ts"] = r.ts;
     o["pool"] = r.diff > 0 ? r.pool + 1 : 0;
     o["slot"] = (r.diff > 0 && r.slot != 0xff) ? r.slot + 1 : 0;
+    // beta4: worker name only (part after the last '.'), never the address; "" = unknown/default
+    o["worker"] = (r.diff > 0 && wt) ? wt->get(r.worker) : "";
+    o["workerKnown"] = r.diff > 0 && r.worker != 0;
+    if (r.diff > 0 && r.slot != 0xff && r.slot < NUM_POOLS) {
+        char nm[48];
+        slotName(r.slot, nm, sizeof(nm));
+        o["poolName"] = nm;
+    }
+}
+
+// beta4: service task, every ~30 s: worker part of the stratum user each connection uses now
+static void refreshChannelWorkers()
+{
+    if (!STRATUM_MANAGER) return;
+    static char user[160]; // service task only
+    char w[WORKER_LEN];
+    uint16_t idx[STRATUM_MAX_CONN];
+    char names[STRATUM_MAX_CONN][WORKER_LEN];
+    for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) {
+        user[0] = 0;
+        STRATUM_MANAGER->copyUser(ch, user, sizeof(user));
+        workerPart(user, names[ch], WORKER_LEN);
+        // username without a worker part (no dot): record it as "default" - never the address
+        if (user[0] && !names[ch][0]) snprintf(names[ch], WORKER_LEN, "default");
+    }
+    bool changed = false;
+    PThreadGuard g(s_mutex);
+    for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) idx[ch] = s_chanWorker[ch];
+    for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) {
+        snprintf(w, sizeof(w), "%s", names[ch]);
+        idx[ch] = s_workers.intern(w, s_best, idx, STRATUM_MAX_CONN, &changed);
+        s_chanWorker[ch] = idx[ch];
+    }
+    (void) changed; // saved with the next history flush (records referring to it mark it dirty)
 }
 
 void bestSnapshot(BestLcd &out)
@@ -163,29 +221,32 @@ void bestToJson(JsonObject obj)
     time_t now = 0;
     time(&now);
     BestStore copy;
+    WorkerTable *wt = new (std::nothrow) WorkerTable();
     {
         PThreadGuard g(s_mutex);
         copy = s_best;
+        if (wt) *wt = s_workers;
     }
     obj["now"] = (uint32_t) now;
     obj["timeValid"] = now >= 1700000000;
     JsonObject w = obj["windows"].to<JsonObject>();
-    recToJson(copy.bestWithin((uint32_t) now, 86400), w["day"].to<JsonObject>());
-    recToJson(copy.bestWithin((uint32_t) now, 7 * 86400), w["week"].to<JsonObject>());
-    recToJson(copy.bestWithin((uint32_t) now, 30 * 86400), w["month"].to<JsonObject>());
-    recToJson(copy.bestWithin((uint32_t) now, 365 * 86400), w["year"].to<JsonObject>());
-    recToJson(copy.allTime, w["allTime"].to<JsonObject>());
+    recToJson(copy.bestWithin((uint32_t) now, 86400), w["day"].to<JsonObject>(), wt);
+    recToJson(copy.bestWithin((uint32_t) now, 7 * 86400), w["week"].to<JsonObject>(), wt);
+    recToJson(copy.bestWithin((uint32_t) now, 30 * 86400), w["month"].to<JsonObject>(), wt);
+    recToJson(copy.bestWithin((uint32_t) now, 365 * 86400), w["year"].to<JsonObject>(), wt);
+    recToJson(copy.allTime, w["allTime"].to<JsonObject>(), wt);
     JsonArray top = obj["top"].to<JsonArray>();
     for (int i = 0; i < BEST_TOP; i++) {
         if (copy.top[i].diff <= 0) break;
-        recToJson(copy.top[i], top.add<JsonObject>());
+        recToJson(copy.top[i], top.add<JsonObject>(), wt);
     }
     JsonArray daily = obj["daily"].to<JsonArray>();
     for (int i = 0; i < BEST_DAYS; i++) {
         if (copy.daily[i].diff <= 0) continue;
         if (now - copy.daily[i].ts > 31 * 86400) continue;
-        recToJson(copy.daily[i], daily.add<JsonObject>());
+        recToJson(copy.daily[i], daily.add<JsonObject>(), wt);
     }
+    delete wt;
 }
 
 // ---------------------------------------------------------------- schedules
@@ -242,8 +303,21 @@ void statusToJson(JsonObject obj)
         float hr = SYSTEM_MODULE.getCurrentHashrate();
         obj["pool1Gh"] = hr * s_mgr->getActivePoolBalance(0) / 100.0f;
         obj["pool2Gh"] = hr * s_mgr->getActivePoolBalance(1) / 100.0f;
-        s_mgr->poolsToJson(obj["pools"].to<JsonArray>());
+        JsonArray pools = obj["pools"].to<JsonArray>();
+        if (!s_mgr->poolsToJson(pools)) {
+            obj["busy"] = true; // manager busy: the web UI keeps its previous pool list
+        } else {
+            // beta4: pool display names for the dashboard (outside the manager lock)
+            char name[48];
+            for (JsonObject p : pools) {
+                int slot = (p["pool"] | 0) - 1;
+                if (slot < 0 || slot >= NUM_POOLS) continue;
+                slotName(slot, name, sizeof(name));
+                p["name"] = name;
+            }
+        }
     }
+    lcdToJson(obj["lcd"].to<JsonObject>());
 }
 
 static int findActiveSchedule(time_t now)
@@ -370,6 +444,11 @@ static void task(void *)
             }
             for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) s_activeSlot[ch] = s_mgr->getActiveSlot(ch);
         }
+
+        // beta4: uploaded images for the running LCD (flash reads on this internal-RAM stack),
+        // only once WiFi / web / mining are up
+        if (lcdAppReady()) splashRuntimeService();
+        if (tick % 6 == 0) refreshChannelWorkers();
 
         int64_t nowUs = esp_timer_get_time();
         if (s_bestForceFlush || (s_bestDirty && (nowUs - s_lastFlushUs) > FLUSH_INTERVAL_US) ||

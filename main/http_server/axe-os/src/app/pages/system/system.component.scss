@@ -404,3 +404,15 @@
   color: var(--text-hint-color, #9aa3ad);
   text-align: center;
 }
+
+/* hcukOS beta4: credits grid - four even columns: label, logo tile, X link */
+.collab-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+.collab-col { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; }
+.collab-col .colhead { text-align: center; font-size: .82rem; letter-spacing: .02em; min-height: 1.2em; }
+.collab-col .logo-cell { color: inherit; text-decoration: none; }
+.collab-x { display: flex; align-items: center; justify-content: center; gap: 5px; height: 28px; border-radius: 6px;
+  border: 1px dashed rgba(127,127,127,.35); color: inherit; text-decoration: none; font-size: .72rem; white-space: nowrap; overflow: hidden; }
+.collab-x:hover, .collab-x:focus { border-color: rgba(127,127,127,.7); }
+.collab-x span { overflow: hidden; text-overflow: ellipsis; }
+.collab-x--none { opacity: .45; }
+.x-svg { width: 14px; height: 14px; flex: none; display: block; }

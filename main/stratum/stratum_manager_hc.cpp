@@ -393,7 +393,9 @@ int StratumManagerHC::displayChannels(int *out, int max)
 
 int StratumManagerHC::lcdSnapshot(LcdPool *out, int max)
 {
-    PThreadGuard lock(m_mutex);
+    // beta4: bounded - the display keeps its previous values when the manager is busy
+    PThreadTimedGuard lock(m_mutex, 300);
+    if (!lock.ok()) return -1;
     int n = 0;
     for (int ch = 0; ch < STRATUM_MAX_CONN && n < max; ch++) {
         if (m_fsm[ch].numCand == 0) continue;
@@ -406,9 +408,11 @@ int StratumManagerHC::lcdSnapshot(LcdPool *out, int max)
     return n;
 }
 
-void StratumManagerHC::poolsToJson(JsonArray arr)
+bool StratumManagerHC::poolsToJson(JsonArray arr)
 {
-    PThreadGuard lock(m_mutex);
+    // beta4: bounded so a busy manager never stalls an HTTP worker (web UI slow after boot)
+    PThreadTimedGuard lock(m_mutex, 500);
+    if (!lock.ok()) return false;
     for (int slot = 0; slot < hc::NUM_POOLS; slot++) {
         JsonObject o = arr.add<JsonObject>();
         int ch = channelForSlotLocked(slot);
@@ -443,13 +447,32 @@ void StratumManagerHC::poolsToJson(JsonArray arr)
             }
         }
     }
+    return true;
 }
 
 void StratumManagerHC::getManagerInfoJson(JsonObject &obj, bool verbose)
 {
     StratumManager::getManagerInfoJson(obj, verbose);
 
-    PThreadGuard lock(m_mutex);
+    // beta4: bounded (dashboard / system info must not wait behind a busy manager)
+    PThreadTimedGuard lock(m_mutex, 500);
+    if (!lock.ok()) {
+        // keep the shape the stock dashboard / swarm expect (two pool entries)
+        JsonArray arr = obj["pools"].to<JsonArray>();
+        for (int k = 0; k < 2; k++) {
+            JsonObject pool = arr.add<JsonObject>();
+            pool["connected"] = m_stratumTasks[k] ? (bool) m_stratumTasks[k]->m_isConnected : false;
+            pool["accepted"] = m_accepted[k];
+            pool["rejected"] = m_rejected[k];
+            pool["bestDiff"] = m_bestSessionDiff[k];
+            pool["hcConnection"] = k + 1;
+            pool["hcStatus"] = "busy";
+        }
+        JsonObject h = obj["hashchaser"].to<JsonObject>();
+        h["mode"] = "percentage";
+        h["busy"] = true;
+        return;
+    }
     // stock dashboard / swarm expect two pool entries: report the first two active connections
     int shown[2] = {0, 1};
     int n = 0;

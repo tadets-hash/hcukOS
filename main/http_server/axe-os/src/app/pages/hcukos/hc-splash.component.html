@@ -1,6 +1,6 @@
 <div class="hc-page">
   <nb-card class="hc-card">
-    <nb-card-header class="hc-title">LCD splash images</nb-card-header>
+    <nb-card-header class="hc-title">LCD splash images · boot</nb-card-header>
     <nb-card-body>
       <p class="hc-hint">
         Upload up to {{ info?.maxImages || 5 }} of your own boot splash images (PNG, JPG or BMP). Your browser converts each
@@ -47,6 +47,59 @@
           </div>
           <div class="hc-hint" *ngIf="info">Shown at last boot: <b>{{ info.shownAtBoot ? 'image ' + info.shownAtBoot : 'hcukOS default' }}</b></div>
         </div>
+      </div>
+    </nb-card-body>
+  </nb-card>
+
+
+  <!-- beta4: the uploaded images on the RUNNING LCD (not only at boot) -->
+  <nb-card class="hc-card">
+    <nb-card-header class="hc-title">Running LCD
+      <span class="hc-badge" [class.hc-badge-gold]="info?.lcd?.state === 'active'" *ngIf="info?.lcd">{{ info?.lcd?.state }}</span>
+    </nb-card-header>
+    <nb-card-body>
+      <p class="hc-hint">
+        Your images can also show while the miner runs: as an image screen in the button cycle (it rotates through
+        your stored images), as a slideshow after the home screen has been left alone, and as a small rotating tile in
+        the logo area of the hcukOS home screen. Changes apply within a few seconds, no restart needed.
+        <span *ngIf="info?.running">Images loaded on the LCD: <b>{{ info?.running?.loaded }}</b>.</span>
+      </p>
+      <div class="form-row">
+        <label class="form-label">While running:</label>
+        <div class="form-control-wrapper">
+          <nb-select [(selected)]="runMode" size="small">
+            <nb-option [value]="0">Off (boot splash only)</nb-option>
+            <nb-option [value]="1">Image screen in the button cycle</nb-option>
+            <nb-option [value]="2">Button cycle + idle slideshow</nb-option>
+          </nb-select>
+        </div>
+      </div>
+      <div class="form-row" *ngIf="runMode > 0">
+        <label class="form-label">Change image every:</label>
+        <div class="form-control-wrapper"><input nbInput fieldSize="small" type="number" min="3" max="600" [(ngModel)]="runSeconds" /> s</div>
+      </div>
+      <div class="form-row" *ngIf="runMode === 2">
+        <label class="form-label">Slideshow after idle:</label>
+        <div class="form-control-wrapper"><input nbInput fieldSize="small" type="number" min="10" max="3600" [(ngModel)]="idleSeconds" /> s</div>
+      </div>
+      <div class="form-row">
+        <label class="form-label"></label>
+        <div class="form-control-wrapper"><nb-checkbox [(ngModel)]="logoTile">Show my images in the logo tile of the home screen</nb-checkbox></div>
+      </div>
+      <div class="form-row">
+        <label class="form-label"></label>
+        <div class="form-control-wrapper"><nb-checkbox [(ngModel)]="lcdScreens">hcukOS LCD screens (off = stock NerdOS screens in hcukOS colours)</nb-checkbox></div>
+      </div>
+      <div class="hc-hint" *ngIf="info?.lcd">
+        LCD status: <b>{{ lcdStateText() }}</b><span *ngIf="info?.lcd?.failures"> · failed builds: {{ info?.lcd?.failures }}</span>
+        <span *ngIf="!validCount"> · upload an image below to use the image screen / slideshow</span>
+      </div>
+      <div class="hc-actions">
+        <button nbButton size="small" status="warning" [disabled]="busy" (click)="saveRunning()">Save</button>
+      </div>
+      <div class="hc-restart-box" *ngIf="restartRequired">
+        <span>The LCD screen setting changes after a restart.</span>
+        <button nbButton size="small" status="danger" (click)="restart()">Restart now</button>
       </div>
     </nb-card-body>
   </nb-card>

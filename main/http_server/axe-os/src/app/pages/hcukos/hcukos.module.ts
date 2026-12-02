@@ -8,10 +8,14 @@ import { HcSchedulesComponent } from './hc-schedules.component';
 import { HcBestComponent } from './hc-best.component';
 import { HcProfileEditorComponent } from './hc-profile-editor.component';
 import { HcSplashComponent } from './hc-splash.component';
+import { HcSplitComponent } from './hc-split.component';
+import { HcDashboardComponent } from './hc-dashboard.component';
+import { HcBrandFooterComponent } from './hc-brand-footer.component';
 
 @NgModule({
-  declarations: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcProfileEditorComponent, HcSplashComponent],
+  declarations: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcProfileEditorComponent, HcSplashComponent,
+                 HcSplitComponent, HcDashboardComponent, HcBrandFooterComponent],
   imports: [CommonModule, FormsModule, NbCardModule, NbButtonModule, NbCheckboxModule, NbInputModule, NbSelectModule, NbToggleModule],
-  exports: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcSplashComponent],
+  exports: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcSplashComponent, HcSplitComponent, HcDashboardComponent, HcBrandFooterComponent],
 })
 export class HcukosModule {}

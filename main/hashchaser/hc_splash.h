@@ -46,4 +46,26 @@ int splashFixedSlot();
 void splashSetMode(int mode, int fixedSlot);
 void splashToJson(JsonObject obj);
 
+// ---- beta4: uploaded images on the running LCD (not only at boot)
+enum SplashRun : uint8_t {
+    RUN_OFF = 0,    // boot splash only
+    RUN_CYCLE = 1,  // an image screen in the button-1 screen cycle (rotates while shown)
+    RUN_IDLE = 2    // as RUN_CYCLE + slideshow after the home screen was left alone for a while
+};
+static const int SPLASH_THUMB_W = 100;
+static const int SPLASH_THUMB_H = 53;
+int splashRunMode();                    // hc_spl_run (default RUN_CYCLE)
+int splashRunSeconds();                 // hc_spl_sec, seconds per image (3..600, default 10)
+int splashIdleSeconds();                // hc_spl_idle, home screen idle time before the slideshow (default 60)
+bool splashLogoTile();                  // hc_spl_logo: show the images in the home screen logo tile
+void splashSetRunning(int run, int seconds, int idleSeconds, int logoTile);
+void splashRuntimeDirty();              // images or settings changed: reload in the background
+// hashchaser service task (internal RAM stack): (re)loads the images into PSRAM when dirty.
+// Buffers are allocated once and never freed, so the display may keep pointers to them.
+void splashRuntimeService();
+int splashRuntimeCount();               // images ready for the running LCD
+const lv_img_dsc_t *splashRuntimeImage(int idx);
+const lv_img_dsc_t *splashRuntimeThumb(int idx);
+uint32_t splashRuntimeGen();            // changes whenever the set above changes
+
 } // namespace hc

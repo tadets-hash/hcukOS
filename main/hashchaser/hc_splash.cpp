@@ -223,12 +223,164 @@ void splashResetAll()
         if (splashValid(i)) splashDelete(i);
     }
     splashSetMode(SPLASH_DEFAULT, 0);
+    splashRuntimeDirty();
 }
 
 bool splashRead(int slot, size_t offset, uint8_t *dst, size_t len)
 {
     if (!splashValid(slot) || offset + len > SPLASH_BYTES) return false;
     return esp_flash_read(esp_flash_default_chip, dst, slotAddr(slot) + SPLASH_HDR + offset, len) == ESP_OK;
+}
+
+// ---------------------------------------------------------------------------------------------
+// beta4: running-LCD images
+
+int splashRunMode()
+{
+    return Config::cfgGetU16("hc_spl_run", RUN_CYCLE) % 3;
+}
+
+int splashRunSeconds()
+{
+    int s = Config::cfgGetU16("hc_spl_sec", 10);
+    return s < 3 ? 3 : (s > 600 ? 600 : s);
+}
+
+int splashIdleSeconds()
+{
+    int s = Config::cfgGetU16("hc_spl_idle", 60);
+    return s < 10 ? 10 : (s > 3600 ? 3600 : s);
+}
+
+bool splashLogoTile()
+{
+    return Config::cfgGetU16("hc_spl_logo", 1) != 0;
+}
+
+void splashSetRunning(int run, int seconds, int idleSeconds, int logoTile)
+{
+    if (run >= 0) Config::cfgSetU16("hc_spl_run", (uint16_t) (run % 3));
+    if (seconds > 0) Config::cfgSetU16("hc_spl_sec", (uint16_t) (seconds < 3 ? 3 : (seconds > 600 ? 600 : seconds)));
+    if (idleSeconds > 0)
+        Config::cfgSetU16("hc_spl_idle", (uint16_t) (idleSeconds < 10 ? 10 : (idleSeconds > 3600 ? 3600 : idleSeconds)));
+    if (logoTile >= 0) Config::cfgSetU16("hc_spl_logo", logoTile ? 1 : 0);
+    splashRuntimeDirty();
+}
+
+static volatile bool s_rtDirty = true;
+static volatile int s_rtCount = 0;
+static volatile uint32_t s_rtGen = 0;
+static uint8_t *s_rtBuf[SPLASH_MAX] = {};
+static uint8_t *s_rtThumbBuf[SPLASH_MAX] = {};
+static lv_img_dsc_t s_rtDsc[SPLASH_MAX];
+static lv_img_dsc_t s_rtThumbDsc[SPLASH_MAX];
+
+void splashRuntimeDirty()
+{
+    s_rtDirty = true;
+}
+
+static void makeDsc(lv_img_dsc_t &d, uint8_t *buf, int w, int h)
+{
+    memset(&d, 0, sizeof(d));
+    d.header.always_zero = 0;
+    d.header.w = w;
+    d.header.h = h;
+    d.header.cf = LV_IMG_CF_TRUE_COLOR;
+    d.data_size = (uint32_t) w * h * 2;
+    d.data = buf;
+}
+
+// box-filtered downscale of a big-endian RGB565 frame
+static void makeThumb(const uint8_t *src, uint8_t *dst)
+{
+    for (int ty = 0; ty < SPLASH_THUMB_H; ty++) {
+        int y0 = ty * SPLASH_H / SPLASH_THUMB_H, y1 = (ty + 1) * SPLASH_H / SPLASH_THUMB_H;
+        if (y1 <= y0) y1 = y0 + 1;
+        for (int tx = 0; tx < SPLASH_THUMB_W; tx++) {
+            int x0 = tx * SPLASH_W / SPLASH_THUMB_W, x1 = (tx + 1) * SPLASH_W / SPLASH_THUMB_W;
+            if (x1 <= x0) x1 = x0 + 1;
+            uint32_t r = 0, g = 0, b = 0, n = 0;
+            for (int y = y0; y < y1; y++) {
+                const uint8_t *p = src + ((size_t) y * SPLASH_W + x0) * 2;
+                for (int x = x0; x < x1; x++, p += 2) {
+                    uint16_t v = (uint16_t) ((p[0] << 8) | p[1]);
+                    r += v >> 11;
+                    g += (v >> 5) & 0x3f;
+                    b += v & 0x1f;
+                    n++;
+                }
+            }
+            uint16_t v = (uint16_t) (((r / n) << 11) | ((g / n) << 5) | (b / n));
+            uint8_t *q = dst + ((size_t) ty * SPLASH_THUMB_W + tx) * 2;
+            q[0] = (uint8_t) (v >> 8);
+            q[1] = (uint8_t) (v & 0xff);
+        }
+    }
+}
+
+void splashRuntimeService()
+{
+    if (!s_rtDirty) return;
+    s_rtDirty = false;
+    if (safeMode() || !splashSupported() || (splashRunMode() == RUN_OFF && !splashLogoTile())) {
+        if (s_rtCount) {
+            s_rtCount = 0;
+            s_rtGen++;
+        }
+        return;
+    }
+    // hide the set while it is rebuilt (the display keeps showing what it has; buffers stay valid)
+    s_rtCount = 0;
+    s_rtGen++;
+    uint8_t *stage = (uint8_t *) heap_caps_malloc(SPLASH_BYTES, MALLOC_CAP_SPIRAM);
+    if (!stage) {
+        ESP_LOGE(TAG, "no PSRAM for the running-LCD images");
+        return;
+    }
+    int n = 0;
+    for (int slot = 0; slot < SPLASH_MAX; slot++) {
+        SplashHdr hdr;
+        if (!readHdr(slot, hdr)) continue;
+        if (esp_flash_read(esp_flash_default_chip, stage, slotAddr(slot) + SPLASH_HDR, SPLASH_BYTES) != ESP_OK ||
+            esp_rom_crc32_le(0, stage, SPLASH_BYTES) != hdr.crc) {
+            ESP_LOGW(TAG, "image %d unreadable, not shown on the running LCD", slot + 1);
+            continue;
+        }
+        if (!s_rtBuf[n]) s_rtBuf[n] = (uint8_t *) heap_caps_malloc(SPLASH_BYTES, MALLOC_CAP_SPIRAM);
+        if (!s_rtThumbBuf[n])
+            s_rtThumbBuf[n] = (uint8_t *) heap_caps_malloc((size_t) SPLASH_THUMB_W * SPLASH_THUMB_H * 2, MALLOC_CAP_SPIRAM);
+        if (!s_rtBuf[n] || !s_rtThumbBuf[n]) break;
+        memcpy(s_rtBuf[n], stage, SPLASH_BYTES);
+        makeThumb(stage, s_rtThumbBuf[n]);
+        makeDsc(s_rtDsc[n], s_rtBuf[n], SPLASH_W, SPLASH_H);
+        makeDsc(s_rtThumbDsc[n], s_rtThumbBuf[n], SPLASH_THUMB_W, SPLASH_THUMB_H);
+        n++;
+    }
+    heap_caps_free(stage);
+    s_rtCount = n;
+    s_rtGen++;
+    ESP_LOGI(TAG, "running LCD: %d image(s) loaded", n);
+}
+
+int splashRuntimeCount()
+{
+    return s_rtCount;
+}
+
+const lv_img_dsc_t *splashRuntimeImage(int idx)
+{
+    return (idx >= 0 && idx < s_rtCount) ? &s_rtDsc[idx] : nullptr;
+}
+
+const lv_img_dsc_t *splashRuntimeThumb(int idx)
+{
+    return (idx >= 0 && idx < s_rtCount) ? &s_rtThumbDsc[idx] : nullptr;
+}
+
+uint32_t splashRuntimeGen()
+{
+    return s_rtGen;
 }
 
 void splashToJson(JsonObject o)
@@ -242,6 +394,12 @@ void splashToJson(JsonObject o)
     o["mode"] = splashMode();
     o["fixedSlot"] = splashFixedSlot() + 1;
     o["shownAtBoot"] = s_shown + 1; // 0 = default splash
+    JsonObject r = o["running"].to<JsonObject>();
+    r["mode"] = splashRunMode();
+    r["seconds"] = splashRunSeconds();
+    r["idleSeconds"] = splashIdleSeconds();
+    r["logoTile"] = splashLogoTile();
+    r["loaded"] = splashRuntimeCount();
     JsonArray a = o["slots"].to<JsonArray>();
     for (int i = 0; i < SPLASH_MAX; i++) {
         JsonObject s = a.add<JsonObject>();

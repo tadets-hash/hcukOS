@@ -372,6 +372,7 @@ void System::task() {
 
         m_display->updateGlobalState(shownPool);
         m_display->updateCurrentSettings(shownPool);
+        m_display->updateHcScreens(); // hcukOS beta4: data only (the LVGL task draws)
         m_display->refreshScreen();
 
         pushHistory();

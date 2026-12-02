@@ -337,7 +337,7 @@ struct ShareRec {
     uint32_t ts;   // unix seconds (0 = unknown)
     uint8_t pool;  // job channel (0 = pool 1, 1 = pool 2)
     uint8_t slot;  // configured slot index (0..5), 0xff unknown
-    uint16_t pad;
+    uint16_t worker; // beta4: WorkerTable index 1..BEST_WORKERS, 0 = unknown (was padding: old history stays valid)
 };
 
 static const uint32_t BEST_MAGIC = 0x48434253; // 'HCBS'
@@ -377,10 +377,10 @@ struct BestStore {
     }
 
     // returns true if anything changed (caller marks dirty)
-    bool record(double diff, uint32_t ts, uint8_t pool, uint8_t slot)
+    bool record(double diff, uint32_t ts, uint8_t pool, uint8_t slot, uint16_t worker = 0)
     {
         if (!(diff > 0)) return false;
-        ShareRec r{diff, ts, pool, slot, 0};
+        ShareRec r{diff, ts, pool, slot, worker};
         bool changed = false;
         if (diff > allTime.diff) { allTime = r; changed = true; }
         // top table
@@ -419,6 +419,73 @@ struct BestStore {
             if (top[i].ts && top[i].ts <= now + 300 && now - top[i].ts <= window && top[i].diff > best.diff) best = top[i];
         }
         return best;
+    }
+};
+
+// beta4: worker names of the best shares. Only the worker part of the stratum user (after the
+// last '.') is ever stored or shown - never the wallet / address. "" = no worker name.
+static const int BEST_WORKERS = 16;
+static const int WORKER_LEN = 32;
+static const uint32_t WORKER_MAGIC = 0x48435752; // 'HCWR'
+
+inline void workerPart(const char *user, char *out, size_t len)
+{
+    if (!out || !len) return;
+    out[0] = 0;
+    if (!user) return;
+    const char *dot = strrchr(user, '.');
+    if (!dot || !dot[1]) return;
+    size_t n = strlen(dot + 1);
+    if (n >= len) n = len - 1;
+    memcpy(out, dot + 1, n);
+    out[n] = 0;
+}
+
+struct WorkerTable {
+    uint32_t magic;
+    char name[BEST_WORKERS][WORKER_LEN];
+
+    void reset()
+    {
+        memset(this, 0, sizeof(*this));
+        magic = WORKER_MAGIC;
+    }
+    bool valid() const { return magic == WORKER_MAGIC; }
+
+    const char *get(uint16_t idx) const
+    {
+        return (idx >= 1 && idx <= BEST_WORKERS) ? name[idx - 1] : "";
+    }
+
+    static bool used(const BestStore &st, uint16_t idx, const uint16_t *pinned, int nPinned)
+    {
+        for (int i = 0; i < nPinned; i++)
+            if (pinned[i] == idx) return true;
+        const ShareRec *rings[5] = {st.hourly, st.daily, st.weekly, st.top, &st.allTime};
+        const int ns[5] = {BEST_HOURS, BEST_DAYS, BEST_WEEKS, BEST_TOP, 1};
+        for (int r = 0; r < 5; r++)
+            for (int i = 0; i < ns[r]; i++)
+                if (rings[r][i].diff > 0 && rings[r][i].worker == idx) return true;
+        return false;
+    }
+
+    // index (1..) of `worker` (already the worker part), added if needed; an entry no record /
+    // pinned channel refers to is reused when the table is full. 0 = "" or no room.
+    uint16_t intern(const char *worker, const BestStore &st, const uint16_t *pinned, int nPinned, bool *changed)
+    {
+        if (!worker || !worker[0]) return 0;
+        for (int i = 0; i < BEST_WORKERS; i++)
+            if (name[i][0] && strncmp(name[i], worker, WORKER_LEN - 1) == 0) return (uint16_t) (i + 1);
+        int slot = -1;
+        for (int i = 0; i < BEST_WORKERS && slot < 0; i++)
+            if (!name[i][0]) slot = i;
+        for (int i = 0; i < BEST_WORKERS && slot < 0; i++)
+            if (!used(st, (uint16_t) (i + 1), pinned, nPinned)) slot = i;
+        if (slot < 0) return 0;
+        strncpy(name[slot], worker, WORKER_LEN - 1);
+        name[slot][WORKER_LEN - 1] = 0;
+        if (changed) *changed = true;
+        return (uint16_t) (slot + 1);
     }
 };
 

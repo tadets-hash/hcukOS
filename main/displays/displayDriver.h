@@ -11,6 +11,7 @@
 #include "button.h"
 #include "ui_ipc.h"
 #include "stratum/stratum_manager.h"
+#include "hc_screens.h"
 
 /* INCLUDES ------------------------------------------------------------------*/
 
@@ -86,7 +87,13 @@ class DisplayDriver {
         ShowQR,
         Identify,
         PowerOff,
-        NOP
+        NOP,
+        // hcukOS beta4: branded screens (only once built, see hc_lcd.h)
+        HcHome,
+        HcPools,
+        HcTemps,
+        HcBest,
+        HcSplash
     };
 
   protected:
@@ -127,6 +134,30 @@ class DisplayDriver {
     bool m_screenAnimationRunning = false;
 
     UI *m_ui;
+
+    // hcukOS beta4: branded screens, built lazily by the LVGL task (never by other tasks)
+    HcScreens *m_hc = nullptr;
+    bool m_hcTried = false;
+    int64_t m_hcCheckUs = 0;
+    pthread_mutex_t m_hcDataMutex = PTHREAD_MUTEX_INITIALIZER; // guards m_hcPending only
+    HcLcdData m_hcPending;           // written by the system task
+    HcLcdData m_hcApplied;           // LVGL task copy (members: off the task stacks)
+    volatile bool m_hcDataNew = false;
+    char m_hcNames[6][24] = {};
+    int64_t m_hcNamesUs = 0;
+    uint32_t m_hcSplGen = 0xffffffff;
+    int m_hcSplIdx = 0;
+    int64_t m_hcSplNextUs = 0;
+    bool m_hcSplAuto = false;        // idle slideshow (returns to home)
+    int m_hcSplShown = 0;
+    int m_hcLogoIdx = 0;
+    int64_t m_hcLogoNextUs = 0;
+    int m_hcRunMode = 1, m_hcRunSec = 10, m_hcIdleSec = 60;
+    bool m_hcLogoTile = true;
+    int64_t m_hcSettingsUs = 0;
+    void hcLvglService(int64_t now);  // LVGL task: build / update / slideshow
+    bool hcBuild();
+    bool hcActive() const { return m_hc != nullptr; }
 
     // Helper methods for LVGL handling
     static bool notifyLvglFlushReady(esp_lcd_panel_io_handle_t panelIo, esp_lcd_panel_io_event_data_t *edata, void *userCtx);
@@ -200,6 +231,7 @@ class DisplayDriver {
     void showFoundBlockOverlay();
     void updateGlobalState(int pool);                               // Update the global state on the display
     void updateCurrentSettings(int pool);                           // Update the current settings screen
+    void updateHcScreens();                                         // hcukOS beta4: gather data for the branded screens
     void refreshScreen();                                           // Refresh the display
     void logMessage(const char *message);                           // Log a message to the display
     void waitForSplashs();

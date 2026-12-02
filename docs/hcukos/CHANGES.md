@@ -1,3 +1,145 @@
+# hcukOS v1.1.3-hc.beta4 (NerdQX) — changes
+
+hcukOS is a modified build of **NerdOS** (ESP-Miner-NerdQAxePlus) by **shufps** and contributors
+(https://github.com/shufps/ESP-Miner-NerdQAxePlus), licensed under the GNU GPL v3. Please don't report hcukOS
+issues to upstream. Base: upstream tag `v1.1.3-rc.1` + hcukOS beta1–beta3. ESP-IDF v5.3.6, `BOARD=NERDQX`.
+Powered by IxTech.
+
+**Version string:** `hcukOS v1.1.3-hc.beta4`. **Stratum user agent:** `hcukOS/1.1.3-hc.beta4 (NerdQX)`.
+Branch `hashchaser-beta4`, tag `hcukos-v1.1.3-hc.beta4`.
+
+Unchanged from beta3: the display runs in its own task with timeouts, task watchdog 120 s, web-up guard 90 s,
+safe mode after 3 bad boots. Multi-pool logic is unchanged too: 6 pools with % split, per-pool backups,
+redistribution, 15-min restore, schedules.
+
+## 7. Slow web GUI after a reboot with 6 pools: root cause and fix
+**Root cause (from the code, not confirmed with a serial log yet): the lwIP socket pool ran out.**
+`CONFIG_LWIP_MAX_SOCKETS` was 16. With 6 pools, all of these share those 16 sockets at once:
+- the HTTP server's listen and control sockets;
+- 6 stratum sockets;
+- up to 6 ping sessions (raw sockets), all starting in the same second and repeating every 60 s;
+- the hcukOS pool probe socket;
+- HTTPS API sockets;
+- the browser's connections (the SPA loads many files, every response is `Connection: close`, and the server allows up to 10).
+
+When the pool is empty, `accept()` fails ("httpd_accept_conn: error in accept (23)" = ENFILE in the serial log). The
+browser connection is reset and the page stalls until a socket is free. That is why it only happened with many pools
+and right after boot.
+
+Secondary causes:
+- all 6 connects (DNS + TCP + TLS) started at the same moment;
+- the HTTP JSON handlers for pools and status waited for the stratum manager lock while connects were running.
+
+**Fixes:**
+- `CONFIG_LWIP_MAX_SOCKETS` 16 → 32 and `CONFIG_LWIP_MAX_ACTIVE_TCP` → 32 (sdkconfig.defaults, with a comment).
+- Pool connects are staggered by 1.5 s in multi-pool mode.
+- Pings:
+  - only one ping session at a time (a global mutex);
+  - the first ping waits 30 s plus 9 s per pool, so they are spread out.
+- `/api/v2/hc/*` and the dashboard pool list use a timed lock (300–500 ms). If the manager is busy they answer
+  straight away with `busy:true` and the last values instead of blocking an HTTP worker.
+- Expected result: the web UI comes up within about 30 s of boot even with 6 pools.
+
+## 1–3. Pools page
+- More space between the big TH/s number and the "MHz · mV · schedule" line.
+- New split bar (`hc-split`):
+  - a labelled segment for **every** enabled pool, with a minimum width so small shares stay readable;
+  - dead pools are hatched and labelled OFF or REDIST;
+  - a pool running on its backup gets a striped segment;
+  - the legend shows name, %, hashrate and status.
+- Toggling **Enable hcukOS multi-pool manager** shows a box with **Save & restart now**. It saves, then calls the
+  existing restart API.
+- When the saved state differs from what is running, a **Restart now** box is shown.
+
+## 4. Logos
+- The NerdQX logo at the top left of the header is removed. The sidebar toggle stays.
+- Dashboard bottom right (normal and Gaia dashboards): the Nerd*OS logo is replaced by **hcukOS · forked from NerdOS** and
+  **Powered by IxTech** with the IxTech colour mark.
+- The mark was cut out of the white circle onto a transparent background. Assets: `assets/hcukos/ixtech-mark.png`;
+  source cut-out `/workspace/hcukOS-brand/ixtech-mark-transparent.png`.
+
+## 5. System page credits
+- Four even columns: IxTech, PlebBase, phil31, shufps. Each has its name as a label, a logo tile, and an X link row.
+- The broken X images are replaced by an inline SVG X icon plus the handle:
+  - IxTech → x.com/IxTechCrypto;
+  - PlebBase → x.com/trendkraft;
+  - shufps → x.com/Pmaxsd;
+  - phil31 has no X account, so his row shows a dash.
+- The About text now says beta4 and describes the percentage split; "Pool 1 lock + overflow" is gone.
+
+## 6 + 9. Dashboard (v1 mockup look)
+When the multi-pool manager is running, the dashboard opens with these cards:
+- **Total hashrate** in Orbitron (subset font, 6.7 KB), with MHz, mV, J/TH and W underneath.
+- **Hashrate split** across all pools, with the active schedule pill and online / backup / offline counts.
+- **One card per enabled pool (up to 6):**
+  - P#, name and status (Online / On backup / Offline / Redistributed);
+  - effective share % (and the set % if redistribution changed it);
+  - hashrate, accepted/rejected and pool difficulty;
+  - host (marked as backup when on its backup), offline time, next recheck and best share.
+- A **Status** column: ASIC, VR, power, fan, efficiency, frequency, voltage, shares and acceptance bar.
+
+Styling is navy with gold borders, orange corner ticks and uppercase gold labels. The stock "Hashrate summary + Pools"
+row is hidden while the manager runs; it comes back automatically in stock mode. The chart and power/heat rows stay.
+
+## 8. Splash images on the running LCD (not only at boot)
+New **Running LCD** card on the Splash Images page (`POST /api/v2/hc/splash/mode` with `running{…}`).
+Applies within about 5 s, no restart needed. Settings:
+- While running:
+  - Off (boot splash only);
+  - Image screen in the button cycle (rotates through your images);
+  - Button cycle + idle slideshow (after N s without a key press on the home screen).
+- Change image every 3–600 s (default 10).
+- Slideshow after 10–3600 s idle (default 60).
+- Show my images in the logo tile of the hcukOS home screen (100×53 thumbnail, rotates).
+- hcukOS LCD screens on/off. Off gives the beta3 stock-recoloured screens; a restart is needed and the page offers it.
+- The card also shows the LCD status: waiting / active / fallback / disabled / safe, the reason, and how many builds failed.
+
+How images get to the LCD: they are read from flash by the hc service task (internal stack, never a PSRAM-stack task)
+into PSRAM buffers. Each read is CRC-checked. The buffers are allocated once and reused.
+
+## 9. v1 mockup LCD screens (built lazily and safely)
+The new hcukOS screens are home, pools, temps, best and image.
+- Home: total hashrate panel with orange ticks, logo tile, a split bar that labels every pool, and ASIC / VR / BD / IP chips.
+- Pools: 6 rows with name, hashrate and status.
+- Header: hcukOS, plus the schedule and clock (or SAFE MODE).
+
+**Built inside the display task only after the app is up:** web server reached, plus mining running for 15 s or more,
+plus at least 512 KB PSRAM free and an 8 KB internal block. The build takes the LVGL lock and logs its time and stack
+high-water mark.
+- The screens use about 59 KB of LVGL heap, which is in PSRAM.
+- The LVGL task stack is 10 KB. If that can't be allocated it uses 6 KB and stays on the stock screens.
+
+**Never blocks, falls back to beta3's screens:**
+- An NVS crash marker (`hclcd`) is set around the build.
+- A crash during the build counts as a failure. The next boot uses the stock screens, then it tries once more.
+- After 2 failures the hcukOS screens stay off until you turn them on again on the Splash page.
+- Safe mode or a display fault → stock screens.
+
+**Data and cycle:**
+- LCD data is gathered on the system task with no LVGL calls. It is handed over under a mutex and applied in the LVGL task.
+- If the stratum manager is busy (lock timeout), the previous values are kept rather than shown as 0.
+- Button cycle: hcukOS Home → Pools → Temps → Best → [Image] → stock Mining → Settings → BTC → Global stats → Home.
+
+## 10. Best Shares: the worker for every share
+- Each recorded share now stores a worker index. It reuses the old padding field, so the history format is
+  unchanged and old records stay valid (shown as "—").
+- The table holds 16 workers × 32 characters. It is saved in NVS next to the history, and entries no record uses any more are reused.
+- **Only the part of the username after the last dot is ever stored or sent (e.g. `wmu5`), never the wallet/address.**
+  A username without a dot is recorded as `default`.
+- The web shows the worker and the pool (`P{slot}` and the pool name) on all 5 period cards (1D/1W/1M/1Y/All Time),
+  the Top shares table and the per-day table.
+- A daily-best bar chart was added (log scale, the record bar in orange).
+
+## Other
+- The firmware boot splash and web preview now read `v1.1.3-hc.beta4` (they said beta2 before).
+- New host tests: `test/hcukos/test_hc_beta4.cpp`, 71 checks (split widths, worker part, worker table intern/eviction,
+  record with worker).
+- The LVGL host simulator is in `tools/hcukos/lcd-sim/` (see its README).
+- OTA (`/api/system/OTA`, `/api/system/OTAWWW`), the partition table, NVS and the splash area (0xF30000) are unchanged
+  from beta3, so a web update keeps all settings.
+
+---
+
 # hcukOS v1.1.3-hc.beta3 (NerdQX) — changes
 
 hcukOS is a modified build of **NerdOS** (ESP-Miner-NerdQAxePlus) by **shufps** and contributors

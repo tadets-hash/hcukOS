@@ -5,11 +5,11 @@
     <nb-card-header>About hcukOS</nb-card-header>
     <nb-card-body>
       <img src="assets/hcukos/banner.jpg" alt="HashChaserUK" style="width: 100%; max-width: 560px; border-radius: 8px; display: block; margin-bottom: .75rem;" />
-      <b>hcukOS v1.1.3-hc.beta3</b> — a modified build of <b>NerdOS</b> (ESP-Miner-NerdQAxePlus v1.1.3-rc.1) by shufps and
+      <b>hcukOS v1.1.3-hc.beta4</b> — a modified build of <b>NerdOS</b> (ESP-Miner-NerdQAxePlus v1.1.3-rc.1) by shufps and
       contributors, which itself builds on ESP-Miner by the Bitaxe/OSMU developers and NerdAxe by BitMaker.
       Licensed under the GNU GPL v3; upstream source:
       <a href="https://github.com/shufps/ESP-Miner-NerdQAxePlus" target="_blank" rel="noopener">github.com/shufps/ESP-Miner-NerdQAxePlus</a>.
-      hcukOS adds pools 1-6 with dedicated backups, Pool 1 lock + overflow or a percentage split, offline-pool redistribution, schedules, Best Shares and custom LCD splash images. This is beta firmware: please do
+      hcukOS adds pools 1-6 with dedicated backups, a percentage hashrate split across every enabled pool, offline-pool redistribution with a 15-minute restore check, schedules, Best Shares (with the worker that found them), custom LCD splash images and the hcukOS LCD / dashboard screens. Powered by IxTech. This is beta firmware: please do
       not report hcukOS issues to the upstream project.
     </nb-card-body>
   </nb-card>
@@ -113,84 +113,35 @@
               </nb-card-header>
 
               <nb-card-body>
+                <!-- hcukOS beta4: even columns, inline SVG X icons (no broken images), one label per column -->
                 <div class="collab-grid">
-                  <!-- Column headers -->
-                  <div class="colhead"></div>
-                  <div class="colhead"></div>
-                  <div class="colhead text-hint">phil31</div>
-                  <div class="colhead text-hint">shufps</div>
-
-                  <!-- Logos row (clickable tiles) -->
-                  <div class="logo-cell clickable"
-                       (click)="openLink('https://ixtech.xyz')"
-                       role="button"
-                       tabindex="0"
-                       title="Ix Tech – Website"
-                       aria-label="Ix Tech – Website">
-                    <img class="logo" src="/assets/IxTech{{ logoPrefix }}.png" alt="Ix Tech logo" />
+                  <div class="collab-col">
+                    <div class="colhead">IxTech</div>
+                    <a class="logo-cell clickable" href="https://ixtech.xyz" target="_blank" rel="noopener" title="IxTech – website">
+                      <img class="logo" src="/assets/IxTech{{ logoPrefix }}.png" alt="IxTech logo" />
+                    </a>
+                    <a class="collab-x" href="https://x.com/IxTechCrypto" target="_blank" rel="noopener" title="IxTech on X" [attr.aria-label]="'IxTech on X'"><svg class="x-svg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg><span>&#64;IxTechCrypto</span></a>
                   </div>
-
-                  <div class="logo-cell clickable"
-                       (click)="openLink('https://plebbase.com')"
-                       role="button"
-                       tabindex="0"
-                       title="PlebBase – Website"
-                       aria-label="PlebBase – Website">
-                    <img class="logo" src="/assets/PlebBase{{ logoPrefix }}.png" alt="PlebBase logo" />
+                  <div class="collab-col">
+                    <div class="colhead">PlebBase</div>
+                    <a class="logo-cell clickable" href="https://plebbase.com" target="_blank" rel="noopener" title="PlebBase – website">
+                      <img class="logo" src="/assets/PlebBase{{ logoPrefix }}.png" alt="PlebBase logo" />
+                    </a>
+                    <a class="collab-x" href="https://x.com/trendkraft" target="_blank" rel="noopener" title="PlebBase on X" [attr.aria-label]="'PlebBase on X'"><svg class="x-svg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg><span>&#64;trendkraft</span></a>
                   </div>
-
-                  <div class="logo-cell clickable"
-                       (click)="openLink('https://github.com/phil31')"
-                       role="button"
-                       tabindex="0"
-                       title="phil31 – GitHub"
-                       aria-label="phil31 – GitHub">
-                    <nb-icon icon="github-outline" class="gh-l" aria-label="GitHub"></nb-icon>
+                  <div class="collab-col">
+                    <div class="colhead">phil31</div>
+                    <a class="logo-cell clickable" href="https://github.com/phil31" target="_blank" rel="noopener" title="phil31 – GitHub">
+                      <nb-icon icon="github-outline" class="gh-l" aria-label="GitHub"></nb-icon>
+                    </a>
+                    <span class="collab-x collab-x--none" title="No X account">—</span>
                   </div>
-
-                  <div class="logo-cell clickable"
-                       (click)="openLink('https://github.com/shufps')"
-                       role="button"
-                       tabindex="0"
-                       title="shufps – GitHub"
-                       aria-label="shufps – GitHub">
-                    <nb-icon icon="github-outline" class="gh-l" aria-label="GitHub"></nb-icon>
-                  </div>
-
-                  <!-- X/Twitter row -->
-                  <div class="logo-cell x-cell"
-                       (click)="openLink('https://x.com/IxTechCrypto')"
-                       role="button"
-                       tabindex="0"
-                       title="Ix Tech – X (Twitter)"
-                       aria-label="Ix Tech – X (Twitter)">
-                    <div class="x-tile">
-                      <img class="x-logo" src="/assets/x-logo.png" alt="X (Twitter) logo" />
-                    </div>
-                  </div>
-
-                  <div class="logo-cell x-cell"
-                       (click)="openLink('https://x.com/trendkraft')"
-                       role="button"
-                       tabindex="0"
-                       title="PlebBase – X (Twitter)"
-                       aria-label="PlebBase – X (Twitter)">
-                    <div class="x-tile">
-                      <img class="x-logo" src="/assets/x-logo.png" alt="X (Twitter) logo" />
-                    </div>
-                  </div>
-
-                  <div class="logo-cell x-cell"><!-- no X link --></div>
-
-                  <div class="logo-cell x-cell"
-                       (click)="openLink('https://x.com/Pmaxsd')"
-                       role="button"
-                       tabindex="0"
-                       title="shufps – X (Twitter)"
-                       aria-label="shufps – X (Twitter)">
-                    <div class="x-tile">
-                      <img class="x-logo" src="/assets/x-logo.png" alt="X (Twitter) logo" />
-                    </div>
+                  <div class="collab-col">
+                    <div class="colhead">shufps</div>
+                    <a class="logo-cell clickable" href="https://github.com/shufps" target="_blank" rel="noopener" title="shufps – GitHub">
+                      <nb-icon icon="github-outline" class="gh-l" aria-label="GitHub"></nb-icon>
+                    </a>
+                    <a class="collab-x" href="https://x.com/Pmaxsd" target="_blank" rel="noopener" title="shufps on X" [attr.aria-label]="'shufps on X'"><svg class="x-svg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg><span>&#64;Pmaxsd</span></a>
                   </div>
                 </div>
               </nb-card-body>

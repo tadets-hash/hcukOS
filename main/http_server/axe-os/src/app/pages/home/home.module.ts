@@ -10,6 +10,7 @@ import { GaugeModule } from '../../components/gauge/gauge.module';
 import { PipesModule} from '../../pipes/pipes.module';
 import { TranslateModule } from '@ngx-translate/core';
 import { AsicTempBarsModule } from 'src/app/components/asic-temp-bars/asic-temp-bars.module';
+import { HcukosModule } from '../hcukos/hcukos.module';
 
 @NgModule({
   declarations: [
@@ -32,6 +33,7 @@ import { AsicTempBarsModule } from 'src/app/components/asic-temp-bars/asic-temp-
     NbTooltipModule,
     TranslateModule,
     AsicTempBarsModule,
+    HcukosModule,
   ],
   providers: [
     SystemService

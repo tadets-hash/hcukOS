@@ -85,3 +85,98 @@ $hc-navy-2: #13294b;
 
 // safe-mode banner (boot-loop / deadlock guard)
 .hc-safe { margin-bottom: 1rem; padding: .75rem 1rem; border-radius: 8px; border: 1px solid #ff3d71; background: rgba(255, 61, 113, .12); }
+
+// ---------------------------------------------------------------- beta4
+// split bar: every pool in use gets a labelled segment (min width), legend lists all of them
+.hc-split-v4 { height: 26px; border-radius: 7px; gap: 0; }
+.hc-split-v4 .hc-split-seg { flex: 1 1 0; min-width: 46px; display: flex; align-items: center; overflow: hidden;
+  transition: flex-grow .5s; border-right: 2px solid rgba(2, 16, 42, .9); }
+.hc-split-v4 .hc-split-seg:last-child { border-right: 0; }
+.hc-seg-lbl { padding: 0 .45rem; font-size: .75rem; font-weight: 800; color: #031736; white-space: nowrap; letter-spacing: .02em; }
+.hc-seg-dead { background: repeating-linear-gradient(135deg, rgba(224,72,72,.18) 0 6px, rgba(2,16,42,.6) 6px 12px); }
+.hc-seg-dead .hc-seg-lbl { color: #ff6b5f; }
+.hc-split-legend { display: flex; flex-wrap: wrap; gap: .35rem 1.1rem; margin-top: .5rem; font-size: .8rem; }
+.hc-leg { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; }
+.hc-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.hc-leg-name { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; opacity: .9; }
+// pools page: space between the big total and the MHz · mV · schedule line (item 1)
+.hc-live .hc-big { line-height: 1.1; margin-bottom: .55rem; }
+.hc-live .hc-big + .hc-hint { display: block; margin-top: .35rem; padding-top: .45rem; border-top: 1px solid rgba($hc-gold, .25); }
+.hc-restart-box { margin: .6rem 0 .2rem; padding: .6rem .8rem; border: 1px solid rgba($hc-orange, .7); border-radius: 8px;
+  background: rgba($hc-orange, .08); display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; }
+
+// ---------------------------------------------------------------- beta4 dashboard (v1 mockup)
+@font-face { font-family: 'HcOrbitron'; src: url('/assets/hcukos/orbitron-xb.woff') format('woff'); font-weight: 800; font-display: swap; }
+.hc-orb { font-family: 'HcOrbitron', 'Open Sans', sans-serif; font-weight: 800; letter-spacing: .02em; }
+.hcd { margin-bottom: 1rem; }
+.hcd-card { position: relative; border: 1px solid rgba($hc-gold, .75); border-radius: 12px; padding: .9rem 1.1rem;
+  background: linear-gradient(180deg, #0b1f3f, #071a37); color: #f6f5f5; }
+.hcd-card::before, .hcd-card::after { content: ''; position: absolute; width: 14px; height: 2px; background: $hc-orange; top: -1px; }
+.hcd-card::before { left: 14px; }
+.hcd-card::after { right: 14px; }
+.hcd-label { font-size: .72rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: $hc-gold; }
+.hcd-top { display: grid; grid-template-columns: minmax(240px, 1fr) 2.4fr; gap: 1rem; }
+.hcd-total { border-color: rgba($hc-orange, .9); }
+.hcd-big { display: flex; align-items: baseline; gap: .5rem; margin: .35rem 0 .55rem; line-height: 1; }
+.hcd-big .hc-orb { font-size: 3rem; }
+.hcd-big small { color: $hc-gold; font-weight: 700; font-size: 1rem; }
+.hcd-sub { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .8rem; color: #a3b2cc; padding-top: .45rem; border-top: 1px solid rgba($hc-gold, .2); }
+.hcd-split-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .2rem; }
+.hcd-pill { display: inline-flex; align-items: center; gap: .45rem; border: 1px solid $hc-orange; border-radius: 999px; padding: .15rem .75rem;
+  font-size: .72rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: $hc-orange; }
+.hcd-pill i { width: 7px; height: 7px; border-radius: 50%; background: $hc-orange; box-shadow: 0 0 6px $hc-orange; }
+.hcd-pill b { color: #f6f5f5; letter-spacing: .02em; }
+.hcd-pill-base { border-color: rgba($hc-gold, .8); color: $hc-gold; }
+.hcd-pill-base i { background: $hc-gold; box-shadow: none; }
+.hcd-counts { display: flex; gap: .8rem; flex-wrap: wrap; margin-top: .45rem; }
+.hcd-main { display: grid; grid-template-columns: 1fr 260px; gap: 1rem; margin-top: 1rem; align-items: start; }
+.hcd-pools { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1rem; }
+.hcd-pool { border-color: rgba($hc-gold, .55); border-left: 3px solid var(--pc); }
+.hcd-pool-down { opacity: .8; border-left-style: dashed; }
+.hcd-pool-head { display: flex; align-items: center; gap: .5rem; }
+.hcd-pool-nr { font-family: 'HcOrbitron', sans-serif; font-weight: 800; font-size: 1.1rem; color: var(--pc); }
+.hcd-pool-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.hcd-pool-body { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem .8rem; margin-top: .6rem; }
+.hcd-k { font-size: .66rem; letter-spacing: .12em; text-transform: uppercase; color: #a3b2cc; }
+.hcd-k2 { font-size: .7rem; color: $hc-gold; }
+.hcd-v { font-family: 'HcOrbitron', sans-serif; font-weight: 800; font-size: 1.15rem; }
+.hcd-v small { font-size: .75rem; color: $hc-gold; margin-left: .1rem; }
+.hcd-v-sm { font-size: .95rem; }
+.hcd-rej { color: #ff6b5f; }
+.hcd-pool-foot { display: flex; flex-wrap: wrap; gap: .2rem .8rem; margin-top: .6rem; padding-top: .45rem; border-top: 1px solid rgba($hc-gold, .18);
+  font-size: .72rem; color: #a3b2cc; }
+.hcd-host { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hcd-status .hcd-row { display: flex; justify-content: space-between; align-items: baseline; padding: .42rem 0; border-bottom: 1px solid rgba($hc-gold, .14); }
+.hcd-status .hcd-row span { font-size: .7rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: $hc-gold; }
+.hcd-status .hcd-row b { font-family: 'HcOrbitron', sans-serif; font-weight: 800; font-size: 1.05rem; }
+.hcd-status .hcd-row b small { font-family: 'Open Sans', sans-serif; font-size: .65rem; color: #a3b2cc; margin-left: .2rem; }
+.hcd-acc { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); margin: .6rem 0 .3rem; overflow: hidden; }
+.hcd-acc div { height: 100%; background: #1ed07a; }
+@media (max-width: 1100px) { .hcd-main { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .hcd-top { grid-template-columns: 1fr; } .hcd-big .hc-orb { font-size: 2.4rem; } }
+
+// brand footer (dashboard bottom right): replaces the Nerd*OS logo
+.hc-brand-foot { display: flex; justify-content: flex-end; align-items: center; gap: 1.2rem; margin: 1rem 0 .5rem; flex-wrap: wrap; }
+.hc-brand-foot .hc-bf-os { text-align: right; line-height: 1.2; }
+.hc-brand-foot .hc-bf-name { font-family: 'HcOrbitron', sans-serif; font-weight: 800; font-size: 1.15rem; color: #f6f5f5; }
+.hc-brand-foot .hc-bf-name em { color: $hc-orange; font-style: normal; }
+.hc-brand-foot .hc-bf-sub { font-size: .75rem; color: #a3b2cc; letter-spacing: .04em; }
+.hc-brand-foot .hc-bf-ix { display: flex; align-items: center; gap: .55rem; padding-left: 1.2rem; border-left: 1px solid rgba($hc-gold, .35);
+  color: inherit; text-decoration: none; }
+.hc-brand-foot .hc-bf-ix img { height: 44px; width: auto; }
+.hc-brand-foot .hc-bf-ix span { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: $hc-gold; line-height: 1.25; }
+.hc-brand-foot .hc-bf-ix span b { display: block; font-size: .95rem; letter-spacing: .06em; color: #f6f5f5; }
+
+// ---------------------------------------------------------------- beta4 Best Shares (worker + pool per share)
+.hcb-card .hc-stat-value.hc-orb { font-size: 1.55rem; }
+.hcb-who { display: flex; align-items: center; justify-content: space-between; gap: .4rem; margin-top: .5rem; flex-wrap: wrap; }
+.hcb-worker { display: inline-flex; align-items: center; gap: .25rem; font-weight: 700; color: $hc-gold; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hcb-worker svg { width: 12px; height: 12px; flex: none; }
+.hcb-worker-unknown { color: #8796b0; font-weight: 400; }
+.hcb-chart { display: flex; align-items: flex-end; gap: 3px; height: 120px; padding: 4px 0; border-bottom: 1px solid rgba($hc-gold, .35); }
+.hcb-bar { flex: 1; min-width: 4px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, $hc-gold, rgba($hc-gold, .35)); }
+.hcb-bar-top { background: linear-gradient(180deg, $hc-orange, rgba($hc-orange, .4)); box-shadow: 0 0 8px rgba($hc-orange, .5); }
+.hcb-chart-axis { display: flex; justify-content: space-between; font-size: .7rem; color: #a3b2cc; margin-top: .25rem; }
+// pool running on its backup: striped top edge instead of a text tag (fits narrow segments)
+.hc-split-seg.hc-seg-bkp { box-shadow: inset 0 3px 0 0 rgba(255,255,255,.0); background-image: repeating-linear-gradient(135deg, rgba(3,23,54,.35) 0 4px, transparent 4px 9px) !important; }

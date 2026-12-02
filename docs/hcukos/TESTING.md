@@ -1,49 +1,55 @@
-# hcukOS beta3 — hardware test checklist (NerdQX)
+# hcukOS beta4 — hardware test checklist (NerdQX)
 
-Firmware and web UI build cleanly with ESP-IDF 5.3.6 (app 0x3C0320 bytes, 6 % of the 4 MB slot free). Host unit tests:
+**Build:**
+- firmware 3,987,488 B, with 206,816 B (4.9 %) of the 4 MB slot free;
+- www.bin 3 MB image (2.53 MB of web content);
+- clean ESP-IDF 5.3.6 build.
+
+**Host tests:**
 - `test_hc_core` 37/37;
-- `test_hc_beta2` 81/81 (split, redistribution, backups, recheck, boot guard, lock watchdog);
-- `test_hc_beta3` 32/32 (percentage-only profiles and migration from locked/overflow, start-up watchdog, display-init
-  crash policy, health gate);
-- `test_lock_order`: the beta1 deadlock is reproduced, and the fixed order is deadlock-free.
+- `test_hc_beta2` 81/81;
+- `test_hc_beta3` 32/32;
+- `test_hc_beta4` 71/71 (split widths, worker part, worker table);
+- `test_lock_order` deadlock-free.
 
-**Not run on a real miner yet.** QEMU cannot emulate the S3's octal PSRAM. Test in this order and stop at the first
-failure. Please send the USB serial log if anything fails.
+**Previews:**
+- web previews come from a mocked API in headless Chrome;
+- LCD previews come from the real `hc_screens.cpp` and the firmware's LVGL on the host.
 
-## 1. First boot after the USB flash (FLASHING.md section A)
-- [ ] Within ~1 min: the web UI loads, and **System** shows `hcukOS v1.1.3-hc.beta3`
-- [ ] LCD: splash, then the stock mining screen in hcukOS colours. Button 1 cycles the stock screens
-- [ ] Hashing; the pool shows `hcukOS/1.1.3-hc.beta3 (NerdQX)` (if it lists agents) and accepts shares
-- [ ] Leave it 10 min: the LCD keeps updating and the web UI stays responsive
-- [ ] Pools page: no red banner. API `/api/v2/hc/status` → `safe.webUp: true`, `safe.displayUp: true`
+**Not run on a real miner yet.**
 
-## 2. Settings kept
-- [ ] WiFi, pools and stats survived the USB "app + otadata + www" flash
-- [ ] Saving the stock Settings page works, and the LCD/fan settings still apply
+## 1. OTA update from beta3 (FLASHING.md A)
+- [ ] www.bin then esp-miner-NerdQX.bin via the Legacy card. It restarts by itself, or after a power-cycle
+- [ ] System shows `hcukOS v1.1.3-hc.beta4`. WiFi, pools, multi-pool, schedules, Best Shares and splash images are all still there
 
-## 3. Multi-pool percentage mode
-- [ ] Pools page: enable, set pools 1–3 to 50/30/20, Save, Restart. The web UI comes up before the pools connect
-- [ ] The LCD settings screen cycles pool 1/2/3 with `50%` / `30%` / `20%`
-- [ ] Over 30–60 min, the pool-side hashrates roughly match
-- [ ] Turn pool 3 off: the share is spread over 1 and 2 (62/38)
+## 2. Start-up with 6 pools (item 7)
+- [ ] Power-cycle with 6 pools enabled. The web UI loads in **≤ 30 s** and stays responsive while pools connect
+- [ ] The serial log has **no** `httpd_accept_conn: error in accept (23)`, which was the beta3 symptom
+- [ ] The pools connect about 1.5 s apart, and the pings start about 9 s apart
 
-## 4. Backups and redistribution
-- [ ] Give pool 2 a backup (on) and break pool 2: after ~90 s it shows "On backup" (LCD `nn% BKP`)
-- [ ] Turn the backup off, or break it: pool 2 shows Redistributed (LCD `REDIST`), and its share moves to the live pools
-- [ ] Fix it: it is restored within the recheck interval (default 15 min, try 2 min)
+## 3. Pools page (items 1–3)
+- [ ] Clear gap between the TH/s number and the MHz/mV/schedule line
+- [ ] The split bar shows a labelled segment for every enabled pool. Break one: it turns hatched "Pn OFF/REDIST"
+- [ ] Toggling the manager checkbox shows "Save & restart now". It saves and restarts
 
-## 5. Schedules (up to 8)
-- [ ] A schedule with a different frequency/voltage and split applies at its start time and reverts afterwards
+## 4. Dashboard and logos (items 4–6)
+- [ ] Multi-pool on: total, split and one card per enabled pool (up to 6) with share %, hashrate and status.
+      The stock pool row is hidden. Multi-pool off: the stock dashboard is back
+- [ ] No NerdQX logo at the top left. Bottom right: hcukOS · forked from NerdOS + Powered by IxTech (with the logo)
+- [ ] System: four even credit columns. The X icons open @IxTechCrypto, @trendkraft and @Pmaxsd; phil31 shows "—"
 
-## 6. Best Shares, splash, recovery
-- [ ] Best Shares 1D/1W/1M/1Y/All Time fill in
-- [ ] Splash upload: 2 images, rotate → the next image on each boot. "Restore default" works
-- [ ] Hold button 1 (not BOOT) 3 s at power-up → SAFE MODE (button). The LCD shows **stock NerdQX images** and the
-      stock splash. Re-enable and save → normal theme after a restart
+## 5. LCD (items 8–9)
+- [ ] 15–60 s after boot the LCD switches from the stock screen to the hcukOS home screen. Its numbers match the web
+      (hashrate, temps, split %)
+- [ ] Button 1 cycles Home → Pools → Temps → Best → Image → stock screens → Home
+- [ ] Upload 2 splash images. The Image screen and logo tile rotate every N s. Idle slideshow mode starts after the
+      idle time on Home
+- [ ] Untick "hcukOS LCD screens" → restart → the beta3 stock-recoloured screens. Tick again → hcukOS screens
+- [ ] Serial (`TDisplayS3`): `hcukOS screens built in … ms, LVGL task stack free … bytes`. Splash page LCD status: `active`
 
-## 7. Old profiles
-- [ ] If you had a beta2 profile with overflow ON: it now shows pool 1 = 100 % (or your old percentages). Set it again
+## 6. Best Shares (item 10)
+- [ ] New best shares show the worker part only (e.g. `wmu5`), plus `P{slot} · pool name`, on all 5 period cards and both tables
+- [ ] No wallet address anywhere. A username without a dot shows `default`. Shares from before beta4 show "—"
 
 ## Logs worth sending back
-Lines tagged `hc_guard` (boot count, display fault, start-up watchdog), `TDisplayS3` / `display`, `system`
-("display init done (stack left …)"), `hc-stratum`, `hashchaser`, plus any backtrace (decode it with the .elf).
+`hc_lcd`, `TDisplayS3`, `hc_guard`, `hc-stratum`, `hashchaser`, `httpd` lines, plus any backtrace (decode it with the .elf).

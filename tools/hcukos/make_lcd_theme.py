@@ -17,7 +17,7 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 THEME = os.path.join(ROOT, 'main/displays/images/themes/NerdQX')
 RAW = os.path.join(THEME, 'Raw Images')
 OUT = os.path.join(RAW, 'hcukos')
-VERSION = sys.argv[1] if len(sys.argv) > 1 else 'v1.1.3-hc.beta2'
+VERSION = sys.argv[1] if len(sys.argv) > 1 else 'v1.1.3-hc.beta4'
 
 # colours sampled from hashchaseruk-banner.jpg (median of each colour cluster)
 NAVY_DARK = (2, 19, 45)      # #02132D corners

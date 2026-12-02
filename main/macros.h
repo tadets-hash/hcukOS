@@ -59,6 +59,28 @@ private:
     pthread_mutex_t &m_mutex;
 };
 
+// hcukOS beta4: bounded lock for read-only status paths (web API, LCD): gives up after `ms`
+// instead of blocking an HTTP worker / the display update behind a busy mutex.
+#include <time.h>
+class PThreadTimedGuard {
+public:
+    PThreadTimedGuard(pthread_mutex_t &m, int ms) : m_mutex(m) {
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_sec += ms / 1000;
+        ts.tv_nsec += (long) (ms % 1000) * 1000000L;
+        if (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }
+        m_ok = pthread_mutex_timedlock(&m_mutex, &ts) == 0;
+    }
+    ~PThreadTimedGuard() {
+        if (m_ok) pthread_mutex_unlock(&m_mutex);
+    }
+    bool ok() const { return m_ok; }
+private:
+    pthread_mutex_t &m_mutex;
+    bool m_ok = false;
+};
+
 
 
 #endif

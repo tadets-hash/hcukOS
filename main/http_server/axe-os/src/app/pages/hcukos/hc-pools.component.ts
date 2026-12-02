@@ -4,7 +4,7 @@ import { NbToastrService } from '@nebular/theme';
 import { Subscription, interval, switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
 import { SystemService } from '../../services/system.service';
-import { HcPoolStatus, HcProfile, HcService, HcSlot, HcStatus, STATUS_LABEL, formatGh, profileForSave, upgradeProfile } from './hc.service';
+import { HcPoolStatus, HcProfile, HcService, HcSlot, HcStatus, SPLIT_COLORS, STATUS_LABEL, formatGh, profileForSave, upgradeProfile } from './hc.service';
 
 @Component({
   selector: 'hc-pools',
@@ -23,7 +23,7 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
   recheckMin = 15;
   formatGh = formatGh;
   statusLabel = STATUS_LABEL;
-  readonly splitColors = ['#F26A1B', '#D3A049', '#4F8FD8', '#3FB98A', '#C65BD6', '#E0E0E0'];
+  readonly splitColors = SPLIT_COLORS;
   private sub?: Subscription;
 
   constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService,
@@ -32,7 +32,7 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.load();
     this.sub = interval(5000).pipe(switchMap(() => this.hc.getStatus())).subscribe({
-      next: r => this.status = r.status, error: () => {},
+      next: r => { if (r.status?.busy && this.status?.pools) r.status.pools = this.status.pools; this.status = r.status; }, error: () => {},
     });
   }
   ngOnDestroy(): void { this.sub?.unsubscribe(); }
@@ -89,7 +89,10 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
     return s >= 60 ? Math.round(s / 60) + ' min' : s + ' s';
   }
 
-  save() {
+  /** beta4: manager checkbox changed -> save, then restart with the existing restart API */
+  saveAndRestart() { this.save(true); }
+
+  save(thenRestart = false) {
     const slots = this.slots.map(s => {
       const o: any = { slot: s.slot, name: s.name, url: s.url, port: +s.port, user: s.user, tls: !!s.tls,
                        enonceSubscribe: !!s.enonceSubscribe, enabled: !!s.enabled };
@@ -108,6 +111,11 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
       next: r => {
         this.saving = false;
         this.restartRequired = this.restartRequired || !!r?.restartRequired;
+        if (thenRestart) {
+          this.toastr.success('Saved — restarting…', 'Pools');
+          this.restart();
+          return;
+        }
         this.toastr.success(this.restartRequired ? 'Saved — restart required to switch the pool manager' : 'Saved', 'Pools');
         this.load();
       },

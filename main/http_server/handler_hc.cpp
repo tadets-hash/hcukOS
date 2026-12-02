@@ -1,4 +1,4 @@
-// hcukOS (HashChaser) beta3 - REST API: /api/v2/hc/{status,pools,schedules,best,best/reset,splash...}
+// hcukOS (HashChaser) beta4 - REST API: /api/v2/hc/{status,pools,schedules,best,best/reset,splash...}
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <string.h>
 
@@ -12,6 +12,7 @@
 #include "../hashchaser/hc_config.h"
 #include "../hashchaser/hc_service.h"
 #include "../hashchaser/hc_splash.h"
+#include "../hashchaser/hc_lcd.h"
 #include "../hashchaser/hc_guard.h"
 #include "../stratum/stratum_manager_hc.h"
 #include "handler_hc.h"
@@ -98,6 +99,7 @@ static esp_err_t receiveSplash(httpd_req_t *req, int slot)
         hc::splashSetMode(hc::SPLASH_ROTATE, hc::splashFixedSlot());
         Config::flush();
     }
+    hc::splashRuntimeDirty(); // beta4: also on the running LCD
     ESP_LOGI(TAG, "splash image %d stored", slot + 1);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"ok\":true}");
@@ -130,6 +132,7 @@ esp_err_t GET_hc(httpd_req_t *req)
         hc::statusToJson(doc["status"].to<JsonObject>());
     } else if (pathIs(p, "splash")) {
         hc::splashToJson(doc.to<JsonObject>());
+        hc::lcdToJson(doc["lcd"].to<JsonObject>());
     } else if (pathIs(p, "pools")) {
         hc::HcState st;
         hc::loadState(st);
@@ -187,6 +190,7 @@ esp_err_t POST_hc(httpd_req_t *req)
         if (spl >= 0 && pathIs(rest, "/delete")) {
             hc::splashDelete(spl);
             if (hc::splashCount() == 0) hc::splashSetMode(hc::SPLASH_DEFAULT, 0);
+            hc::splashRuntimeDirty();
             Config::flush();
             resp["ok"] = true;
             httpd_resp_set_type(req, "application/json");
@@ -225,7 +229,23 @@ esp_err_t POST_hc(httpd_req_t *req)
     bool restartRequired = false;
 
     if (pathIs(p, "splash/mode")) {
-        hc::splashSetMode(doc["mode"].as<int>(), doc["fixedSlot"].as<int>() - 1);
+        // boot splash: {mode, fixedSlot}; beta4 running LCD: {running: {mode, seconds, idleSeconds,
+        // logoTile}}, hcukOS screen set on/off: {lcdScreens: bool} (takes effect after a restart)
+        if (!doc["mode"].isNull()) {
+            hc::splashSetMode(doc["mode"].as<int>(), (doc["fixedSlot"] | 1) - 1);
+        }
+        JsonVariantConst run = doc["running"];
+        if (run.is<JsonObjectConst>()) {
+            hc::splashSetRunning(run["mode"] | -1, run["seconds"] | 0, run["idleSeconds"] | 0,
+                                 run["logoTile"].is<bool>() ? (run["logoTile"].as<bool>() ? 1 : 0) : -1);
+        }
+        if (doc["lcdScreens"].is<bool>()) {
+            bool en = doc["lcdScreens"].as<bool>();
+            if (en != hc::lcdScreensEnabled() || en) {
+                hc::lcdSetScreensEnabled(en);
+                resp["restartRequired"] = true;
+            }
+        }
         Config::flush();
         resp["ok"] = true;
         httpd_resp_set_type(req, "application/json");

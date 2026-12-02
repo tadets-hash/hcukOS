@@ -20,10 +20,18 @@ export interface HcPoolStatus {
   statusCode: number; presetPermille: number; effectivePermille: number; gh: number;
   onBackup?: boolean; endpointPool?: number; endpointBackup?: boolean; host?: string; connected?: boolean;
   accepted?: number; rejected?: number; poolDifficulty?: number; bestDiff?: number; offlineForS?: number; nextRecheckS?: number;
+  name?: string; // beta4: pool display name
 }
+/** beta4: hcukOS LCD screen set state */
+export interface HcLcdInfo {
+  screens: boolean; state: 'waiting' | 'active' | 'fallback' | 'disabled' | 'safe'; reason: string; appReady: boolean; failures: number;
+}
+/** beta4: uploaded images on the running LCD */
+export interface HcSplashRunning { mode: number; seconds: number; idleSeconds: number; logoTile: boolean; loaded: number; }
 export interface HcSplashInfo {
   supported: boolean; width: number; height: number; format: string; bytes: number; maxImages: number;
   mode: number; fixedSlot: number; shownAtBoot: number; slots: { slot: number; valid: boolean }[];
+  running?: HcSplashRunning; lcd?: HcLcdInfo;
 }
 export interface HcSchedule {
   name: string; enabled: boolean; days: number; start: number; end: number;
@@ -38,8 +46,10 @@ export interface HcStatus {
   pool1Gh?: number; pool2Gh?: number;
   mode?: string; recheckMin?: number; pools?: HcPoolStatus[];
   safe?: { safeMode: boolean; reason: string; bootCount: number; displayFallback?: boolean; displayUp?: boolean; webUp?: boolean };
+  lcd?: HcLcdInfo; busy?: boolean;
 }
-export interface HcShare { diff: number; ts: number; pool: number; slot: number; }
+/** beta4: worker = only the worker name (part after the last '.'), the firmware never sends the address */
+export interface HcShare { diff: number; ts: number; pool: number; slot: number; worker?: string; workerKnown?: boolean; poolName?: string; }
 export interface HcBest {
   now: number; timeValid: boolean;
   windows: { day: HcShare; week: HcShare; month: HcShare; year: HcShare; allTime: HcShare; };
@@ -96,9 +106,29 @@ export class HcService {
   setSplashMode(mode: number, fixedSlot: number, totp?: string) {
     return this.http.post<any>('/api/v2/hc/splash/mode', { mode, fixedSlot }, { headers: this.headers(totp) });
   }
+  /** beta4: running-LCD images + hcukOS LCD screens on/off */
+  setSplashRunning(running: Partial<HcSplashRunning>, lcdScreens?: boolean, totp?: string) {
+    const body: any = { running };
+    if (lcdScreens !== undefined) body.lcdScreens = lcdScreens;
+    return this.http.post<any>('/api/v2/hc/splash/mode', body, { headers: this.headers(totp) });
+  }
 }
 
 export const NUM_POOLS = 6;
+
+/** split / pool colours (same order on the LCD) */
+export const SPLIT_COLORS = ['#F26A1B', '#D3A049', '#4F8FD8', '#3FB98A', '#C65BD6', '#E0E0E0'];
+
+/** beta4: worker label for a best share: the worker name only, never an address.
+ *  Defensive: even if a full "address.worker" string arrives, only the part after the last '.' is used. */
+export function workerLabel(s?: HcShare, fallback = 'default'): string {
+  if (!s || !s.diff) return '';
+  let w = (s.worker || '').trim();
+  const dot = w.lastIndexOf('.');
+  if (dot >= 0) w = w.substring(dot + 1);
+  else if (w.length > 20) w = ''; // looks like a bare address: never show it
+  return w || fallback;
+}
 
 /** same algorithm as hc::normalizePercents in the firmware (largest remainder, sums to exactly 100) */
 export function normalizePercents(input: number[], on: boolean[]): number[] {

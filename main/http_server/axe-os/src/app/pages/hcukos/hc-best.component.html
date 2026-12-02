@@ -1,27 +1,44 @@
 <div class="hc-page" *ngIf="best; else loadingTpl">
   <div class="hc-stat-row">
-    <div class="hc-stat" *ngFor="let c of cards" [class.hc-stat-all]="c.all">
+    <div class="hc-stat hcb-card" *ngFor="let c of cards" [class.hc-stat-all]="c.all">
       <div class="hc-stat-label">{{ c.label }}</div>
-      <div class="hc-stat-value">{{ formatDiff(c.share.diff) }}</div>
+      <div class="hc-stat-value hc-orb">{{ formatDiff(c.share.diff) }}</div>
       <div class="hc-stat-sub">{{ c.share.diff ? formatTs(c.share.ts) : 'no share yet' }}</div>
-      <span class="hc-badge" [class.hc-badge-primary]="c.all" [class.hc-badge-gold]="!c.all" *ngIf="c.share.diff">{{ poolName(c.share) }}</span>
+      <div class="hcb-who" *ngIf="c.share.diff">
+        <span class="hcb-worker" [class.hcb-worker-unknown]="!c.share.workerKnown" [title]="workerTitle(c.share)">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 1.5c-2.7 0-5 1.4-5 3.2V14h10v-1.3c0-1.8-2.3-3.2-5-3.2z"/></svg>{{ worker(c.share) }}
+        </span>
+        <span class="hc-badge" [class.hc-badge-primary]="c.all" [class.hc-badge-gold]="!c.all" [title]="poolTitle(c.share)">{{ poolShort(c.share) }}</span>
+      </div>
     </div>
   </div>
   <div class="hc-hint" *ngIf="!best.timeValid">Clock not synced yet — shares are only placed in the day/week/month/year windows once the time is known. All Time is always tracked.</div>
+
+  <nb-card class="hc-card" *ngIf="dailyChart.length">
+    <nb-card-header class="hc-title">Daily best · last 31 days</nb-card-header>
+    <nb-card-body>
+      <div class="hcb-chart">
+        <div class="hcb-bar" *ngFor="let d of dailyChart" [style.height.%]="d.h" [class.hcb-bar-top]="d.top"
+             [title]="formatDiff(d.s.diff) + ' · ' + formatTs(d.s.ts) + ' · ' + worker(d.s) + ' · ' + poolShort(d.s)"></div>
+      </div>
+      <div class="hcb-chart-axis"><span>{{ dailyChart[0]?.label }}</span><span>log scale</span><span>{{ dailyChart[dailyChart.length - 1]?.label }}</span></div>
+    </nb-card-body>
+  </nb-card>
 
   <nb-card class="hc-card">
     <nb-card-header class="hc-title">Top shares · All time</nb-card-header>
     <nb-card-body class="hc-table-wrap">
       <table class="hc-table">
-        <thead><tr><th>Rank</th><th>Difficulty</th><th>Date and time · Europe/London</th><th>Pool</th></tr></thead>
+        <thead><tr><th>Rank</th><th>Difficulty</th><th>Date and time · Europe/London</th><th>Worker</th><th>Pool</th></tr></thead>
         <tbody>
           <tr *ngFor="let s of best.top; let i = index">
             <td [class.hc-orange]="i === 0">{{ i + 1 }}</td>
             <td><b>{{ formatDiff(s.diff) }}</b></td>
             <td>{{ formatTs(s.ts) }}</td>
-            <td>{{ poolName(s) }}</td>
+            <td><span class="hcb-worker" [class.hcb-worker-unknown]="!s.workerKnown" [title]="workerTitle(s)">{{ worker(s) }}</span></td>
+            <td [title]="poolTitle(s)">{{ poolName(s) }}</td>
           </tr>
-          <tr *ngIf="!best.top.length"><td colspan="4" class="hc-hint">No shares recorded yet.</td></tr>
+          <tr *ngIf="!best.top.length"><td colspan="5" class="hc-hint">No shares recorded yet.</td></tr>
         </tbody>
       </table>
     </nb-card-body>
@@ -31,15 +48,21 @@
     <nb-card-header class="hc-title">Best share per day · last 31 days</nb-card-header>
     <nb-card-body class="hc-table-wrap">
       <table class="hc-table">
-        <thead><tr><th>Best share time</th><th>Difficulty</th><th>Pool</th></tr></thead>
+        <thead><tr><th>Best share time</th><th>Difficulty</th><th>Worker</th><th>Pool</th></tr></thead>
         <tbody>
-          <tr *ngFor="let s of dailySorted"><td>{{ formatTs(s.ts) }}</td><td>{{ formatDiff(s.diff) }}</td><td>{{ poolName(s) }}</td></tr>
+          <tr *ngFor="let s of dailySorted">
+            <td>{{ formatTs(s.ts) }}</td><td>{{ formatDiff(s.diff) }}</td>
+            <td><span class="hcb-worker" [class.hcb-worker-unknown]="!s.workerKnown" [title]="workerTitle(s)">{{ worker(s) }}</span></td>
+            <td [title]="poolTitle(s)">{{ poolName(s) }}</td>
+          </tr>
         </tbody>
       </table>
     </nb-card-body>
   </nb-card>
 
   <div class="hc-hint">
+    Worker = the part of the pool username after the last dot (e.g. <b>wmu5</b>); the wallet address is never stored or shown.
+    "default" means the username had no worker part; "—" marks shares recorded before beta4.
     Stored on the device and kept across reboots and firmware updates. Window history is saved every 30 minutes and a
     new All Time best within 5 minutes, so a power cut can lose a little recent history (All Time is also seeded from
     the stock best difficulty).

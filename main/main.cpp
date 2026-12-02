@@ -44,6 +44,7 @@
 #include "hashchaser/hc_service.h"
 #include "hashchaser/hc_guard.h"
 #include "hashchaser/hc_splash.h"
+#include "hashchaser/hc_lcd.h"
 #include "system.h"
 #include "wifi_health.h"
 #include "can_task.h"
@@ -266,7 +267,7 @@ extern "C" void app_main(void)
     mbedtls_platform_set_calloc_free(psram_calloc, free_psram);
 
     ESP_LOGI(TAG, "Welcome to the Nerd*Axe - hack the planet!");
-    ESP_LOGI(TAG, "hcukOS v1.1.3-hc.beta3 - based on NerdOS by shufps (GPL-3.0)");
+    ESP_LOGI(TAG, "hcukOS v1.1.3-hc.beta4 - based on NerdOS by shufps (GPL-3.0)");
     ESP_ERROR_CHECK(nvs_flash_init());
 
     // shows and saves last reset reason
@@ -480,6 +481,8 @@ extern "C" void app_main(void)
             xTaskCreatePSRAM(StratumManager::taskWrapper, "stratum manager", 8192, (void *) STRATUM_MANAGER, 5, NULL);
             // hcukOS: schedules, per-pool failover, best-share persistence (internal RAM stack)
             hc::serviceStart();
+            // beta4: the hcukOS LCD screens are built only after this (+15 s), see hc_lcd.h
+            hc::lcdMarkMiningStarted();
 
             if (board->hasHashrateCounter()) {
                 HASHRATE_MONITOR.start(board, board->getAsics());

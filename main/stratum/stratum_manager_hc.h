@@ -83,7 +83,7 @@ class StratumManagerHC : public StratumManagerDualPool {
     // LCD: connections to cycle through (returns count, fills channels)
     int displayChannels(int *out, int max);
     // per pool (slot) status for API / LCD
-    void poolsToJson(JsonArray arr);
+    bool poolsToJson(JsonArray arr); // false: manager busy (timed lock)
     int slotStatus(int slot, int *effPermille, bool *onBackup);
     // LCD pools screen: one entry per connection used by the current profile
     struct LcdPool {

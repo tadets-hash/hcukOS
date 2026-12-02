@@ -16,9 +16,18 @@
         <p class="hc-hint">
           When off, mining uses the stock pool mode from Settings (pools 1 and 2 are the stock primary/fallback pools).
           Changing this needs a restart.
-          <b *ngIf="enabled && status && !status.managerActive"> Saved as ON — restart to activate.</b>
-          <b *ngIf="!enabled && status?.managerActive"> Saved as OFF — restart to go back to stock.</b>
+          <b *ngIf="originalEnabled && enabled && status && !status.managerActive"> Saved as ON — restart to activate.</b>
+          <b *ngIf="!originalEnabled && !enabled && status?.managerActive"> Saved as OFF — restart to go back to stock.</b>
         </p>
+        <!-- beta4: restart right here when the manager checkbox was changed -->
+        <div class="hc-restart-box" *ngIf="enabled !== originalEnabled">
+          <span>Multi-pool manager will be switched <b>{{ enabled ? 'ON' : 'OFF' }}</b> — save and restart to apply.</span>
+          <button nbButton size="small" status="danger" [disabled]="saving" (click)="saveAndRestart()">Save &amp; restart now</button>
+        </div>
+        <div class="hc-restart-box" *ngIf="enabled === originalEnabled && (restartRequired || (status && status.managerActive !== originalEnabled))">
+          <span>Saved as <b>{{ originalEnabled ? 'ON' : 'OFF' }}</b> but the miner is still running {{ status?.managerActive ? 'the multi-pool manager' : 'stock pools' }}.</span>
+          <button nbButton size="small" status="danger" (click)="restart()">Restart now</button>
+        </div>
         <div *ngIf="status" class="hc-live">
           <div class="hc-big">{{ formatGh(status.hashrateGh) }}</div>
           <div class="hc-hint">
@@ -29,17 +38,7 @@
           <ng-container *ngIf="status.managerActive">
             <div class="hc-hint mt-2">Running: <b class="hc-gold">{{ modeLabel }}</b>
 </div>
-            <div class="hc-split">
-              <div *ngFor="let s of split; let k = index" class="hc-split-seg"
-                [style.width.%]="s.pct" [style.background]="splitColors[(s.pool - 1) % 6]"
-                [title]="'Pool ' + s.pool + ': ' + s.pct + '%'"></div>
-            </div>
-            <div class="hc-split-labels">
-              <span *ngFor="let s of split" [style.color]="splitColors[(s.pool - 1) % 6]">
-                P{{ s.pool }} {{ s.pct | number:'1.0-1' }}% · {{ formatGh(s.gh) }}
-                <ng-container *ngIf="s.status === 'on_backup'"> (backup)</ng-container>
-              </span>
-            </div>
+            <hc-split [pools]="status.pools"></hc-split>
           </ng-container>
         </div>
         <div class="form-row mt-3">
@@ -48,9 +47,6 @@
             <input nbInput type="number" min="1" max="240" fieldSize="small" [(ngModel)]="recheckMin" style="max-width: 6rem" />
             <small class="hc-hint"> How often a pool that is offline (or running on its backup) is checked again. Default 15.</small>
           </div>
-        </div>
-        <div class="mt-2" *ngIf="restartRequired">
-          <button nbButton size="small" status="danger" (click)="restart()">Restart now</button>
         </div>
         <div class="mt-2">
           <button nbButton size="tiny" ghost status="basic" (click)="recover()"

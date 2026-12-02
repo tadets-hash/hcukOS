@@ -3,6 +3,7 @@ import { Component, OnInit } from '@angular/core';
 import { NbToastrService } from '@nebular/theme';
 import { switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
+import { SystemService } from '../../services/system.service';
 import { HcService, HcSplashInfo, imageToRgb565, rgb565ToDataUrl } from './hc.service';
 
 interface SlotUi {
@@ -27,8 +28,16 @@ export class HcSplashComponent implements OnInit {
   mode = 0;
   fixedSlot = 1;
   readonly defaultSplash = 'assets/hcukos/lcd-splash-default.jpg';
+  // beta4: running LCD
+  runMode = 1;
+  runSeconds = 10;
+  idleSeconds = 60;
+  logoTile = true;
+  lcdScreens = true;
+  restartRequired = false;
 
-  constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService) {}
+  constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService,
+              private systemService: SystemService) {}
 
   ngOnInit(): void { this.load(); }
 
@@ -38,6 +47,13 @@ export class HcSplashComponent implements OnInit {
         this.info = info;
         this.mode = info.mode;
         this.fixedSlot = info.fixedSlot || 1;
+        if (info.running) {
+          this.runMode = info.running.mode;
+          this.runSeconds = info.running.seconds;
+          this.idleSeconds = info.running.idleSeconds;
+          this.logoTile = !!info.running.logoTile;
+        }
+        if (info.lcd) this.lcdScreens = !!info.lcd.screens;
         this.slots = info.slots.map(s => ({ slot: s.slot, valid: s.valid }));
         for (const s of this.slots) {
           if (!s.valid) continue;
@@ -114,6 +130,51 @@ export class HcSplashComponent implements OnInit {
     ).subscribe({
       next: () => { this.busy = false; this.toastr.success('Default hcukOS splash restored', 'Splash'); this.load(); },
       error: e => { this.busy = false; this.toastr.danger('Reset failed: ' + e.message, 'Error'); },
+    });
+  }
+
+  /** beta4: uploaded images on the running LCD + hcukOS LCD screens on/off */
+  saveRunning() {
+    const running = {
+      mode: +this.runMode,
+      seconds: Math.max(3, Math.min(600, Math.round(+this.runSeconds || 10))),
+      idleSeconds: Math.max(10, Math.min(3600, Math.round(+this.idleSeconds || 60))),
+      logoTile: !!this.logoTile,
+    };
+    const screensChanged = !!this.info?.lcd && this.lcdScreens !== !!this.info.lcd.screens;
+    this.busy = true;
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.setSplashRunning(running, screensChanged ? this.lcdScreens : undefined, totp)),
+    ).subscribe({
+      next: r => {
+        this.busy = false;
+        this.restartRequired = this.restartRequired || !!r?.restartRequired;
+        this.toastr.success(this.restartRequired ? 'Saved — restart to switch the LCD screens' : 'Saved — the LCD picks it up within a few seconds', 'LCD');
+        this.load();
+      },
+      error: e => { this.busy = false; this.toastr.danger('Save failed: ' + e.message, 'Error'); },
+    });
+  }
+
+  lcdStateText(): string {
+    const l = this.info?.lcd;
+    if (!l) return '';
+    switch (l.state) {
+      case 'active': return 'hcukOS screens running';
+      case 'waiting': return 'waiting for WiFi, web and mining before building the hcukOS screens';
+      case 'fallback': return 'using the stock screens' + (l.reason ? ' (' + l.reason + ')' : '');
+      case 'disabled': return 'hcukOS screens switched off' + (l.reason ? ' (' + l.reason + ')' : '');
+      case 'safe': return 'safe mode — stock screens';
+      default: return l.state;
+    }
+  }
+
+  restart() {
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code', { disableOtp: true }).pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.systemService.restart('', totp)),
+    ).subscribe({
+      next: () => this.toastr.success('Restarting…', 'System'),
+      error: () => this.toastr.danger('Restart failed', 'Error'),
     });
   }
 }

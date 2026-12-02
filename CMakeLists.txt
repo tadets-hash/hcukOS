@@ -42,7 +42,7 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
 
 # hcukOS: firmware version string (based on NerdOS v1.1.3-rc.1)
-set(PROJECT_VER "hcukOS v1.1.3-hc.beta3")
+set(PROJECT_VER "hcukOS v1.1.3-hc.beta4")
 project(esp-miner)
 
 # Existing sdkconfig files override sdkconfig.defaults, including revoked roots.

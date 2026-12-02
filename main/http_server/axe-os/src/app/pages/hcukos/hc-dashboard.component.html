@@ -1,0 +1,83 @@
+<div class="hcd" *ngIf="active && status">
+  <div class="hcd-top">
+    <div class="hcd-card hcd-total">
+      <div class="hcd-label">Total hashrate</div>
+      <div class="hcd-big"><span class="hc-orb">{{ bigValue }}</span><small>{{ bigUnit }}</small></div>
+      <div class="hcd-sub">
+        <span>{{ status.frequency }} MHz</span><span>{{ status.coreVoltage }} mV</span>
+        <span *ngIf="efficiency !== null">{{ efficiency | number:'1.1-1' }} J/TH</span>
+        <span *ngIf="info?.power?.watts">{{ info.power.watts | number:'1.0-0' }} W</span>
+      </div>
+    </div>
+    <div class="hcd-card hcd-split">
+      <div class="hcd-split-head">
+        <span class="hcd-label">Hashrate split · {{ pools.length }} pool{{ pools.length === 1 ? '' : 's' }}</span>
+        <span class="hcd-pill" [class.hcd-pill-base]="!status.activeScheduleName">
+          <i></i>{{ status.activeScheduleName || 'Base settings' }}<b *ngIf="status.localTime">{{ status.localTime }}</b>
+        </span>
+      </div>
+      <hc-split [pools]="status.pools"></hc-split>
+      <div class="hcd-counts">
+        <span class="hc-status hc-status-online">{{ counts.online }} online</span>
+        <span class="hc-status hc-status-on_backup" *ngIf="counts.backup">{{ counts.backup }} on backup</span>
+        <span class="hc-status hc-status-redistributed" *ngIf="counts.down">{{ counts.down }} offline / redistributed</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="hcd-main">
+    <div class="hcd-pools">
+      <div class="hcd-card hcd-pool" *ngFor="let p of pools; trackBy: trackPool"
+           [class.hcd-pool-down]="p.status === 'offline' || p.status === 'redistributed'"
+           [style.--pc]="color(p.pool)">
+        <div class="hcd-pool-head">
+          <span class="hcd-pool-nr">P{{ p.pool }}</span>
+          <span class="hcd-pool-name" [title]="p.name || p.host">{{ p.name || p.host || 'Pool ' + p.pool }}</span>
+          <span class="hc-status hc-status-{{ p.status }}">{{ label(p.status) }}</span>
+        </div>
+        <div class="hcd-pool-body">
+          <div>
+            <div class="hcd-k">Share</div>
+            <div class="hcd-v">{{ (p.effectivePermille / 10) | number:'1.0-1' }}<small>%</small></div>
+            <div class="hcd-k2" *ngIf="p.presetPermille !== p.effectivePermille">set {{ (p.presetPermille / 10) | number:'1.0-1' }}%</div>
+          </div>
+          <div>
+            <div class="hcd-k">Hashrate</div>
+            <div class="hcd-v">{{ formatGh(p.gh) }}</div>
+          </div>
+          <div>
+            <div class="hcd-k">Shares</div>
+            <div class="hcd-v hcd-v-sm">{{ p.accepted ?? 0 }}<span class="hcd-rej" *ngIf="p.rejected"> / {{ p.rejected }}</span></div>
+          </div>
+          <div>
+            <div class="hcd-k">Pool diff</div>
+            <div class="hcd-v hcd-v-sm">{{ diff(p.poolDifficulty) }}</div>
+          </div>
+        </div>
+        <div class="hcd-pool-foot">
+          <span *ngIf="p.host" class="hcd-host" [title]="p.host">{{ p.endpointBackup ? 'backup · ' : '' }}{{ p.host }}</span>
+          <span *ngIf="p.offlineForS != null">offline {{ secs(p.offlineForS) }}</span>
+          <span *ngIf="p.nextRecheckS != null">recheck in {{ secs(p.nextRecheckS) }}</span>
+          <span *ngIf="p.bestDiff">best {{ diff(p.bestDiff) }}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hcd-card hcd-status">
+      <div class="hcd-label">Status</div>
+      <div class="hcd-row"><span>ASIC</span><b>{{ info?.thermal?.asicTemp | number:'1.0-0' }}<small>°C</small></b></div>
+      <div class="hcd-row"><span>VR</span><b>{{ info?.thermal?.vrTemp | number:'1.0-0' }}<small>°C</small></b></div>
+      <div class="hcd-row"><span>Power</span><b>{{ info?.power?.watts | number:'1.1-1' }}<small>W</small></b></div>
+      <div class="hcd-row" *ngIf="info?.thermal?.fans?.length"><span>Fan</span><b>{{ info.thermal.fans[0].speed | number:'1.0-0' }}<small>%</small></b></div>
+      <div class="hcd-row"><span>Efficiency</span><b>{{ efficiency !== null ? (efficiency | number:'1.1-1') : '—' }}<small>J/TH</small></b></div>
+      <div class="hcd-row"><span>Frequency</span><b>{{ status.frequency }}<small>MHz</small></b></div>
+      <div class="hcd-row"><span>Voltage</span><b>{{ status.coreVoltage }}<small>mV</small></b></div>
+      <div class="hcd-label mt-2">Shares</div>
+      <div class="hcd-row"><span>Accepted</span><b>{{ accepted | number }}</b></div>
+      <div class="hcd-row"><span>Rejected</span><b>{{ rejected | number }}</b></div>
+      <div class="hcd-acc"><div [style.width.%]="acceptance"></div></div>
+      <div class="hc-hint">Acceptance {{ acceptance | number:'1.2-2' }}% · since last start</div>
+      <div class="hcd-row" *ngIf="info?.performance?.bestDiff"><span>Best ever</span><b>{{ diff(info.performance.bestDiff) }}</b></div>
+    </div>
+  </div>
+</div>

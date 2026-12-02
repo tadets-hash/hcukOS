@@ -240,6 +240,19 @@ static void evaluateSchedules(bool force)
     time(&now);
     int idx = findActiveSchedule(now);
     if (!force && idx == s_activeSched) return;
+
+    // safety: never touch frequency/voltage while the board reports a fault (overheat,
+    // VR fault, ...). The stock protection stays in charge; we retry on the next tick.
+    Board::Error err = SYSTEM_MODULE.getBoardError();
+    if (err != Board::Error::NONE && err != Board::Error::COINBASE_VERIFY_FAULT) {
+        static int64_t lastWarn = 0;
+        if (esp_timer_get_time() - lastWarn > 60LL * 1000000LL) {
+            ESP_LOGW(TAG, "board fault active, schedule change deferred");
+            lastWarn = esp_timer_get_time();
+        }
+        s_reload = true; // retry (incl. forced re-apply) once the fault is gone
+        return;
+    }
     s_activeSched = idx;
 
     Board *board = SYSTEM_MODULE.getBoard();

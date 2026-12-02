@@ -1,0 +1,77 @@
+<div class="hc-page">
+  <nb-card class="hc-card">
+    <nb-card-header class="hc-title">LCD splash images</nb-card-header>
+    <nb-card-body>
+      <p class="hc-hint">
+        Upload up to {{ info?.maxImages || 5 }} of your own boot splash images (PNG, JPG or BMP). Your browser converts each
+        picture to the screen's native format ({{ info?.width || 320 }}×{{ info?.height || 170 }}, RGB565) before it is sent,
+        so what you see in the preview is exactly what the LCD shows. Images are kept across firmware updates.
+      </p>
+      <div class="hc-warn" *ngIf="info && !info.supported">This miner's flash is too small for custom splash images.</div>
+      <div class="hc-splash-top">
+        <div class="hc-splash-default">
+          <div class="hc-stat-label">Default (hcukOS)</div>
+          <img class="hc-lcd" [src]="defaultSplash" alt="hcukOS default splash" />
+        </div>
+        <div class="hc-splash-settings">
+          <div class="form-row">
+            <label class="form-label">At boot show:</label>
+            <div class="form-control-wrapper">
+              <nb-select [(selected)]="mode" size="small">
+                <nb-option [value]="0">hcukOS default splash</nb-option>
+                <nb-option [value]="1" [disabled]="!validCount">My images, a different one each boot</nb-option>
+                <nb-option [value]="2" [disabled]="!validCount">Always one image</nb-option>
+              </nb-select>
+            </div>
+          </div>
+          <div class="form-row" *ngIf="mode === 2">
+            <label class="form-label">Image:</label>
+            <div class="form-control-wrapper">
+              <nb-select [(selected)]="fixedSlot" size="small">
+                <nb-option *ngFor="let s of slots" [value]="s.slot" [disabled]="!s.valid">Image {{ s.slot }}</nb-option>
+              </nb-select>
+            </div>
+          </div>
+          <div class="form-row">
+            <label class="form-label">Fit:</label>
+            <div class="form-control-wrapper">
+              <nb-select [(selected)]="fit" size="small">
+                <nb-option value="cover">Fill the screen (crop edges)</nb-option>
+                <nb-option value="contain">Show whole picture (navy bars)</nb-option>
+              </nb-select>
+            </div>
+          </div>
+          <div class="hc-actions">
+            <button nbButton size="small" status="warning" [disabled]="busy" (click)="saveMode()">Save</button>
+            <button nbButton size="small" status="danger" outline [disabled]="busy" (click)="restoreDefault()">Restore default</button>
+          </div>
+          <div class="hc-hint" *ngIf="info">Shown at last boot: <b>{{ info.shownAtBoot ? 'image ' + info.shownAtBoot : 'hcukOS default' }}</b></div>
+        </div>
+      </div>
+    </nb-card-body>
+  </nb-card>
+
+  <div class="hc-splash-grid">
+    <nb-card class="hc-card" *ngFor="let s of slots">
+      <nb-card-header class="hc-title">Image {{ s.slot }}
+        <span class="hc-badge" [class.hc-badge-gold]="s.valid">{{ s.valid ? 'stored' : 'empty' }}</span>
+        <span class="hc-badge hc-badge-primary" *ngIf="s.pending">not uploaded</span>
+      </nb-card-header>
+      <nb-card-body>
+        <div class="hc-lcd-frame">
+          <img *ngIf="s.pendingPreview || s.stored as src" class="hc-lcd" [src]="s.pendingPreview || s.stored" alt="splash {{ s.slot }}" />
+          <div *ngIf="!s.pendingPreview && !s.stored" class="hc-lcd hc-lcd-empty">{{ info?.width || 320 }}×{{ info?.height || 170 }}</div>
+        </div>
+        <div class="hc-hint" *ngIf="s.fileName">{{ s.fileName }}</div>
+        <div class="hc-actions">
+          <label class="hc-file-btn">
+            <input type="file" accept=".png,.jpg,.jpeg,.bmp,image/png,image/jpeg,image/bmp" (change)="pick(s, $event)" [disabled]="busy || !info?.supported" />
+            Choose image…
+          </label>
+          <button nbButton size="small" status="warning" *ngIf="s.pending" [disabled]="busy" (click)="upload(s)">Upload</button>
+          <button nbButton size="small" status="basic" *ngIf="s.valid && !s.pending" [disabled]="busy" (click)="remove(s)">Delete</button>
+        </div>
+      </nb-card-body>
+    </nb-card>
+  </div>
+</div>

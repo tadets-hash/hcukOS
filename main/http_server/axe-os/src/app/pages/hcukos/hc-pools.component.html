@@ -3,9 +3,9 @@
     <nb-card class="hc-card">
       <nb-card-header class="hc-title">hcukOS multi-pool</nb-card-header>
       <nb-card-body>
-        <nb-checkbox [(checked)]="enabled">Enable hcukOS multi-pool manager (6 slots, locked + overflow)</nb-checkbox>
+        <nb-checkbox [(checked)]="enabled">Enable hcukOS multi-pool manager (pools 1-6, overflow / percentage split, per-pool backups)</nb-checkbox>
         <p class="hc-hint">
-          When off, mining uses the stock pool mode from Settings (slots 1 and 2 are the stock primary/fallback pools).
+          When off, mining uses the stock pool mode from Settings (pools 1 and 2 are the stock primary/fallback pools).
           Changing this needs a restart.
           <b *ngIf="enabled && status && !status.managerActive"> Saved as ON — restart to activate.</b>
           <b *ngIf="!enabled && status?.managerActive"> Saved as OFF — restart to go back to stock.</b>
@@ -18,15 +18,27 @@
             <span *ngIf="status.localTime"> · {{ status.localTime }}</span>
           </div>
           <ng-container *ngIf="status.managerActive">
+            <div class="hc-hint mt-2">Running: <b class="hc-gold">{{ modeLabel }}</b>
+              <span *ngIf="status.lockedMode"> · Pool 1 locked at {{ formatGh(status.lockGh) }}</span></div>
             <div class="hc-split">
-              <div class="hc-split-p1" [style.width.%]="p1Pct"></div>
-              <div class="hc-split-p2" [style.width.%]="100 - p1Pct"></div>
+              <div *ngFor="let s of split; let k = index" class="hc-split-seg"
+                [style.width.%]="s.pct" [style.background]="splitColors[(s.pool - 1) % 6]"
+                [title]="'Pool ' + s.pool + ': ' + s.pct + '%'"></div>
             </div>
             <div class="hc-split-labels">
-              <span class="hc-orange">P1 {{ formatGh(status.pool1Gh) }} {{ status.lockedMode ? 'locked @ ' + formatGh(status.lockGh) : '' }} (slot {{ status.activeSlots?.[0] || '—' }})</span>
-              <span class="hc-cyan" *ngIf="status.lockedMode">P2 {{ formatGh(status.pool2Gh) }} overflow (slot {{ status.activeSlots?.[1] || '—' }})</span>
+              <span *ngFor="let s of split" [style.color]="splitColors[(s.pool - 1) % 6]">
+                P{{ s.pool }} {{ s.pct | number:'1.0-1' }}% · {{ formatGh(s.gh) }}
+                <ng-container *ngIf="s.status === 'on_backup'"> (backup)</ng-container>
+              </span>
             </div>
           </ng-container>
+        </div>
+        <div class="form-row mt-3">
+          <label class="form-label">Offline recheck (min):</label>
+          <div class="form-control-wrapper">
+            <input nbInput type="number" min="1" max="240" fieldSize="small" [(ngModel)]="recheckMin" style="max-width: 6rem" />
+            <small class="hc-hint"> How often a pool that is offline (or running on its backup) is checked again. Default 15.</small>
+          </div>
         </div>
         <div class="mt-2" *ngIf="restartRequired">
           <button nbButton size="small" status="danger" (click)="restart()">Restart now</button>
@@ -37,36 +49,61 @@
     <nb-card class="hc-card">
       <nb-card-header class="hc-title">Base profile (when no schedule is active)</nb-card-header>
       <nb-card-body>
-        <hc-profile-editor [profile]="base" [slots]="slots" [expectedStockGh]="status?.expectedStockGh || 0"></hc-profile-editor>
+        <hc-profile-editor [profile]="base" [slots]="slots" [expectedStockGh]="status?.expectedStockGh || 0"
+          [live]="status?.activeSchedule === -1 ? status?.pools : undefined"></hc-profile-editor>
       </nb-card-body>
     </nb-card>
   </div>
 
   <nb-card class="hc-card">
-    <nb-card-header class="hc-title">Pools · 6 slots</nb-card-header>
+    <nb-card-header class="hc-title">Pools 1-6 · each with an optional dedicated backup</nb-card-header>
     <nb-card-body class="hc-table-wrap">
-      <table class="hc-table">
+      <table class="hc-table hc-pool-table">
         <thead>
-          <tr><th>Slot</th><th>Name</th><th>Stratum host</th><th>Port</th><th>Worker / user</th><th>Password</th>
+          <tr><th>Pool</th><th></th><th>Name</th><th>Stratum host</th><th>Port</th><th>Worker / user</th><th>Password</th>
             <th>TLS</th><th>On</th><th>Role</th><th>Status</th></tr>
         </thead>
         <tbody>
-          <tr *ngFor="let s of slots">
-            <td>{{ s.slot }}<small *ngIf="s.stock" class="hc-hint"><br />{{ s.slot === 1 ? 'stock primary' : 'stock fallback' }}</small></td>
-            <td><input nbInput fieldSize="small" [(ngModel)]="s.name" maxlength="24" placeholder="name" /></td>
-            <td><input nbInput fieldSize="small" [(ngModel)]="s.url" placeholder="pool.example.com" /></td>
-            <td><input nbInput fieldSize="small" type="number" [(ngModel)]="s.port" style="max-width: 6rem" /></td>
-            <td><input nbInput fieldSize="small" [(ngModel)]="s.user" placeholder="address.worker" /></td>
-            <td><input nbInput fieldSize="small" type="password" [(ngModel)]="s.password" placeholder="unchanged" style="max-width: 7rem" /></td>
-            <td><nb-checkbox [(checked)]="s.tls"></nb-checkbox></td>
-            <td><nb-checkbox [(checked)]="s.enabled"></nb-checkbox></td>
-            <td><span class="hc-badge hc-badge-{{ role(s.slot) }}">{{ role(s.slot) }}</span></td>
-            <td><span class="hc-dot" [class.on]="online(s.slot)"></span>{{ online(s.slot) ? 'Active' : 'Standby' }}</td>
-          </tr>
+          <ng-container *ngFor="let s of slots">
+            <tr class="hc-primary-row">
+              <td rowspan="2" class="hc-pool-nr">{{ s.slot }}<small *ngIf="s.stock" class="hc-hint"><br />{{ s.slot === 1 ? 'stock primary' : 'stock fallback' }}</small></td>
+              <td class="hc-hint">pool</td>
+              <td><input nbInput fieldSize="small" [(ngModel)]="s.name" maxlength="24" placeholder="name" /></td>
+              <td><input nbInput fieldSize="small" [(ngModel)]="s.url" placeholder="pool.example.com" /></td>
+              <td><input nbInput fieldSize="small" type="number" [(ngModel)]="s.port" style="max-width: 6rem" /></td>
+              <td><input nbInput fieldSize="small" [(ngModel)]="s.user" placeholder="address.worker" /></td>
+              <td><input nbInput fieldSize="small" type="password" [(ngModel)]="s.password" placeholder="unchanged" style="max-width: 7rem" /></td>
+              <td><nb-checkbox [(checked)]="s.tls"></nb-checkbox></td>
+              <td><nb-checkbox [(checked)]="s.enabled"></nb-checkbox></td>
+              <td><span class="hc-badge hc-badge-{{ role(s.slot) }}">{{ roleLabel(s.slot) }}</span></td>
+              <td rowspan="2">
+                <ng-container *ngIf="live(s.slot) as l; else noLive">
+                  <span class="hc-status hc-status-{{ l.status }}">{{ statusLabel[l.status] }}</span>
+                  <div class="hc-hint" *ngIf="l.effectivePermille > 0">{{ (l.effectivePermille / 10) | number:'1.0-1' }}% · {{ formatGh(l.gh) }}</div>
+                  <div class="hc-hint" *ngIf="l.status === 'redistributed' || l.status === 'on_backup'">
+                    recheck in {{ secs(l.nextRecheckS) }}</div>
+                  <div class="hc-hint" *ngIf="l.connected">{{ l.accepted }}/{{ l.rejected }} shares</div>
+                </ng-container>
+                <ng-template #noLive><span class="hc-hint">—</span></ng-template>
+              </td>
+            </tr>
+            <tr class="hc-backup-row" [class.hc-off]="!s.backup.enabled">
+              <td class="hc-hint">backup</td>
+              <td><nb-toggle [(checked)]="s.backup.enabled" status="warning"></nb-toggle></td>
+              <td><input nbInput fieldSize="small" [(ngModel)]="s.backup.url" placeholder="backup.example.com" [disabled]="!s.backup.enabled" /></td>
+              <td><input nbInput fieldSize="small" type="number" [(ngModel)]="s.backup.port" style="max-width: 6rem" [disabled]="!s.backup.enabled" /></td>
+              <td><input nbInput fieldSize="small" [(ngModel)]="s.backup.user" placeholder="address.worker" [disabled]="!s.backup.enabled" /></td>
+              <td><input nbInput fieldSize="small" type="password" [(ngModel)]="s.backup.password" placeholder="unchanged" style="max-width: 7rem" [disabled]="!s.backup.enabled" /></td>
+              <td><nb-checkbox [(checked)]="s.backup.tls" [disabled]="!s.backup.enabled"></nb-checkbox></td>
+              <td></td>
+              <td><span class="hc-badge hc-badge-backup" *ngIf="s.backup.enabled && s.backup.url">backup</span></td>
+            </tr>
+          </ng-container>
         </tbody>
       </table>
-      <small class="hc-hint">Host without "stratum+tcp://". Slots 1/2 are the same pools as on the Settings page.
-        hcukOS beta1 connects with Stratum V1 in multi-pool mode.</small>
+      <small class="hc-hint">Host without "stratum+tcp://". Pools 1/2 are the same pools as on the Settings page.
+        A pool switches to its backup after 90 s without work and goes back when the pool answers again (checked every
+        {{ recheckMin }} min). hcukOS connects with Stratum V1 in multi-pool mode.</small>
       <div class="mt-3">
         <button nbButton size="small" status="danger" [disabled]="saving" (click)="save()">Save pools</button>
       </div>

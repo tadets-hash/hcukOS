@@ -15,6 +15,11 @@
   </div>
 </div>
 
+<div class="header-hcukos" *ngIf="currentTheme === 'hcukos'">
+  <img src="assets/hcukos/banner-header.jpg" alt="HashChaserUK · hcukOS" class="header-hcukos__banner" />
+  <span class="header-hcukos__os">hcuk<span>OS</span></span>
+</div>
+
 <div class="header-series" *ngIf="(currentTheme === 'gaia' || currentTheme === 'gaia-dark')" aria-hidden="true">
   <span class="header-series__line"></span>
   <span class="header-series__brand">Nerd<span class="header-series__os">OS</span></span>

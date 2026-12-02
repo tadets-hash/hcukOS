@@ -4,7 +4,7 @@ import { NbToastrService } from '@nebular/theme';
 import { Subscription, interval, switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
 import { SystemService } from '../../services/system.service';
-import { HcProfile, HcService, HcSlot, HcStatus, formatGh } from './hc.service';
+import { HcPoolStatus, HcProfile, HcService, HcSlot, HcStatus, STATUS_LABEL, formatGh, profileForSave, upgradeProfile } from './hc.service';
 
 @Component({
   selector: 'hc-pools',
@@ -20,7 +20,10 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
   status?: HcStatus;
   saving = false;
   restartRequired = false;
+  recheckMin = 15;
   formatGh = formatGh;
+  statusLabel = STATUS_LABEL;
+  readonly splitColors = ['#F26A1B', '#D3A049', '#4F8FD8', '#3FB98A', '#C65BD6', '#E0E0E0'];
   private sub?: Subscription;
 
   constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService,
@@ -38,8 +41,10 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
     this.hc.getPools().subscribe({
       next: r => {
         this.enabled = this.originalEnabled = r.enabled;
-        this.slots = r.slots.map(s => ({ ...s, password: '' }));
-        this.base = r.base;
+        this.slots = r.slots.map(s => ({ ...s, password: '',
+          backup: { enabled: false, url: '', port: 3333, user: '', tls: false, ...(s.backup || {}), password: '' } }));
+        this.base = upgradeProfile(r.base);
+        this.recheckMin = r.recheckMin || 15;
         this.status = r.status;
         this.loaded = true;
       },
@@ -52,19 +57,39 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
     if (!p) return '';
     const s = this.slots.find(x => x.slot === slot);
     if (s && (!s.enabled || !s.url)) return 'unused';
-    if (p.primary === slot) return 'primary';
+    if (p.mode === 2) return p.poolOn[slot - 1] && p.percent[slot - 1] > 0 ? 'split' : 'spare';
+    if (p.primary === slot) return p.mode === 1 ? 'locked' : 'primary';
     if (p.mode === 1 && p.overflow === slot) return 'overflow';
     if (p.primaryBackups.includes(slot) || (p.mode === 1 && p.overflowBackups.includes(slot))) return 'backup';
     return 'spare';
   }
 
-  online(slot: number): boolean {
-    return !!this.status?.activeSlots?.includes(slot);
+  roleLabel(slot: number): string {
+    const r = this.role(slot);
+    if (r === 'split') return this.base.percent[slot - 1] + '%';
+    return r;
   }
 
-  get p1Pct(): number {
-    if (!this.status) return 100;
-    return this.status.lockedMode ? Math.round((this.status.pool1Permille ?? 1000) / 10) : 100;
+  live(slot: number): HcPoolStatus | undefined {
+    return this.status?.pools?.find(p => p.pool === slot);
+  }
+
+  /** live split bar: effective share per pool (after redistribution) */
+  get split(): { pool: number; pct: number; gh: number; status: string }[] {
+    const pools = this.status?.pools;
+    if (!pools) return [];
+    return pools.filter(p => p.effectivePermille > 0)
+      .map(p => ({ pool: p.pool, pct: p.effectivePermille / 10, gh: p.gh, status: p.status }));
+  }
+
+  get modeLabel(): string {
+    const m = this.status?.mode;
+    return m === 1 ? 'Overflow ON · locked + overflow' : m === 2 ? 'Overflow OFF · percentage split' : 'Single pool';
+  }
+
+  secs(s?: number): string {
+    if (s === undefined || s === null) return '';
+    return s >= 60 ? Math.round(s / 60) + ' min' : s + ' s';
   }
 
   save() {
@@ -72,9 +97,13 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
       const o: any = { slot: s.slot, name: s.name, url: s.url, port: +s.port, user: s.user, tls: !!s.tls,
                        enonceSubscribe: !!s.enonceSubscribe, enabled: !!s.enabled };
       if (s.password) o.password = s.password;
+      const b = s.backup;
+      o.backup = { enabled: !!b.enabled, url: (b.url || '').trim(), port: +b.port || 3333, user: b.user || '', tls: !!b.tls };
+      if (b.password) o.backup.password = b.password;
       return o;
     });
-    const body = { enabled: this.enabled, slots, base: this.base };
+    const rc = Math.max(1, Math.min(240, Math.round(+this.recheckMin || 15)));
+    const body = { enabled: this.enabled, recheckMin: rc, slots, base: profileForSave(this.base) };
     this.saving = true;
     this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
       switchMap(({ totp }: EnsureOtpResult) => this.hc.savePools(body, totp)),

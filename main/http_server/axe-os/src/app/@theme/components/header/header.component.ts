@@ -25,6 +25,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
   private sidebarState: 'expanded' | 'compact' | 'collapsed' = 'expanded';
 
   themes = [
+    { value: 'hcukos',    name: 'hcukOS' },
     { value: 'cosmic',    name: 'Default' },
     { value: 'default',   name: 'Light' },
     { value: 'dark',      name: 'Dark' },
@@ -32,7 +33,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
     { value: 'gaia-dark', name: 'Gaia-Dark' },
   ];
 
-  currentTheme = 'cosmic';  // Default theme if none is found in localStorage
+  currentTheme = 'hcukos';  // Default theme if none is found in localStorage (hcukOS brand)
   logoPath: string = '';    // Resolved logo path for the template
   logoFailed: boolean = false;
   deviceModel: string = 'default'; // Fallback device model
@@ -84,6 +85,12 @@ export class HeaderComponent implements OnInit, OnDestroy {
         }
       });
 
+    // hcukOS beta2: switch once to the brand theme (later choices in the theme picker are kept)
+    if (!localStorage.getItem('hcukosThemeV2')) {
+      localStorage.setItem('hcukosThemeV2', '1');
+      localStorage.setItem('selectedTheme', 'hcukos');
+    }
+
     // 1) If available, use saved theme
     const savedTheme = localStorage.getItem('selectedTheme');
     if (savedTheme && this.isThemeValid(savedTheme)) {
@@ -104,7 +111,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
         this.applyTheme(backendTheme);
       } else if (!savedTheme) {
         // 3) Final fallback
-        this.applyTheme('cosmic');
+        this.applyTheme('hcukos');
       }
 
       // Finalize bootstrap: now we can safely set logo and persist theme (once)
@@ -116,7 +123,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
     }, _err => {
       // Backend not responding, use fallback theme and try legacy logo scheme
       if (!savedTheme) {
-        this.applyTheme('cosmic');
+        this.applyTheme('hcukos');
       }
       this.bootstrapping = false;
       this.updateLogo();

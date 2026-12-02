@@ -532,7 +532,7 @@ export const HOME_CFG: HomeCfg = {
       labelSelector: '.power-bar__label',
       valueSelector: '.power-bar__value',
       lightThemeHints: ['default', 'corporate', 'light'],
-      darkThemeHints: ['dark', 'cosmic'],
+      darkThemeHints: ['dark', 'cosmic', 'hcukos'],
     },
 
     /**

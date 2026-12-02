@@ -244,3 +244,24 @@ nb-select {
   min-width: 125px;
   white-space: nowrap;
 }
+
+// hcukOS brand header: scaled HashChaserUK banner + OS wordmark
+.header-hcukos {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  min-width: 0;
+  overflow: hidden;
+  .header-hcukos__banner { height: 48px; width: auto; max-width: 100%; object-fit: contain; border-radius: 4px; }
+  .header-hcukos__os { font-weight: 800; font-size: 1.35rem; color: #f6f5f5; letter-spacing: .02em; white-space: nowrap;
+    span { color: #f26a1b; } }
+}
+@media (max-width: 760px) {
+  .header-hcukos .header-hcukos__banner { height: 32px; }
+  .header-hcukos .header-hcukos__os { display: none; }
+}
+@media (max-width: 520px) {
+  .header-hcukos { display: none; }
+}

@@ -88,6 +88,7 @@ import { IIdentifyV2 } from '../models/IIdentifyV2';
             { title: 'Pools', icon: 'layers-outline', link: '/pages/hc-pools' },
             { title: 'Schedules', icon: 'clock-outline', link: '/pages/hc-schedules' },
             { title: 'Best Shares', icon: 'award-outline', link: '/pages/hc-best' },
+            { title: 'Splash Images', icon: 'image-outline', link: '/pages/hc-splash' },
             {
                 title: this.translateService.instant('NAVIGATION.INFLUXDB'),
                 icon: 'archive',

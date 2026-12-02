@@ -1,16 +1,17 @@
-// hcukOS pages module (Pools, Schedules, Best Shares)
+// hcukOS pages module (Pools, Schedules, Best Shares, Splash images)
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { NbButtonModule, NbCardModule, NbCheckboxModule, NbInputModule, NbSelectModule } from '@nebular/theme';
+import { NbButtonModule, NbCardModule, NbCheckboxModule, NbInputModule, NbSelectModule, NbToggleModule } from '@nebular/theme';
 import { HcPoolsComponent } from './hc-pools.component';
 import { HcSchedulesComponent } from './hc-schedules.component';
 import { HcBestComponent } from './hc-best.component';
 import { HcProfileEditorComponent } from './hc-profile-editor.component';
+import { HcSplashComponent } from './hc-splash.component';
 
 @NgModule({
-  declarations: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcProfileEditorComponent],
-  imports: [CommonModule, FormsModule, NbCardModule, NbButtonModule, NbCheckboxModule, NbInputModule, NbSelectModule],
-  exports: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent],
+  declarations: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcProfileEditorComponent, HcSplashComponent],
+  imports: [CommonModule, FormsModule, NbCardModule, NbButtonModule, NbCheckboxModule, NbInputModule, NbSelectModule, NbToggleModule],
+  exports: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcSplashComponent],
 })
 export class HcukosModule {}

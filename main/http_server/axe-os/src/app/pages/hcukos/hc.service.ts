@@ -3,13 +3,29 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
+export interface HcBackup {
+  enabled: boolean; url: string; port: number; user: string; password?: string; tls: boolean; enonceSubscribe?: boolean;
+}
 export interface HcSlot {
   slot: number; name: string; url: string; port: number; user: string; password?: string;
   tls: boolean; enonceSubscribe: boolean; protocol: number; enabled: boolean; stock: boolean;
+  backup: HcBackup;
 }
+/** mode: 0 = single pool, 1 = overflow ON (pool 1 locked + overflow pool), 2 = overflow OFF (percentage split) */
 export interface HcProfile {
   mode: number; lockGh: number; primary: number; primaryBackups: number[];
   overflow: number; overflowBackups: number[];
+  percent: number[]; poolOn: boolean[]; overflowOn?: boolean;
+}
+export interface HcPoolStatus {
+  pool: number; connection: number; status: 'idle' | 'connecting' | 'online' | 'on_backup' | 'offline' | 'redistributed';
+  statusCode: number; presetPermille: number; effectivePermille: number; gh: number;
+  onBackup?: boolean; endpointPool?: number; endpointBackup?: boolean; host?: string; connected?: boolean;
+  accepted?: number; rejected?: number; poolDifficulty?: number; bestDiff?: number; offlineForS?: number; nextRecheckS?: number;
+}
+export interface HcSplashInfo {
+  supported: boolean; width: number; height: number; format: string; bytes: number; maxImages: number;
+  mode: number; fixedSlot: number; shownAtBoot: number; slots: { slot: number; valid: boolean }[];
 }
 export interface HcSchedule {
   name: string; enabled: boolean; days: number; start: number; end: number;
@@ -23,6 +39,7 @@ export interface HcStatus {
   hashrateGh: number; expectedStockGh: number;
   lockedMode?: boolean; lockGh?: number; pool1Permille?: number; activeSlots?: number[];
   pool1Gh?: number; pool2Gh?: number;
+  mode?: number; overflowOn?: boolean; recheckMin?: number; pools?: HcPoolStatus[];
 }
 export interface HcShare { diff: number; ts: number; pool: number; slot: number; }
 export interface HcBest {
@@ -42,7 +59,7 @@ export class HcService {
   }
 
   getStatus(): Observable<{ status: HcStatus }> { return this.http.get<any>('/api/v2/hc/status'); }
-  getPools(): Observable<{ enabled: boolean; slots: HcSlot[]; base: HcProfile; status: HcStatus }> {
+  getPools(): Observable<{ enabled: boolean; recheckMin: number; slots: HcSlot[]; base: HcProfile; status: HcStatus }> {
     return this.http.get<any>('/api/v2/hc/pools');
   }
   getSchedules(): Observable<{ schedules: HcSchedule[]; maxSchedules: number; status: HcStatus }> {
@@ -59,6 +76,137 @@ export class HcService {
   resetBest(totp?: string) {
     return this.http.post<any>('/api/v2/hc/best/reset', {}, { headers: this.headers(totp) });
   }
+
+  // --- custom LCD splash images
+  getSplash(): Observable<HcSplashInfo> { return this.http.get<HcSplashInfo>('/api/v2/hc/splash'); }
+  getSplashRaw(slot: number): Observable<ArrayBuffer> {
+    return this.http.get(`/api/v2/hc/splash/${slot}.raw`, { responseType: 'arraybuffer' });
+  }
+  uploadSplash(slot: number, data: Uint8Array, totp?: string) {
+    const headers = this.headers(totp).set('Content-Type', 'application/octet-stream');
+    return this.http.post<any>(`/api/v2/hc/splash/${slot}`, new Blob([data]), { headers });
+  }
+  deleteSplash(slot: number, totp?: string) {
+    return this.http.post<any>(`/api/v2/hc/splash/${slot}/delete`, {}, { headers: this.headers(totp) });
+  }
+  resetSplash(totp?: string) {
+    return this.http.post<any>('/api/v2/hc/splash/reset', {}, { headers: this.headers(totp) });
+  }
+  setSplashMode(mode: number, fixedSlot: number, totp?: string) {
+    return this.http.post<any>('/api/v2/hc/splash/mode', { mode, fixedSlot }, { headers: this.headers(totp) });
+  }
+}
+
+export const NUM_POOLS = 6;
+
+/** same algorithm as hc::normalizePercents in the firmware (largest remainder, sums to exactly 100) */
+export function normalizePercents(input: number[], on: boolean[]): number[] {
+  const n = NUM_POOLS;
+  const w = Array.from({ length: n }, (_, i) => (on[i] && (+input[i] || 0) > 0) ? Math.floor(+input[i]) : 0);
+  const enabled = on.slice(0, n).filter(x => !!x).length;
+  if (!enabled) return new Array(n).fill(0);
+  let sum = w.reduce((a, b) => a + b, 0);
+  if (sum === 0) { for (let i = 0; i < n; i++) w[i] = on[i] ? 1 : 0; sum = enabled; }
+  const out = new Array(n).fill(0);
+  const rem: number[] = new Array(n).fill(-1);
+  let given = 0;
+  for (let i = 0; i < n; i++) {
+    if (w[i] <= 0) continue;
+    out[i] = Math.floor(w[i] * 100 / sum);
+    rem[i] = (w[i] * 100) % sum;
+    given += out[i];
+  }
+  while (given < 100) {
+    let best = -1;
+    for (let i = 0; i < n; i++) if (rem[i] >= 0 && (best < 0 || rem[i] > rem[best])) best = i;
+    if (best < 0) break;
+    out[best]++; rem[best] = -1; given++;
+  }
+  return out;
+}
+
+/** fill in beta2 fields for profiles saved by beta1 */
+export function upgradeProfile(p: HcProfile): HcProfile {
+  if (!p.percent || p.percent.length !== NUM_POOLS) p.percent = [100, 0, 0, 0, 0, 0];
+  if (!p.poolOn || p.poolOn.length !== NUM_POOLS) p.poolOn = p.percent.map(x => x > 0);
+  p.primaryBackups = p.primaryBackups || [];
+  p.overflowBackups = p.overflowBackups || [];
+  if (!p.overflow) p.overflow = 2;
+  return p;
+}
+
+/** profile as sent to the firmware (percentages normalised) */
+export function profileForSave(p: HcProfile): any {
+  const percent = normalizePercents(p.percent, p.poolOn);
+  return { mode: p.mode, lockGh: +p.lockGh || 0, primary: p.primary, primaryBackups: p.primaryBackups,
+           overflow: p.overflow, overflowBackups: p.overflowBackups, percent, poolOn: p.poolOn };
+}
+
+export const STATUS_LABEL: { [k: string]: string } = {
+  idle: 'Idle', connecting: 'Connecting', online: 'Online', on_backup: 'On backup', offline: 'Offline',
+  redistributed: 'Redistributed',
+};
+
+/**
+ * Convert any browser-decodable image (PNG/JPG/BMP/...) to the LCD's native format:
+ * width x height RGB565, big-endian (high byte first) - the same layout as the firmware's theme images.
+ * fit: 'cover' crops to fill, 'contain' letterboxes on the given background colour.
+ */
+export async function imageToRgb565(file: Blob, width: number, height: number,
+                                    fit: 'cover' | 'contain' = 'cover', bg = '#031736'):
+    Promise<{ data: Uint8Array; previewUrl: string }> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('Could not decode this image (use PNG, JPG or BMP)'));
+      i.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, width, height);
+    const sx = width / img.naturalWidth, sy = height / img.naturalHeight;
+    const s = fit === 'cover' ? Math.max(sx, sy) : Math.min(sx, sy);
+    const w = img.naturalWidth * s, h = img.naturalHeight * s;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, (width - w) / 2, (height - h) / 2, w, h);
+    const px = ctx.getImageData(0, 0, width, height).data;
+    const out = new Uint8Array(width * height * 2);
+    for (let i = 0, o = 0; i < px.length; i += 4, o += 2) {
+      const v = ((px[i] >> 3) << 11) | ((px[i + 1] >> 2) << 5) | (px[i + 2] >> 3);
+      out[o] = v >> 8; out[o + 1] = v & 0xff;
+    }
+    // preview of exactly what the LCD will show (decode the RGB565 again)
+    const back = ctx.createImageData(width, height);
+    for (let i = 0, o = 0; o < out.length; i += 4, o += 2) {
+      const v = (out[o] << 8) | out[o + 1];
+      back.data[i] = ((v >> 11) & 0x1f) * 255 / 31; back.data[i + 1] = ((v >> 5) & 0x3f) * 255 / 63;
+      back.data[i + 2] = (v & 0x1f) * 255 / 31; back.data[i + 3] = 255;
+    }
+    ctx.putImageData(back, 0, 0);
+    return { data: out, previewUrl: canvas.toDataURL('image/png') };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** RGB565 big-endian buffer -> PNG data URL (preview of a stored splash) */
+export function rgb565ToDataUrl(buf: ArrayBuffer, width: number, height: number): string {
+  const src = new Uint8Array(buf);
+  const canvas = document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+  const im = ctx.createImageData(width, height);
+  for (let i = 0, o = 0; o + 1 < src.length && i < im.data.length; i += 4, o += 2) {
+    const v = (src[o] << 8) | src[o + 1];
+    im.data[i] = ((v >> 11) & 0x1f) * 255 / 31; im.data[i + 1] = ((v >> 5) & 0x3f) * 255 / 63;
+    im.data[i + 2] = (v & 0x1f) * 255 / 31; im.data[i + 3] = 255;
+  }
+  ctx.putImageData(im, 0, 0);
+  return canvas.toDataURL('image/png');
 }
 
 export function formatDiff(d: number): string {

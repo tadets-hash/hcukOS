@@ -3,7 +3,7 @@ import { Component, OnInit } from '@angular/core';
 import { NbToastrService } from '@nebular/theme';
 import { switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
-import { DAY_NAMES, HcSchedule, HcService, HcSlot, HcStatus, hhmmToMin, minToHHMM } from './hc.service';
+import { DAY_NAMES, HcProfile, HcSchedule, HcService, HcSlot, HcStatus, hhmmToMin, minToHHMM, profileForSave } from './hc.service';
 
 interface UiSchedule extends HcSchedule { startStr: string; endStr: string; }
 
@@ -39,8 +39,9 @@ export class HcSchedulesComponent implements OnInit {
     });
   }
 
-  defaultProfile() {
-    return { mode: 1, lockGh: 0, primary: 1, primaryBackups: [2], overflow: 3, overflowBackups: [] as number[] };
+  defaultProfile(): HcProfile {
+    return { mode: 1, lockGh: 0, primary: 1, primaryBackups: [] as number[], overflow: 3, overflowBackups: [] as number[],
+             percent: [60, 40, 0, 0, 0, 0], poolOn: [true, true, false, false, false, false] };
   }
 
   add() {
@@ -71,7 +72,7 @@ export class HcSchedulesComponent implements OnInit {
     const body = {
       schedules: this.schedules.map(s => ({
         name: s.name, enabled: s.enabled, days: s.days, start: hhmmToMin(s.startStr), end: hhmmToMin(s.endStr),
-        frequency: +s.frequency || 0, coreVoltage: +s.coreVoltage || 0, profile: s.profile,
+        frequency: +s.frequency || 0, coreVoltage: +s.coreVoltage || 0, profile: profileForSave(s.profile),
       })),
     };
     this.saving = true;

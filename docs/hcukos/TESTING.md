@@ -2,6 +2,13 @@
 
 OTA from beta6 the usual way (`www.bin` then `esp-miner-NerdQX.bin`). System should show `hcukOS v1.1.3-hc.beta6.1`.
 
+## Verified on the build box
+- Firmware build clean (ESP-IDF 5.3.6). App **4,032,336 B**, **161,968 B (3.86 %) free** in the 4 MB slot (beta6 was 3.91 %).
+- www.bin: 3 MB image; web content **2,616,866 B (83.2 %)** of the partition.
+- DIRAM 154,915 B (45.33 %), IRAM 16,383/16,384 — unchanged from beta6.
+- Host tests: core 37, beta2 81, beta3 32, beta4 71, lock order OK, beta5 212, beta6 151, **beta6.1 87**: all pass.
+
+
 ## Pool names (the bug)
 - [ ] Pools page: set Name on at least two pools (e.g. Sharon, Joshua), Save, confirm they are still there after the page reloads.
 - [ ] Restart from the System page (or power-cycle after ~5 s). Names are still there on the Pools page, the dashboard tabs and the LCD.

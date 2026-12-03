@@ -9,6 +9,9 @@ OTA from beta6 the usual way (`www.bin` then `esp-miner-NerdQX.bin`). System sho
 - Host tests: core 37, beta2 81, beta3 32, beta4 71, lock order OK, beta5 212, beta6 151, **beta6.1 87**: all pass.
 
 
+## Best Shares chart
+- [ ] Best Shares page: the orange graph is titled "Best share each day · last 31 days", has a short explanation, a Difficulty y-axis with units, date ticks, a legend, and a hover tooltip (difficulty, time, worker, pool). It is not a huge unlabelled block.
+
 ## Pool names (the bug)
 - [ ] Pools page: set Name on at least two pools (e.g. Sharon, Joshua), Save, confirm they are still there after the page reloads.
 - [ ] Restart from the System page (or power-cycle after ~5 s). Names are still there on the Pools page, the dashboard tabs and the LCD.

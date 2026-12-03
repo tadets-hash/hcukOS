@@ -6,6 +6,8 @@ Fix: **pool Name labels** (and the new Coin setting) now survive a restart.
 - Also: `Config::flush()` only woke a background task (100 ms batch). A restart could theoretically happen before the write finished. Saves on the Pools page now wait until the flash write completes, and a restart waits for a pending flush. If the write fails, Save shows an error instead of "Saved".
 - On boot, leftover individual keys in `main` are erased once `json_cfg` is known to be present, freeing space. Key names such as `hc_s1_name` are 10 characters (under the 15-character NVS limit). The Coin dropdown is saved in `hc_s<n>_coin` and is included in the same fix.
 
+- **Best Shares chart:** the orange 31-day bar graph now has a clear title ("Best share each day"), a one-line explanation, a y-axis labelled **Difficulty** with units (e.g. 5M, 10M), dated x-axis ticks (Europe/London), a legend (daily best / highest day / no share), and a hover tooltip with difficulty, time, worker and pool. Bars cover the last 31 calendar days (empty days are shown). The plot is 176 px high, not a full-width hero chart.
+
 Base: hcukOS v1.1.3-hc.beta6. Version string: `hcukOS v1.1.3-hc.beta6.1`. Branch `hashchaser-beta6.1`.
 
 ---

@@ -126,18 +126,75 @@ export class HcBestComponent implements OnInit, OnDestroy {
     return 'Worker: ' + workerLabel(s, 'default');
   }
 
-  /** daily bests oldest -> newest as bar heights (log10 scale, min 6%) */
-  get dailyChart(): { s: HcShare; h: number; top: boolean; label: string }[] {
-    const d = (this.best?.daily || []).filter(x => x && x.diff > 0).slice().sort((a, b) => a.ts - b.ts);
-    if (!d.length) return [];
-    const logs = d.map(x => Math.log10(x.diff));
-    const max = Math.max(...logs), min = Math.min(...logs) - 0.5;
-    const span = Math.max(0.5, max - min);
-    const best = Math.max(...d.map(x => x.diff));
-    return d.map((s, i) => ({
-      s, h: Math.max(6, Math.round((logs[i] - min) / span * 100)), top: s.diff === best,
-      label: new Date(s.ts * 1000).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'Europe/London' }),
+  /** last 31 calendar days in Europe/London, oldest first. h = bar height % on a log10 difficulty scale. */
+  get dailyChart(): { s: HcShare | null; h: number; top: boolean; label: string; fullLabel: string; xTick: boolean }[] {
+    return this.dailyChartModel().days;
+  }
+  get dailyChartAxis(): { y: number; label: string }[] { return this.dailyChartModel().axis; }
+  get dailyChartAria(): string {
+    const top = this.dailyChart.find(d => d.top);
+    const v = top && top.s ? formatDiff(top.s.diff) : '—';
+    return 'Best share difficulty for each of the last 31 days, log scale. Highest: ' + v;
+  }
+
+  private dailyChartModel(): {
+    days: { s: HcShare | null; h: number; top: boolean; label: string; fullLabel: string; xTick: boolean }[];
+    axis: { y: number; label: string }[];
+  } {
+    const empty = { days: [], axis: [] };
+    const shares = (this.best?.daily || []).filter(x => x && x.diff > 0);
+    const byDay = new Map<string, HcShare>();
+    for (const s of shares) {
+      const k = this.londonYmd(s.ts);
+      const prev = byDay.get(k);
+      if (!prev || s.diff > prev.diff) byDay.set(k, s);
+    }
+    const today = this.londonYmd(Math.floor(Date.now() / 1000));
+    const days: string[] = [];
+    for (let i = 30; i >= 0; i--) days.push(this.addDaysYmd(today, -i));
+    const present = days.map(k => byDay.get(k) || null);
+    const vals = present.filter((s): s is HcShare => !!s);
+    if (!vals.length) return empty;
+    const logs = vals.map(s => Math.log10(s.diff));
+    const minLog = Math.min(...logs) - 0.5;
+    const maxLog = Math.max(...logs);
+    const span = Math.max(0.5, maxLog - minLog);
+    const yOf = (diff: number) => Math.max(0, Math.min(100, (Math.log10(diff) - minLog) / span * 100));
+    const best = Math.max(...vals.map(s => s.diff));
+    const short = (ymd: string, ts?: number) => {
+      const d = ts ? new Date(ts * 1000) : new Date(ymd + 'T12:00:00Z');
+      return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: ts ? 'Europe/London' : 'UTC' });
+    };
+    const out = present.map((s, i) => ({
+      s,
+      h: s ? Math.max(6, Math.round(yOf(s.diff))) : 0,
+      top: !!s && s.diff === best,
+      label: short(days[i], s?.ts),
+      fullLabel: s ? this.formatTs(s.ts) : short(days[i]) + ' · no share',
+      xTick: i === 0 || i === 30 || i % 5 === 0,
     }));
+    const axis: { y: number; label: string }[] = [];
+    const startExp = Math.floor(minLog);
+    const endExp = Math.ceil(maxLog);
+    for (let e = startExp; e <= endExp; e++) {
+      for (const m of [1, 2, 5]) {
+        const v = m * Math.pow(10, e);
+        const y = yOf(v);
+        if (y < 2 || y > 98) continue;
+        axis.push({ y, label: formatDiff(v).replace(/\.0+(?=[kMGTP]|$)/, '') });
+      }
+    }
+    return { days: out, axis };
+  }
+
+  /** YYYY-MM-DD in Europe/London */
+  private londonYmd(ts: number): string {
+    return new Date(ts * 1000).toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+  }
+  private addDaysYmd(ymd: string, delta: number): string {
+    const [y, m, d] = ymd.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + delta));
+    return dt.toISOString().slice(0, 10);
   }
 
   /** beta6: separate button + confirm, clears the all-time best only */

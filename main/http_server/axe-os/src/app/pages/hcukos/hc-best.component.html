@@ -39,14 +39,46 @@
     </nb-card-body>
   </nb-card>
 
-  <nb-card class="hc-card" *ngIf="dailyChart.length">
-    <nb-card-header class="hc-title">Daily best · last 31 days</nb-card-header>
+  <nb-card class="hc-card hcb-chart-card" *ngIf="dailyChart.length">
+    <nb-card-header class="hc-title">Best share each day · last 31 days</nb-card-header>
     <nb-card-body>
-      <div class="hcb-chart">
-        <div class="hcb-bar" *ngFor="let d of dailyChart" [style.height.%]="d.h" [class.hcb-bar-top]="d.top"
-             [title]="formatDiff(d.s.diff) + ' · ' + formatTs(d.s.ts) + ' · ' + worker(d.s) + ' · ' + poolShort(d.s)"></div>
+      <p class="hc-hint hcb-chart-lead">Each bar is the hardest share found that calendar day (Europe/London).
+        Bar height uses a <b>log scale of difficulty</b>, so a 5M share and a 241M share can both be seen.
+        Hover a bar for the exact difficulty, time, worker and pool.</p>
+      <div class="hcb-legend" aria-hidden="true">
+        <span class="hcb-leg"><i class="hcb-swatch"></i> Best share that day</span>
+        <span class="hcb-leg"><i class="hcb-swatch hcb-swatch-top"></i> Highest day in this window</span>
+        <span class="hcb-leg"><i class="hcb-swatch hcb-swatch-empty"></i> No share recorded</span>
       </div>
-      <div class="hcb-chart-axis"><span>{{ dailyChart[0]?.label }}</span><span>log scale</span><span>{{ dailyChart[dailyChart.length - 1]?.label }}</span></div>
+      <div class="hcb-chart-wrap">
+        <div class="hcb-yaxis">
+          <span class="hcb-ylabel">Difficulty</span>
+          <span class="hcb-ytick" *ngFor="let t of dailyChartAxis" [style.bottom.%]="t.y">{{ t.label }}</span>
+        </div>
+        <div class="hcb-plot" role="img" [attr.aria-label]="dailyChartAria">
+          <div class="hcb-grid" aria-hidden="true">
+            <div class="hcb-gridline" *ngFor="let t of dailyChartAxis" [style.bottom.%]="t.y"></div>
+          </div>
+          <div class="hcb-chart">
+            <div class="hcb-col" *ngFor="let d of dailyChart; let i = index" [class.hcb-col-empty]="!d.s">
+              <div class="hcb-bar" *ngIf="d.s" [style.height.%]="d.h" [class.hcb-bar-top]="d.top">
+                <div class="hcb-tip" [class.hcb-tip-left]="i < 3" [class.hcb-tip-right]="i > 27">
+                  <b>{{ formatDiff(d.s.diff) }}</b>
+                  <div>{{ d.fullLabel }}</div>
+                  <div>{{ worker(d.s) }} · {{ poolShort(d.s) }}</div>
+                </div>
+              </div>
+              <div class="hcb-bar hcb-bar-none" *ngIf="!d.s">
+                <div class="hcb-tip" [class.hcb-tip-left]="i < 3" [class.hcb-tip-right]="i > 27">{{ d.fullLabel }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="hcb-chart-axis">
+        <span class="hcb-xcell" *ngFor="let d of dailyChart"><span *ngIf="d.xTick">{{ d.label }}</span></span>
+      </div>
+      <div class="hcb-xlabel">Date · Europe/London · log scale</div>
     </nb-card-body>
   </nb-card>
 

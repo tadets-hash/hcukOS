@@ -117,7 +117,7 @@ static esp_err_t sendLogo(httpd_req_t *req, int kind)
 {
     size_t len = hc::logoLen(kind);
     if (!len) return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no custom logo");
-    char mime[16] = "application/octet-stream";
+    char mime[32] = "application/octet-stream";
     if (kind == hc::LOGO_HEADER) hc::logoMime(kind, mime, sizeof(mime));
     httpd_resp_set_type(req, mime);
     httpd_resp_set_hdr(req, "Cache-Control", "no-cache");

@@ -104,6 +104,8 @@
     </nb-card-body>
   </nb-card>
 
+  <hc-logos-card></hc-logos-card>
+
   <div class="hc-splash-grid">
     <nb-card class="hc-card" *ngFor="let s of slots">
       <nb-card-header class="hc-title">Image {{ s.slot }}
@@ -122,6 +124,8 @@
             Choose image…
           </label>
           <button nbButton size="small" status="warning" *ngIf="s.pending" [disabled]="busy" (click)="upload(s)">Upload</button>
+          <button nbButton size="small" status="info" *ngIf="s.valid && !s.pending" [disabled]="busy" (click)="apply(s.slot)"
+                  title="Show this image on the running LCD now (Image screen + logo box), no reboot">Apply to running screen</button>
           <button nbButton size="small" status="basic" *ngIf="s.valid && !s.pending" [disabled]="busy" (click)="remove(s)">Delete</button>
         </div>
       </nb-card-body>

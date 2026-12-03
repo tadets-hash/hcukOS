@@ -24,7 +24,7 @@
     <nb-card-body>
       <div class="hc-odds">
         <div class="hc-odds-cell hc-odds-total">
-          <div class="hc-stat-label">All pools · {{ formatGh(odds.totalGh) }} · BTC</div>
+          <div class="hc-stat-label">Any pool · {{ formatGh(odds.totalGh) }}</div>
           <div class="hc-odds-v">{{ oddsLabel(odds.day) }} <small class="hc-odds-sub">per day</small></div>
           <div class="hc-odds-sub">{{ oddsLabel(odds.year) }} per year · expected time {{ odds.expected }}</div>
         </div>
@@ -35,7 +35,7 @@
         </div>
       </div>
       <div class="hc-hint mt-2">Chance of at least one block (Poisson): 1 − e<sup>−h·t / (D·2<sup>32</sup>)</sup>, with each pool's share of the hashrate and the
-        network difficulty of its current job. Only solo / lottery pools pay the block reward to you.</div>
+        network difficulty of its current job (each pool's own coin: ticker shown, "?" = coin not detected, set it on the Pools page). "Any pool" = chance that at least one pool finds a block. Only solo / lottery pools pay the block reward to you.</div>
     </nb-card-body>
   </nb-card>
 
@@ -93,8 +93,11 @@
     Stored on the device and kept across reboots and firmware updates. Window history is saved every 30 minutes and a
     new All Time best within 5 minutes, so a power cut can lose a little recent history (All Time is also seeded from
     the stock best difficulty).
-    Windows use hourly/daily/weekly buckets. All Time only resets when you press reset here or reset all-time stats.
+    Windows use hourly/daily/weekly buckets. All Time is kept by "Reset best-share history" and only cleared by "Reset all-time best" (or the stock reset all-time stats).
   </div>
-  <div class="mt-2"><button nbButton size="tiny" status="danger" (click)="reset()">Reset best-share history</button></div>
+  <div class="mt-2"><button nbButton size="tiny" status="warning" (click)="reset()">Reset best-share history</button>
+    <small class="hc-hint"> clears the day / week / month / year windows and the Top Shares table. <b>All Time best is kept.</b></small></div>
+  <div class="mt-2"><button nbButton size="tiny" status="danger" (click)="resetAllTime()">Reset all-time best</button>
+    <small class="hc-hint"> clears only the All Time best (and the stock best difficulty). Asks for its own confirmation.</small></div>
 </div>
 <ng-template #loadingTpl><h4>Loading…</h4></ng-template>

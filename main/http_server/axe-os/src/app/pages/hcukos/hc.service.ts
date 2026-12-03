@@ -10,6 +10,8 @@ export interface HcSlot {
   slot: number; name: string; url: string; port: number; user: string; password?: string;
   tls: boolean; enonceSubscribe: boolean; protocol: number; enabled: boolean; stock: boolean;
   backup: HcBackup;
+  /** beta6: 'Auto' or a ticker (manual override) */
+  coin?: string;
 }
 /** beta3: percentage split across pools 1-6 (one pool at 100 % = single pool); each pool has its own backup */
 export interface HcProfile {
@@ -23,6 +25,7 @@ export interface HcPoolStatus {
   name?: string; // beta4: pool display name
   uptimeS?: number;            // beta5: seconds connected (current session of this connection)
   networkDifficulty?: number;  // beta5: network difficulty of the current job
+  coin?: string;               // beta6: ticker of the pool (auto-detected / manual), "?" = ambiguous
 }
 /** beta4: hcukOS LCD screen set state */
 export interface HcLcdInfo {
@@ -30,10 +33,15 @@ export interface HcLcdInfo {
 }
 /** beta4: uploaded images on the running LCD */
 export interface HcSplashRunning { mode: number; seconds: number; idleSeconds: number; logoTile: boolean; loaded: number; }
+export interface HcLogos {
+  supported: boolean; homeW: number; homeH: number; homeBytes: number; headerMaxBytes: number;
+  homeCustom: boolean; homeLoaded: boolean; headerCustom: boolean; headerKey: number;
+}
 export interface HcSplashInfo {
   supported: boolean; width: number; height: number; format: string; bytes: number; maxImages: number;
   mode: number; fixedSlot: number; shownAtBoot: number; slots: { slot: number; valid: boolean }[];
   running?: HcSplashRunning; lcd?: HcLcdInfo;
+  logos?: HcLogos;
 }
 export interface HcSchedule {
   name: string; enabled: boolean; days: number; start: number; end: number;
@@ -64,6 +72,7 @@ export interface HcBest {
 /** beta5: block template decoded from the pool's coinbase (coinb1 / coinb2) */
 export interface HcTemplate {
   connection: number; pool: number; valid: boolean; ageS?: number; height?: number; rewardSat?: number; outputs?: number;
+  coin?: string; coinSource?: string; coinManual?: boolean; unitsPerCoin?: number;
   tag?: string; payoutAddr?: string; payoutType?: string; payoutSat?: number; opReturns?: number; opReturn?: string; opReturnSat?: number;
 }
 export type HcAlertType = 'possible_block' | 'best_all_time' | 'best_24h' | 'test';
@@ -113,12 +122,31 @@ export class HcService {
   recover(totp?: string) {
     return this.http.post<any>('/api/v2/hc/recover', {}, { headers: this.headers(totp) });
   }
+  resetBestAllTime(totp?: string) {
+    return this.http.post<any>('/api/v2/hc/best/reset-alltime', {}, { headers: this.headers(totp) });
+  }
+  applySplash(slot: number, totp?: string) {
+    return this.http.post<any>('/api/v2/hc/splash/apply' + (slot > 0 ? '?slot=' + slot : ''), {}, { headers: this.headers(totp) });
+  }
+  uploadHomeLogo(data: Uint8Array, totp?: string) {
+    const headers = this.headers(totp).set('Content-Type', 'application/octet-stream');
+    return this.http.post<any>('/api/v2/hc/logo/home', new Blob([data]), { headers });
+  }
+  resetHomeLogo(totp?: string) { return this.http.post<any>('/api/v2/hc/logo/home/reset', {}, { headers: this.headers(totp) }); }
+  uploadHeaderLogo(file: Blob, totp?: string) {
+    const headers = this.headers(totp).set('Content-Type', file.type);
+    return this.http.post<any>('/api/v2/hc/logo/header', file, { headers });
+  }
+  resetHeaderLogo(totp?: string) { return this.http.post<any>('/api/v2/hc/logo/header/reset', {}, { headers: this.headers(totp) }); }
   resetBest(totp?: string) {
     return this.http.post<any>('/api/v2/hc/best/reset', {}, { headers: this.headers(totp) });
   }
 
   // --- custom LCD splash images
   getSplash(): Observable<HcSplashInfo> { return this.http.get<HcSplashInfo>('/api/v2/hc/splash'); }
+  getHomeLogoRaw(): Observable<ArrayBuffer> {
+    return this.http.get('/api/v2/hc/logo/home.raw', { responseType: 'arraybuffer' });
+  }
   getSplashRaw(slot: number): Observable<ArrayBuffer> {
     return this.http.get(`/api/v2/hc/splash/${slot}.raw`, { responseType: 'arraybuffer' });
   }
@@ -185,6 +213,28 @@ export function oddsLabel(p: number): string {
 export function satToBtc(sat?: number): string {
   if (sat === undefined || sat === null) return '—';
   return (sat / 1e8).toFixed(8);
+}
+/** beta6: amount in coins from the coinbase units (BTC 1e8, XEC 100, PPC 1e6) */
+export function unitsToCoin(units?: number, perCoin = 1e8): string {
+  if (units === undefined || units === null) return '—';
+  const dec = Math.max(0, Math.round(Math.log10(perCoin || 1e8)));
+  return (units / (perCoin || 1e8)).toFixed(dec);
+}
+export const COIN_CHOICES = ['Auto', 'BTC', 'BCH', 'XEC', 'DGB', 'LCC', 'PPC', 'NMC', 'AUR'];
+/** beta6: enabled pools that point at the same host with the same Worker/User string */
+export function duplicateWorkers(slots: { slot: number; enabled: boolean; url: string; port: number; user: string }[]):
+    { host: string; user: string; pools: number[] }[] {
+  const m = new Map<string, number[]>();
+  for (const s of slots) {
+    const host = (s.url || '').trim().toLowerCase().replace(/^stratum\+(tcp|ssl):\/\//, '');
+    const user = (s.user || '').trim();
+    if (!s.enabled || !host || !user) continue;
+    const k = host + '\u0000' + user;
+    m.set(k, [...(m.get(k) || []), s.slot]);
+  }
+  const out: { host: string; user: string; pools: number[] }[] = [];
+  m.forEach((pools, k) => { if (pools.length > 1) { const [host, user] = k.split('\u0000'); out.push({ host, user, pools }); } });
+  return out;
 }
 
 export const NUM_POOLS = 6;

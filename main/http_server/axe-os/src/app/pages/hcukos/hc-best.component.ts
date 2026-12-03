@@ -36,12 +36,12 @@ export class HcBestComponent implements OnInit, OnDestroy {
   }
   ngOnDestroy(): void { this.sub?.unsubscribe(); this.sub2?.unsubscribe(); }
 
-  /** beta5: odds per pool (its coin = BTC) at its current share of the hashrate vs its job's network difficulty */
+  /** beta5: odds per pool (its own coin / network difficulty) at its current share of the hashrate vs its job's network difficulty */
   get odds(): { rows: { pool: number; name: string; coin: string; gh: number; net: number; day: number; year: number; color: string }[];
                 totalGh: number; day: number; year: number; expected: string } {
     const rows = this.pools.filter(p => (p.networkDifficulty || 0) > 0).map(p => {
       const h = (p.gh || 0) * 1e9, net = p.networkDifficulty || 0;
-      return { pool: p.pool, name: p.name || p.host || 'Pool ' + p.pool, coin: 'BTC', gh: p.gh || 0, net,
+      return { pool: p.pool, name: p.name || p.host || 'Pool ' + p.pool, coin: p.coin || '?', gh: p.gh || 0, net,
         day: blockChance(h, net, 86400), year: blockChance(h, net, 365.25 * 86400), color: SPLIT_COLORS[p.pool - 1] };
     });
     const totalGh = rows.reduce((a, r) => a + r.gh, 0);
@@ -140,8 +140,20 @@ export class HcBestComponent implements OnInit, OnDestroy {
     }));
   }
 
+  /** beta6: separate button + confirm, clears the all-time best only */
+  resetAllTime() {
+    if (!confirm('Reset the ALL TIME best share?\n\nThis erases your all-time record (and the stock best difficulty). It cannot be undone.')) return;
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.resetBestAllTime(totp)),
+      switchMap(() => this.hc.getBest()),
+    ).subscribe({
+      next: b => { this.best = b; this.toastr.success('All-time best reset', 'Best Shares'); },
+      error: e => this.toastr.danger('Reset failed: ' + e.message, 'Error'),
+    });
+  }
+
   reset() {
-    if (!confirm('Reset ALL best-share history including All Time?')) return;
+    if (!confirm('Reset the best-share history (day/week/month/year windows and Top Shares)?\n\nThe All Time best is kept.')) return;
     this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
       switchMap(({ totp }: EnsureOtpResult) => this.hc.resetBest(totp)),
       switchMap(() => this.hc.getBest()),

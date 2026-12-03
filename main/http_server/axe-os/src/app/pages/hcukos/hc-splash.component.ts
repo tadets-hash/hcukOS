@@ -133,6 +133,17 @@ export class HcSplashComponent implements OnInit {
     });
   }
 
+  /** beta6: show a stored image on the running LCD right now (no reboot) */
+  apply(slot: number) {
+    this.busy = true;
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.applySplash(slot, totp)),
+    ).subscribe({
+      next: () => { this.busy = false; this.toastr.success('Applied: the running LCD switches within a few seconds', 'Splash'); },
+      error: e => { this.busy = false; this.toastr.danger('Apply failed: ' + e.message, 'Error'); },
+    });
+  }
+
   /** beta4: uploaded images on the running LCD + hcukOS LCD screens on/off */
   saveRunning() {
     const running = {

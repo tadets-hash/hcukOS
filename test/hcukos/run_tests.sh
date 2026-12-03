@@ -11,4 +11,5 @@ for t in core beta2 beta3 beta4; do
 done
 $CXX -Imain/hashchaser -Imain test/hcukos/test_lock_order.cpp -o /tmp/hc_t_lock -lpthread 2>/dev/null && /tmp/hc_t_lock || echo "(lock-order test: see its header for build flags)"
 $CXX -Imain/hashchaser -I$CB/include -Itest/hcukos test/hcukos/test_hc_beta5.cpp main/hashchaser/hc_addr.cpp /tmp/hc_sw.o /tmp/hc_b58.o -o /tmp/hc_t_beta5 && /tmp/hc_t_beta5 || fail=1
+$CXX -Imain/hashchaser -Icomponents/arduinojson -Itest/hcukos test/hcukos/test_hc_beta6.cpp -o /tmp/hc_t_beta6 && /tmp/hc_t_beta6 || fail=1
 exit $fail

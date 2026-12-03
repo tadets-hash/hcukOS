@@ -13,7 +13,7 @@
 </div>
 
 <div class="header-hcukos" *ngIf="currentTheme === 'hcukos'">
-  <img src="assets/hcukos/banner-header.jpg" alt="HashChaserUK · hcukOS" class="header-hcukos__banner" />
+  <img [src]="headerLogoSrc || 'assets/hcukos/banner-header.jpg'" alt="HashChaserUK · hcukOS" class="header-hcukos__banner" />
   <span class="header-hcukos__os">hcuk<span>OS</span></span>
 </div>
 

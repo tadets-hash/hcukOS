@@ -71,7 +71,7 @@
     <nb-card-body class="hc-table-wrap">
       <table class="hc-table hc-pool-table">
         <thead>
-          <tr><th>Pool</th><th></th><th>Name</th><th>Stratum host</th><th>Port</th><th>Worker / user</th><th>Password</th>
+          <tr><th>Pool</th><th></th><th>Name</th><th>Coin</th><th>Stratum host</th><th>Port</th><th>Worker / user</th><th>Password</th>
             <th>TLS</th><th>On</th><th>Role</th><th>Status</th></tr>
         </thead>
         <tbody>
@@ -80,6 +80,12 @@
               <td rowspan="2" class="hc-pool-nr">{{ s.slot }}<small *ngIf="s.stock" class="hc-hint"><br />{{ s.slot === 1 ? 'stock primary' : 'stock fallback' }}</small></td>
               <td class="hc-hint">pool</td>
               <td><input nbInput fieldSize="small" [(ngModel)]="s.name" maxlength="24" placeholder="name" /></td>
+              <td>
+                <select class="hc-select" [(ngModel)]="s.coin" [title]="'Auto = detected from the pool name / address / coinbase. Currently: ' + coinNow(s.slot)">
+                  <option *ngFor="let c of coinChoices" [value]="c">{{ c }}</option>
+                </select>
+                <div class="hc-hint">now: <b>{{ coinNow(s.slot) }}</b></div>
+              </td>
               <td><input nbInput fieldSize="small" [(ngModel)]="s.url" placeholder="pool.example.com" /></td>
               <td><input nbInput fieldSize="small" type="number" [(ngModel)]="s.port" style="max-width: 6rem" /></td>
               <td><input nbInput fieldSize="small" [(ngModel)]="s.user" placeholder="address.worker" /></td>
@@ -101,6 +107,7 @@
             <tr class="hc-backup-row" [class.hc-off]="!s.backup.enabled">
               <td class="hc-hint">backup</td>
               <td><nb-toggle [(checked)]="s.backup.enabled" status="warning"></nb-toggle></td>
+              <td></td>
               <td><input nbInput fieldSize="small" [(ngModel)]="s.backup.url" placeholder="backup.example.com" [disabled]="!s.backup.enabled" /></td>
               <td><input nbInput fieldSize="small" type="number" [(ngModel)]="s.backup.port" style="max-width: 6rem" [disabled]="!s.backup.enabled" /></td>
               <td><input nbInput fieldSize="small" [(ngModel)]="s.backup.user" placeholder="address.worker" [disabled]="!s.backup.enabled" /></td>
@@ -112,7 +119,16 @@
           </ng-container>
         </tbody>
       </table>
-      <small class="hc-hint">Host without "stratum+tcp://". Pools 1/2 are the same pools as on the Settings page.
+      <div class="hc-warn" *ngFor="let d of dupWorkers()">
+        <b>Same worker on the same host:</b> pools {{ d.pools.join(' and ') }} both use <code>{{ d.user }}</code> on <code>{{ d.host }}</code>.
+        The pool sees one worker sending shares from two connections (its hashrate and best-share stats get mixed). Give each pool a
+        distinct suffix, e.g. <code>{{ d.user }}_p{{ d.pools[0] }}</code> and <code>{{ d.user }}_p{{ d.pools[1] }}</code>.
+      </div>
+      <small class="hc-hint"><b>Name</b> is only a local label (LCD, dashboard, alerts); it is never sent to the pool. The pool identifies you by
+        <b>Worker / user</b> (<code>address.worker</code>): use a distinct <code>.suffix</code> per pool.<br />
+        <b>Coin:</b> Auto detects BTC / BCH / XEC / DGB / LCC / PPC / NMC / AUR from the pool name, the address in the user and the block
+        template; "?" means it can't tell (e.g. BTC vs BCH with legacy addresses): pick the coin manually. It only sets the ticker, reward and odds.<br />
+        Host without "stratum+tcp://". Pools 1/2 are the same pools as on the Settings page.
         A pool switches to its backup after 90 s without work and goes back when the pool answers again (checked every
         {{ recheckMin }} min). hcukOS connects with Stratum V1 in multi-pool mode.</small>
       <div class="mt-3">

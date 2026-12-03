@@ -8,6 +8,7 @@ import { NbSpinnerModule } from '@nebular/theme';
 import { NbProgressBarModule } from '@nebular/theme';
 import { I18nModule } from '../../@i18n/i18n.module';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
+import { HcukosModule } from '../hcukos/hcukos.module';
 
 @NgModule({
   declarations: [SettingsComponent],
@@ -28,6 +29,7 @@ import { FormsModule, ReactiveFormsModule } from '@angular/forms';
     FormsModule,
     ReactiveFormsModule,
     NbTooltipModule,
+    HcukosModule,
   ]
 })
 export class SettingsModule { }

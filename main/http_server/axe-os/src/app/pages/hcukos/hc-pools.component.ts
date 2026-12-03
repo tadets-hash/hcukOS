@@ -4,7 +4,7 @@ import { NbToastrService } from '@nebular/theme';
 import { Subscription, interval, switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
 import { SystemService } from '../../services/system.service';
-import { HcPoolStatus, HcProfile, HcService, HcSlot, HcStatus, SPLIT_COLORS, STATUS_LABEL, formatGh, profileForSave, upgradeProfile } from './hc.service';
+import { COIN_CHOICES, duplicateWorkers, HcPoolStatus, HcProfile, HcService, HcSlot, HcStatus, SPLIT_COLORS, STATUS_LABEL, formatGh, profileForSave, upgradeProfile } from './hc.service';
 
 @Component({
   selector: 'hc-pools',
@@ -22,6 +22,9 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
   restartRequired = false;
   recheckMin = 15;
   formatGh = formatGh;
+  coinChoices = COIN_CHOICES;
+  coinNow(slot: number): string { return this.live(slot)?.coin || '—'; }
+  dupWorkers() { return duplicateWorkers(this.slots); }
   statusLabel = STATUS_LABEL;
   readonly splitColors = SPLIT_COLORS;
   private sub?: Subscription;
@@ -95,7 +98,7 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
   save(thenRestart = false) {
     const slots = this.slots.map(s => {
       const o: any = { slot: s.slot, name: s.name, url: s.url, port: +s.port, user: s.user, tls: !!s.tls,
-                       enonceSubscribe: !!s.enonceSubscribe, enabled: !!s.enabled };
+                       enonceSubscribe: !!s.enonceSubscribe, enabled: !!s.enabled, coin: s.coin || 'Auto' };
       if (s.password) o.password = s.password;
       const b = s.backup;
       o.backup = { enabled: !!b.enabled, url: (b.url || '').trim(), port: +b.port || 3333, user: b.user || '', tls: !!b.tls };

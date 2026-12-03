@@ -1,0 +1,502 @@
+
+> axe-os@0.0.0 build
+> ng build --configuration=production && gzipper compress --verbose --gzip --gzip-level 9 ./dist/axe-os && node only-gzip.js
+
+- Generating browser application bundles (phase: setup)...
+✔ Browser application bundle generation complete.
+✔ Browser application bundle generation complete.
+- Copying assets...
+✔ Copying assets complete.
+- Generating index html...
+- Generating index html...
+2 rules skipped due to selector errors:
+  .form-floating>~label -> Did not expect successive traversals.
+  .form-floating>~label -> Did not expect successive traversals.
+✔ Index html generation complete.
+
+Initial chunk files           | Names              | Raw size | Estimated transfer size
+styles.60157847289987de.css   | styles             |  2.45 MB |                80.24 kB
+main.4d14b7d3c763e572.js      | main               |  1.80 MB |               382.23 kB
+polyfills.180f022a61085ac8.js | polyfills          | 34.80 kB |                11.35 kB
+runtime.3685bf7108c20c92.js   | runtime            |  2.89 kB |                 1.36 kB
+
+                              | Initial total      |  4.29 MB |               475.19 kB
+
+Lazy chunk files              | Names              | Raw size | Estimated transfer size
+203.17448aa9c8b14cae.js       | pages-pages-module |  1.09 MB |               117.72 kB
+236.da344675fd200ed6.js       | auth-auth-module   | 16.62 kB |                 3.35 kB
+
+Build at: 2026-12-03T14:30:46.390Z - Hash: c3dadd3716b7c6a4 - Time: 22779ms
+
+Warning: /workspace/nerdqx-fw/src/main/http_server/axe-os/node_modules/@nebular/eva-icons/fesm2022/nebular-eva-icons.mjs depends on 'eva-icons'. CommonJS or AMD dependencies can cause optimization bailouts.
+For more info see: https://angular.dev/tools/cli/build#configuring-commonjs-dependencies
+
+Warning: /workspace/nerdqx-fw/src/main/http_server/axe-os/node_modules/chartjs-adapter-moment/dist/chartjs-adapter-moment.esm.js depends on 'moment'. CommonJS or AMD dependencies can cause optimization bailouts.
+For more info see: https://angular.dev/tools/cli/build#configuring-commonjs-dependencies
+
+Warning: /workspace/nerdqx-fw/src/main/http_server/axe-os/src/app/@core/utils.ts/storage.service.ts depends on 'crypto-js'. CommonJS or AMD dependencies can cause optimization bailouts.
+For more info see: https://angular.dev/tools/cli/build#configuring-commonjs-dependencies
+
+Warning: /workspace/nerdqx-fw/src/main/http_server/axe-os/src/app/@core/utils.ts/storage.service.ts depends on 'secure-web-storage'. CommonJS or AMD dependencies can cause optimization bailouts.
+For more info see: https://angular.dev/tools/cli/build#configuring-commonjs-dependencies
+
+Warning: /workspace/nerdqx-fw/src/main/http_server/axe-os/src/environments/environment.prod.ts is part of the TypeScript compilation but it's unused.
+Add only entry points to the 'files' or 'include' properties in your tsconfig.
+
+
+gzipper: Compression GZIP | level: 9
+gzipper: Default output file format: [filename].[ext].[compressExt]
+gzipper: [7] Worker has started.
+gzipper: [8] Worker has started.
+gzipper: [2] Worker has started.
+gzipper: [3] Worker has started.
+gzipper: [1] Worker has started.
+gzipper: [4] Worker has started.
+gzipper: [6] Worker has started.
+gzipper: [5] Worker has started.
+gzipper: File assets/NerdHaxe-Gamma_dark.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 3.67 KB -> 3.47 KB 
+
+      Time: 11.269405ms
+gzipper: File assets/NerdHaxe-Gamma_light.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 3.67 KB -> 3.54 KB 
+
+      Time: 2.949819ms
+gzipper: File assets/NerdAxeGaia_dark.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 132.69 KB -> 132.48 KB 
+
+      Time: 14.913278ms
+gzipper: File assets/NerdOCTAXE+_dark.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 2.28 KB -> 2.12 KB 
+
+      Time: 4.734304ms
+gzipper: File assets/NerdOCTAXE+_light.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 3.01 KB -> 2.76 KB 
+
+      Time: 2.941532ms
+gzipper: File assets/NerdOCTAXE-Gamma_dark.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 2.41 KB -> 2.21 KB 
+
+      Time: 1.567831ms
+gzipper: File assets/NerdAxeGaia_light.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 132.69 KB -> 132.48 KB 
+
+      Time: 8.103018ms
+gzipper: File assets/NerdOCTAXE-Gamma_light.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 3.13 KB -> 2.88 KB 
+
+      Time: 1.212123ms
+gzipper: File assets/NerdAxeGamma_dark.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 3.11 KB -> 3.01 KB 
+
+      Time: 0.971374ms
+gzipper: File assets/NerdAxeGamma_light.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 4.1 KB -> 3.97 KB 
+
+      Time: 0.830659ms
+gzipper: File assets/NerdQAxe++_dark.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 2.79 KB -> 2.69 KB 
+
+      Time: 1.867185ms
+gzipper: File assets/NerdAxe_dark.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 3.11 KB -> 3.01 KB 
+
+      Time: 0.816581ms
+gzipper: File assets/NerdQAxe++_light.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 2.84 KB -> 2.78 KB 
+
+      Time: 0.961857ms
+gzipper: File assets/NerdAxe_light.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 4.1 KB -> 3.97 KB 
+
+      Time: 0.778978ms
+gzipper: File assets/NerdEKO_dark.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 3.94 KB -> 3.94 KB 
+
+      Time: 0.769923ms
+gzipper: File assets/NerdEKO_light.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 3.37 KB -> 3.29 KB 
+
+      Time: 0.752703ms
+gzipper: File assets/pools/ck-aupool.svg has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 1.67 KB -> 707 B 
+
+      Time: 6.32996ms
+gzipper: File assets/pools/ck-eupool.svg has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 1.67 KB -> 711 B 
+
+      Time: 1.074337ms
+gzipper: File favicon.ico has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 3.97 KB -> 3.95 KB 
+
+      Time: 5.94375ms
+gzipper: File assets/pools/ck-pool.svg has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 2.54 KB -> 962 B 
+
+      Time: 1.425009ms
+gzipper: File index.html has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 5.52 KB -> 1.98 KB 
+
+      Time: 1.47064ms
+gzipper: File assets/pools/default.svg has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 2.66 KB -> 1.09 KB 
+
+      Time: 0.869291ms
+gzipper: File assets/i18n/es.json has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 27.32 KB -> 8.62 KB 
+
+      Time: 8.246396ms
+gzipper: File assets/pools/public-pool.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 6.37 KB -> 5.9 KB 
+
+      Time: 2.972894ms
+gzipper: File assets/i18n/fr.json has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 27.84 KB -> 8.94 KB 
+
+      Time: 2.450031ms
+gzipper: File assets/pools/public.svg has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 1.54 KB -> 821 B 
+
+      Time: 0.937787ms
+gzipper: File assets/i18n/it.json has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 26.9 KB -> 8.38 KB 
+
+      Time: 2.306744ms
+gzipper: File assets/i18n/pl.json has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 27.19 KB -> 8.88 KB 
+
+      Time: 2.302181ms
+gzipper: File assets/hcukos/banner-header.jpg has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 7.63 KB -> 7.62 KB 
+
+      Time: 10.008304ms
+gzipper: File assets/i18n/ro.json has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 26.79 KB -> 8.52 KB 
+
+      Time: 2.792529ms
+gzipper: File assets/hcukos/banner.jpg has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 26.68 KB -> 26.64 KB 
+
+      Time: 2.316804ms
+gzipper: File assets/NerdQAxe+_dark.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 2.75 KB -> 2.65 KB 
+
+      Time: 8.222371ms
+gzipper: File assets/i18n/zh-CN.json has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 23.62 KB -> 8.32 KB 
+
+      Time: 3.126493ms
+gzipper: File assets/hcukos/ixtech-mark.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 25.59 KB -> 25.62 KB 
+
+      Time: 1.574264ms
+gzipper: File assets/open-sans-v40-latin-regular.woff2 has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 18.23 KB -> 18.26 KB 
+
+      Time: 1.34854ms
+gzipper: File assets/pools/umbrel.svg has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 198.88 KB -> 116.76 KB 
+
+      Time: 11.637612ms
+gzipper: File assets/NerdQAxe+_light.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 2.81 KB -> 2.72 KB 
+
+      Time: 1.662696ms
+gzipper: File assets/hcukos/lcd-splash-default.jpg has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 14.54 KB -> 14.08 KB 
+
+      Time: 1.494003ms
+gzipper: File assets/pools/bitronics.svg has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 2.72 KB -> 1.32 KB 
+
+      Time: 0.970923ms
+gzipper: File assets/x-logo.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 1.06 KB -> 1.08 KB 
+
+      Time: 0.994278ms
+gzipper: File assets/NerdQX_dark.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 2.65 KB -> 2.41 KB 
+
+      Time: 1.2523ms
+gzipper: File assets/NerdQX_light.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 2.68 KB -> 2.42 KB 
+
+      Time: 1.372819ms
+gzipper: File assets/hcukos/orbitron-xb.woff has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 6.55 KB -> 6.53 KB 
+
+      Time: 1.953876ms
+gzipper: File assets/PlebBase.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 7.29 KB -> 4.44 KB 
+
+      Time: 0.927976ms
+gzipper: File assets/i18n/da.json has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 25.61 KB -> 8.42 KB 
+
+      Time: 1.668416ms
+gzipper: File assets/PlebBase_dark.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 3.1 KB -> 3.12 KB 
+
+      Time: 0.675058ms
+gzipper: File assets/default_dark.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 96 B -> 114 B 
+
+      Time: 0.495973ms
+gzipper: File assets/default_light.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 96 B -> 114 B 
+
+      Time: 0.487916ms
+gzipper: File assets/i18n/de.json has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 27.06 KB -> 8.77 KB 
+
+      Time: 1.652668ms
+gzipper: File assets/i18n/en.json has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 24.8 KB -> 8.19 KB 
+
+      Time: 1.79719ms
+gzipper: File 203.17448aa9c8b14cae.js has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 1.04 MB -> 222.43 KB 
+
+      Time: 38.124105ms
+gzipper: File 236.da344675fd200ed6.js has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 16.23 KB -> 3.85 KB 
+
+      Time: 1.296452ms
+gzipper: File 3rdpartylicenses.txt has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 38.39 KB -> 5.62 KB 
+
+      Time: 1.295111ms
+gzipper: File NerdOS.8a0732414b2d10eb.svg has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 4.27 KB -> 1.07 KB 
+
+      Time: 0.762801ms
+gzipper: File assets/Bitronics.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 19.21 KB -> 18.79 KB 
+
+      Time: 1.498707ms
+gzipper: File assets/Bitronics_dark.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 14.83 KB -> 14.83 KB 
+
+      Time: 1.026988ms
+gzipper: File assets/IxTech.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 10.57 KB -> 7.77 KB 
+
+      Time: 0.769403ms
+gzipper: File assets/IxTech_dark.png has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 6.18 KB -> 6.2 KB 
+
+      Time: 0.751306ms
+gzipper: File main.4d14b7d3c763e572.js has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 1.71 MB -> 462.08 KB 
+
+      Time: 71.839169ms
+gzipper: File polyfills.180f022a61085ac8.js has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 33.98 KB -> 12.24 KB 
+
+      Time: 2.071303ms
+gzipper: File runtime.3685bf7108c20c92.js has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 2.82 KB -> 1.5 KB 
+
+      Time: 0.709478ms
+gzipper: File styles.60157847289987de.css has been compressed. 
+
+      Algorithm: GZIP 
+
+      Size: 2.34 MB -> 222.77 KB 
+
+      Time: 76.116815ms
+gzipper: 62 files have been compressed. (318.503741ms)
+Removed file: dist/axe-os/236.da344675fd200ed6.js
+Removed file: dist/axe-os/3rdpartylicenses.txt
+Removed file: dist/axe-os/NerdOS.8a0732414b2d10eb.svg
+Removed file: dist/axe-os/favicon.ico
+Removed file: dist/axe-os/index.html
+Removed file: dist/axe-os/polyfills.180f022a61085ac8.js
+Removed file: dist/axe-os/runtime.3685bf7108c20c92.js
+Removed file: dist/axe-os/203.17448aa9c8b14cae.js
+Removed file: dist/axe-os/main.4d14b7d3c763e572.js
+Removed file: dist/axe-os/styles.60157847289987de.css
+EXIT 0

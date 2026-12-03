@@ -307,3 +307,11 @@ $hc-navy-2: #13294b;
 .hc-form-row { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; margin: .45rem 0; }
 .hc-form-row > label { min-width: 11rem; color: $hc-gold; font-size: .85rem; }
 .hc-url { min-width: 22rem; flex: 1; }
+
+/* beta6 */
+.hcd-tab-coin { font-style: normal; font-size: .62rem; opacity: .7; margin-left: .3rem; letter-spacing: .03em; }
+.hc-select { background: rgba(3, 23, 54, .8); color: #f6f5f5; border: 1px solid rgba(246, 245, 245, .25); border-radius: 4px; padding: .15rem .3rem; font-size: .8rem; }
+.hc-warn { margin-top: .6rem; padding: .5rem .7rem; border: 1px solid #f2a31b; border-radius: 6px; background: rgba(242, 163, 27, .1); font-size: .8rem;
+  code { color: #f2a31b; } }
+.hc-logo-prev { display: block; background: #0b1f3f; border: 1px solid rgba(211, 160, 73, .5); border-radius: 6px; image-rendering: auto; }
+.hc-logo-prev-header { background: #031736; max-height: 56px; max-width: 100%; padding: 4px; }

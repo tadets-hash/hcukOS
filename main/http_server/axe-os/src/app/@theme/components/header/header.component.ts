@@ -1,3 +1,4 @@
+import { HttpClient } from '@angular/common/http';
 import { Component, OnDestroy, OnInit, TemplateRef, inject } from '@angular/core';
 import { NbDialogService, NbMediaBreakpointsService, NbMenuService, NbSidebarService, NbThemeService } from '@nebular/theme';
 import { LayoutService } from '../../../@core/utils.ts';
@@ -53,13 +54,26 @@ export class HeaderComponent implements OnInit, OnDestroy {
     private layoutService: LayoutService,
     private breakpointService: NbMediaBreakpointsService,
     private infoService: SystemService,
-    private dialogService: NbDialogService
+    private dialogService: NbDialogService,
+    private http: HttpClient
   ) {
     this.setPlaceholderLogo();
   }
 
+  /** beta6: custom header logo (uploaded under Settings); null = the default HashChaserUK banner */
+  headerLogoSrc: string | null = null;
+  private onHeaderLogo = (e: Event) => {
+    const key = (e as CustomEvent).detail;
+    this.headerLogoSrc = key ? '/api/v2/hc/logo/header?v=' + key : null;
+  };
+
   ngOnInit() {
     this.loadSidebarStateFromLocalStorage();
+    window.addEventListener('hc-header-logo', this.onHeaderLogo);
+    this.http.get<any>('/api/v2/hc/splash').subscribe({
+      next: r => { if (r?.logos?.headerCustom) this.headerLogoSrc = '/api/v2/hc/logo/header?v=' + r.logos.headerKey; },
+      error: () => {},
+    });
 
     // Responsive behavior
     const { xl } = this.breakpointService.getBreakpointsMap();
@@ -163,6 +177,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    window.removeEventListener('hc-header-logo', this.onHeaderLogo);
     this.destroy$.next();
     this.destroy$.complete();
   }

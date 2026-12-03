@@ -4,7 +4,7 @@
 // Shown on the stock dashboard while the multi-pool manager is running.
 import { Component, EventEmitter, Input, OnDestroy, OnInit, Output } from '@angular/core';
 import { Subscription, catchError, interval, of, startWith, switchMap } from 'rxjs';
-import { HcPoolStatus, HcService, HcStatus, HcTemplate, SPLIT_COLORS, STATUS_LABEL, formatGh, formatUptime, satToBtc } from './hc.service';
+import { HcPoolStatus, HcService, HcStatus, HcTemplate, SPLIT_COLORS, STATUS_LABEL, formatGh, formatUptime, satToBtc, unitsToCoin } from './hc.service';
 
 @Component({
   selector: 'hc-dashboard',
@@ -61,11 +61,11 @@ export class HcDashboardComponent implements OnInit, OnDestroy {
   get pools(): HcPoolStatus[] { return (this.status?.pools || []).filter(p => p.connection > 0); }
 
   /** one tab per pool in use (P1-P6), template or not */
-  get tplTabs(): { pool: number; valid: boolean }[] {
+  get tplTabs(): { pool: number; valid: boolean; coin: string }[] {
     const seen = new Map<number, boolean>();
     for (const p of this.pools) seen.set(p.pool, false);
     for (const t of this.templates) if (t.pool >= 1 && t.pool <= 6 && (seen.has(t.pool) || t.valid)) seen.set(t.pool, (seen.get(t.pool) || false) || t.valid);
-    return Array.from(seen.entries()).sort((a, b) => a[0] - b[0]).map(([pool, valid]) => ({ pool, valid }));
+    return Array.from(seen.entries()).sort((a, b) => a[0] - b[0]).map(([pool, valid]) => ({ pool, valid, coin: this.coinOf(pool) }));
   }
   get tpl(): HcTemplate | undefined { return this.templates.find(t => t.pool === this.tplSel && t.valid); }
 
@@ -95,6 +95,9 @@ export class HcDashboardComponent implements OnInit, OnDestroy {
   ghValue(gh?: number): string { const g = gh || 0; return g >= 1000 ? (g / 1000).toFixed(2) : g.toFixed(0); }
   ghUnit(gh?: number): string { return (gh || 0) >= 1000 ? 'TH/s' : 'GH/s'; }
   btc(sat?: number): string { return satToBtc(sat); }
+  /** beta6: amounts in the coin of the selected pool (BTC 1e8 units, XEC 100, PPC 1e6) */
+  coinOf(pool: number): string { return this.pools.find(p => p.pool === pool)?.coin || this.templates.find(t => t.pool === pool)?.coin || '?'; }
+  amt(units?: number): string { return unitsToCoin(units, this.tpl?.unitsPerCoin || 1e8); }
   uptime(s?: number): string { return formatUptime(s); }
   /** "witness commitment aa21a9ed1234..." -> main "aa21a9ed1234…" + note */
   opMain(l?: string): string {

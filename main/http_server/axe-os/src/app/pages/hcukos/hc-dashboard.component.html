@@ -93,7 +93,7 @@
         <div class="hcd-label">Block template</div>
         <div class="hcd-tabs">
           <button type="button" class="hcd-tab" *ngFor="let t of tplTabs" [class.on]="t.pool === tplSel" [class.hcd-tab-none]="!t.valid"
-                  [style.--pc]="color(t.pool)" (click)="tplSel = t.pool" [title]="'P' + t.pool + (poolNames[t.pool] ? ' · ' + poolNames[t.pool] : '')"><i></i>P{{ t.pool }}</button>
+                  [style.--pc]="color(t.pool)" (click)="tplSel = t.pool" [title]="'P' + t.pool + (poolNames[t.pool] ? ' · ' + poolNames[t.pool] : '')"><i></i>P{{ t.pool }}<em class="hcd-tab-coin">{{ t.coin }}</em></button>
         </div>
       </div>
       <ng-container *ngIf="tpl as t; else noTpl">
@@ -104,7 +104,7 @@
           </div>
           <div>
             <div class="hcd-tmpl-k">Reward with fees</div>
-            <div class="hcd-tmpl-v" [title]="t.outputs + ' outputs'">{{ btc(t.rewardSat) }}<small>BTC</small></div>
+            <div class="hcd-tmpl-v" [title]="t.outputs + ' outputs'">{{ amt(t.rewardSat) }}<small [title]="'detected from: ' + (t.coinSource || '—')">{{ t.coin || '?' }}</small></div>
           </div>
           <div class="full">
             <div class="hcd-tmpl-k">Coinbase message</div>
@@ -114,14 +114,14 @@
             <div class="hcd-tmpl-k">Payout<span class="hcd-tmpl-kk" *ngIf="t.payoutType"> · {{ t.payoutType }}</span><span class="hcd-tmpl-kk" *ngIf="(t.outputs || 0) > 1"> · largest of {{ t.outputs }} outputs</span></div>
             <div class="hcd-out">
               <span class="addr">{{ t.payoutAddr || (t.payoutType === 'p2pk' ? 'bare public key' : '—') }}</span>
-              <span class="amt">{{ btc(t.payoutSat) }}<small>BTC</small></span>
+              <span class="amt">{{ amt(t.payoutSat) }}<small>{{ t.coin || '?' }}</small></span>
             </div>
           </div>
           <div class="full" *ngIf="t.opReturns">
             <div class="hcd-tmpl-k">OP_RETURN<span class="hcd-tmpl-kk" *ngIf="(t.opReturns || 0) > 1"> · first of {{ t.opReturns }}</span></div>
             <div class="hcd-out">
               <span class="addr" [title]="t.opReturn || ''">{{ opMain(t.opReturn) }}<span class="note" *ngIf="opNote(t.opReturn)">{{ opNote(t.opReturn) }}</span></span>
-              <span class="amt amt-plain">{{ (t.opReturnSat || 0) === 0 ? '0' : btc(t.opReturnSat) }} BTC</span>
+              <span class="amt amt-plain">{{ (t.opReturnSat || 0) === 0 ? '0' : amt(t.opReturnSat) }} {{ t.coin || '?' }}</span>
             </div>
           </div>
         </div>

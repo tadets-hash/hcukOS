@@ -16,25 +16,11 @@ static const char *TAG = "hc_logo";
 
 namespace hc {
 
-static const uint32_t LOGO_BASE = 0xFB7000; // right after the 5 splash slots (0xF30000 + 5 * 0x1B000)
-static const uint32_t HOME_SIZE = 0x5000;   // 5 sectors
-static const uint32_t HEADER_SIZE = 0x8000; // 8 sectors
-static const uint32_t LMAGIC = 0x474C4348;  // 'HCLG'
+static const uint32_t HDR = LOGO_HDR_SIZE;
+static const uint32_t LMAGIC = LOGO_MAGIC;
 
-struct LogoHdr {
-    uint32_t magic;
-    uint32_t version;
-    uint32_t kind;
-    uint32_t len;
-    uint32_t crc;
-    char mime[16];
-    uint32_t reserved[3];
-};
-static_assert(sizeof(LogoHdr) == 48, "logo header size");
-static const uint32_t HDR = 48;
-
-static uint32_t base(int kind) { return kind == LOGO_HOME ? LOGO_BASE : LOGO_BASE + HOME_SIZE; }
-static uint32_t area(int kind) { return kind == LOGO_HOME ? HOME_SIZE : HEADER_SIZE; }
+static uint32_t base(int kind) { return logoAreaBase(kind); }
+static uint32_t area(int kind) { return logoAreaSize(kind); }
 static size_t maxLen(int kind) { return kind == LOGO_HOME ? LOGO_HOME_BYTES : LOGO_HEADER_MAX; }
 
 static bool readHdr(int kind, LogoHdr &h)
@@ -84,48 +70,68 @@ bool logoDelete(int kind)
     return ok;
 }
 
-bool logoSave(int kind, const uint8_t *data, size_t len, const char *mime)
+const char *logoSaveError(int code)
 {
-    if ((kind != LOGO_HOME && kind != LOGO_HEADER) || !splashSupported() || !data || len == 0 || len > maxLen(kind)) return false;
-    if (kind == LOGO_HOME && len != LOGO_HOME_BYTES) return false;
+    switch (code) {
+    case LOGO_SAVE_OK: return "ok";
+    case LOGO_SAVE_BAD_ARG: return "invalid logo";
+    case LOGO_SAVE_NO_FLASH: return "flash too small for custom logos";
+    case LOGO_SAVE_NOMEM: return "out of memory";
+    case LOGO_SAVE_ERASE: return "flash erase failed";
+    case LOGO_SAVE_WRITE: return "flash write failed";
+    case LOGO_SAVE_VERIFY: return "flash verify failed (read-back or CRC mismatch)";
+    default: return "save failed";
+    }
+}
+
+int logoSave(int kind, const uint8_t *data, size_t len, const char *mime, const char **err)
+{
+    if (err) *err = nullptr;
+    auto fail = [&](int code) {
+        if (err) *err = logoSaveError(code);
+        return code;
+    };
+    if ((kind != LOGO_HOME && kind != LOGO_HEADER) || !data || len == 0 || len > maxLen(kind))
+        return fail(LOGO_SAVE_BAD_ARG);
+    if (kind == LOGO_HOME && len != LOGO_HOME_BYTES) return fail(LOGO_SAVE_BAD_ARG);
+    if (!splashSupported()) return fail(LOGO_SAVE_NO_FLASH);
+
     uint8_t *bounce = (uint8_t *) heap_caps_malloc(4096, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (!bounce) return false;
-    bool ok = esp_flash_erase_region(esp_flash_default_chip, base(kind), area(kind)) == ESP_OK;
-    uint32_t crc = 0;
-    for (size_t off = 0; ok && off < len; off += 4096) {
-        size_t n = len - off < 4096 ? len - off : 4096;
-        memcpy(bounce, data + off, n);
-        crc = esp_rom_crc32_le(crc, bounce, n);
-        ok = esp_flash_write(esp_flash_default_chip, bounce, base(kind) + HDR + off, n) == ESP_OK;
-    }
-    if (ok) {
-        LogoHdr h;
-        memset(&h, 0xff, sizeof(h));
-        h.magic = LMAGIC;
-        h.version = 1;
-        h.kind = (uint32_t) kind;
-        h.len = (uint32_t) len;
-        h.crc = crc;
-        memset(h.mime, 0, sizeof(h.mime));
-        snprintf(h.mime, sizeof(h.mime), "%s", mime ? mime : "");
-        ok = esp_flash_write(esp_flash_default_chip, &h, base(kind), sizeof(h)) == ESP_OK; // last
-    }
-    // verify
-    uint32_t c = 0;
-    for (size_t off = 0; ok && off < len; off += 4096) {
-        size_t n = len - off < 4096 ? len - off : 4096;
-        ok = esp_flash_read(esp_flash_default_chip, bounce, base(kind) + HDR + off, n) == ESP_OK;
-        c = esp_rom_crc32_le(c, bounce, n);
-    }
+    if (!bounce) return fail(LOGO_SAVE_NOMEM);
+
+    const uint32_t b = base(kind);
+    int rc = logoCommitAndVerify(
+        bounce, 4096, data, len, kind, mime,
+        [](uint32_t c, const uint8_t *p, size_t n) { return esp_rom_crc32_le(c, p, n); },
+        [b](uint32_t off, uint32_t sz) {
+            return esp_flash_erase_region(esp_flash_default_chip, b + off, sz) == ESP_OK;
+        },
+        [b](uint32_t off, const uint8_t *p, size_t n) {
+            return esp_flash_write(esp_flash_default_chip, p, b + off, n) == ESP_OK;
+        },
+        [b](uint32_t off, uint8_t *p, size_t n) {
+            return esp_flash_read(esp_flash_default_chip, p, b + off, n) == ESP_OK;
+        });
+
     heap_caps_free(bounce);
-    ok = ok && c == crc && logoValid(kind);
-    if (!ok) {
-        ESP_LOGE(TAG, "logo %d save failed", kind);
+
+    int code = LOGO_SAVE_OK;
+    if (rc == -1) code = LOGO_SAVE_BAD_ARG;
+    else if (rc == -2) code = LOGO_SAVE_ERASE;
+    else if (rc == -3) code = LOGO_SAVE_WRITE;
+    else if (rc == -4) code = LOGO_SAVE_VERIFY;
+    else if (rc != 0) code = LOGO_SAVE_VERIFY;
+
+    if (code == LOGO_SAVE_OK && !logoValid(kind)) code = LOGO_SAVE_VERIFY;
+
+    if (code != LOGO_SAVE_OK) {
+        ESP_LOGE(TAG, "logo %d save failed: %s", kind, logoSaveError(code));
         logoDelete(kind);
-    } else if (kind == LOGO_HOME) {
-        logoRuntimeDirty();
+        if (err) *err = logoSaveError(code);
+        return code;
     }
-    return ok;
+    if (kind == LOGO_HOME) logoRuntimeDirty();
+    return LOGO_SAVE_OK;
 }
 
 // ------------------------------------------------------------------ LCD runtime image

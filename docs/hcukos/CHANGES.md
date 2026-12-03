@@ -1,4 +1,4 @@
-# hcukOS v1.1.3-hc.beta6.1 (NerdQX): changes
+# hcukOS v1.0.0-alpha.1 (NerdQX): changes
 
 Fix: **pool Name labels** (and the new Coin setting) now survive a restart.
 
@@ -8,7 +8,13 @@ Fix: **pool Name labels** (and the new Coin setting) now survive a restart.
 
 - **Best Shares chart:** the orange 31-day bar graph now has a clear title ("Best share each day"), a one-line explanation, a y-axis labelled **Difficulty** with units (e.g. 5M, 10M), dated x-axis ticks (Europe/London), a legend (daily best / highest day / no share), and a hover tooltip with difficulty, time, worker and pool. Bars cover the last 31 calendar days (empty days are shown). The plot is 176 px high, not a full-width hero chart.
 
-Base: hcukOS v1.1.3-hc.beta6. Version string: `hcukOS v1.1.3-hc.beta6.1`. Branch `hashchaser-beta6.1`.
+- **LCD Home logo:** uploading a custom logo reported "saved" in the web UI, but the LCD logo box never changed (including after a reboot). Root cause: the Home box preferred the splash "logo tile" slideshow whenever any splash images were stored (that option is on by default). The upload itself could succeed and stay in flash, but the running Home screen kept showing the thumbs — or the HashChaserUK default if those were what you already saw. A custom Home logo now always wins in that box; the logo-tile slideshow is used only when the Home logo is still the default. The upload also read-back-checks the stored bytes (CRC plus a header check) and returns a real error if the flash write did not stick. The web UI only says "saved" after that check, and re-reads the stored image to confirm it matches.
+
+- **Web header logo:** uses the same flash write/verify path. The header upload that already worked is unchanged in the web UI (it still reloads the banner from the miner after a successful save). A failure now shows the flash error instead of a generic "save failed".
+
+- **Factory-reset image:** the usual factory bin ended at `0xF12000`, so it wiped NVS (WiFi / pools) but left splash images and both logos in place. The factory-reset package is a single image flashed at `0x0` that also blanks `0xF30000`–`0xFC4000` (splash slots, LCD Home logo at `0xFB7000`, web header logo at `0xFBC000`). See `FLASHING-FACTORY.md`. Those areas are now declared as the `hc_media` data partition.
+
+Base: hcukOS v1.1.3-hc.beta6 (the beta6.1 fixes). Version string: `hcukOS v1.0.0-alpha.1`. Branch `hashchaser-v1.0.0-alpha.1`. Tag `hcukos-v1.0.0-alpha.1`. This is the first public alpha of hcukOS; it is built from the NerdOS / ESP-Miner-NerdQAxePlus v1.1.3-rc.1 line, not a downgrade from beta6.
 
 ---
 

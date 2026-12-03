@@ -1,12 +1,13 @@
-# hcukOS beta6.1: hardware test checklist (NerdQX)
+# hcukOS v1.0.0-alpha.1: hardware test checklist (NerdQX)
 
-OTA from beta6 the usual way (`www.bin` then `esp-miner-NerdQX.bin`). System should show `hcukOS v1.1.3-hc.beta6.1`.
+OTA from beta6 the usual way (`www.bin` then `esp-miner-NerdQX.bin`). System should show `hcukOS v1.0.0-alpha.1`.
 
 ## Verified on the build box
-- Firmware build clean (ESP-IDF 5.3.6). App **4,032,336 B**, **161,968 B (3.86 %) free** in the 4 MB slot (beta6 was 3.91 %).
-- www.bin: 3 MB image; web content **2,616,866 B (83.2 %)** of the partition.
+- Firmware build clean (ESP-IDF 5.3.6). App **4,033,408 B**, **160,896 B (3.84 %) free** in the 4 MB slot.
+- www.bin: 3 MB image; web content **2,630,984 B (83.6 %)** of the partition.
 - DIRAM 154,915 B (45.33 %), IRAM 16,383/16,384 — unchanged from beta6.
-- Host tests: core 37, beta2 81, beta3 32, beta4 71, lock order OK, beta5 212, beta6 151, **beta6.1 87**: all pass.
+- Host tests: core 37, beta2 81, beta3 32, beta4 71, lock order OK, beta5 212, beta6 151, **beta6.1 129**: all pass (logo layout, read-back CRC, and Home-box priority included).
+- Factory-reset image covers `0x0` through `0xFC4000`. NVS at `0x9000` and both logo areas (`0xFB7000`, `0xFBC000`) are blank (`0xFF`).
 
 
 ## Best Shares chart
@@ -19,7 +20,19 @@ OTA from beta6 the usual way (`www.bin` then `esp-miner-NerdQX.bin`). System sho
 - [ ] Change a host or worker as well, Save, restart: host/worker and the names all stay. This checks that other pool settings still persist.
 - [ ] After Save, no red toast about flash / NVS.
 
-Also re-check the beta6 items if you have time (coin `?`, reset history vs all-time, apply splash, logos, worker warning).
+## LCD Home logo (the bug)
+- [ ] Splash Images: if "Show my images in the logo tile" is ticked and at least one splash image is stored, upload a clearly different LCD Home logo. The Home box should change to your logo within a few seconds (no reboot). It must not keep rotating the splash thumbs.
+- [ ] Reboot: the custom Home logo is still in the box. The web card badge says "custom" and the preview matches what you uploaded.
+- [ ] Reset to HashChaserUK: the default logo returns. If logo-tile is still on and splash images exist, the thumbs may resume in the box after that.
+- [ ] A failed flash write must show a red error, not "Home logo saved".
+
+## Web header logo (must still work)
+- [ ] Settings → Custom header logo: upload a picture. The banner at the top changes at once, survives a reload and a reboot, and Reset brings HashChaserUK back.
+
+## Factory-reset package
+- [ ] Follow `FLASHING-FACTORY.md` (one row at `0x0` only). After the flash the miner is in AP mode. WiFi, pools, names, the LCD Home logo and the web header logo are gone (defaults). Re-enter WiFi and pools on the AP setup.
+
+Also re-check the beta6 items if you have time (coin `?`, reset history vs all-time, apply splash, worker warning).
 
 
 ---

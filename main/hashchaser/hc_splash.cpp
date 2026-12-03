@@ -1,6 +1,7 @@
 // hcukOS beta2 - custom LCD boot splash images
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hc_splash.h"
+#include "hc_logo_fmt.h"
 #include "hc_guard.h"
 
 #include <string.h>
@@ -47,7 +48,8 @@ bool splashSupported()
     if (s_supported < 0) {
         uint32_t size = 0;
         esp_flash_get_size(esp_flash_default_chip, &size);
-        uint32_t end = SPLASH_BASE + SPLASH_MAX * SPLASH_SLOT_SIZE;
+        // splash slots + home logo + header logo (0xF30000 .. 0xFC4000)
+        uint32_t end = LOGO_FLASH_END;
         s_supported = (size >= end) ? 1 : 0;
         if (!s_supported) ESP_LOGW(TAG, "flash too small (%lu bytes), custom splash disabled", (unsigned long) size);
     }

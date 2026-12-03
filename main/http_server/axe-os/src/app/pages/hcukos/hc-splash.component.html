@@ -61,7 +61,8 @@
       <p class="hc-hint">
         Your images can also show while the miner runs: as an image screen in the button cycle (it rotates through
         your stored images), as a slideshow after the home screen has been left alone, and as a small rotating tile in
-        the logo area of the hcukOS home screen. Changes apply within a few seconds, no restart needed.
+        the logo area of the hcukOS home screen (only while there is no custom Home logo; a custom Home logo always
+        takes that box). Changes apply within a few seconds, no restart needed.
         <span *ngIf="info?.running">Images loaded on the LCD: <b>{{ info?.running?.loaded }}</b>.</span>
       </p>
       <div class="form-row">

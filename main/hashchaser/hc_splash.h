@@ -1,8 +1,7 @@
 // hcukOS beta2 - custom LCD boot splash images
 // Raw RGB565 (big-endian, same byte order as the theme images) 320x170 frames are stored in the
-// unpartitioned flash tail after the coredump partition (0xF30000..0xFB7000 on 16MB flash).
-// The partition table is not touched, so OTA from stock / beta1 keeps working and OTA updates
-// (app or www) never overwrite the images.
+// hc_media flash region after the coredump partition (0xF30000..0xFB7000 on 16MB flash, then logos).
+// App and www OTA never overwrite the images. Factory images declare this as the hc_media partition.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 

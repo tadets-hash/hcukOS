@@ -1,8 +1,8 @@
-// hcukOS beta6 - user logos stored in the unpartitioned flash tail after the splash images:
+// hcukOS beta6 - user logos stored after the splash images in the hc_media region:
 //   HOME   = LCD home screen logo box, raw RGB565 big-endian 104x76 (15,808 bytes)
-//   HEADER = web dashboard header banner, a PNG / JPEG / WebP / SVG file (<= 30,000 bytes)
-// Same approach as the splash images: the partition table is not touched, OTA never overwrites them,
-// the header (with CRC) is written last so an interrupted upload leaves nothing valid.
+//   HEADER = web dashboard header banner, a PNG / JPEG / WebP / GIF file (<= 30,000 bytes)
+// Header (with CRC) is written last so an interrupted upload leaves nothing valid.
+// Upload is erase + write + read-back CRC; a failure is reported to the caller, not "ok".
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include "ArduinoJson.h"
 #include "lvgl.h"
+#include "hc_logo_fmt.h"
 
 namespace hc {
 
@@ -19,7 +20,19 @@ static const size_t LOGO_HOME_BYTES = (size_t) LOGO_HOME_W * LOGO_HOME_H * 2;
 static const size_t LOGO_HEADER_MAX = 30000;
 enum LogoKind { LOGO_HOME = 0, LOGO_HEADER = 1 };
 
-bool logoSave(int kind, const uint8_t *data, size_t len, const char *mime); // erase + write + verify
+enum LogoSaveResult {
+    LOGO_SAVE_OK = 0,
+    LOGO_SAVE_BAD_ARG = 1,
+    LOGO_SAVE_NO_FLASH = 2,
+    LOGO_SAVE_NOMEM = 3,
+    LOGO_SAVE_ERASE = 4,
+    LOGO_SAVE_WRITE = 5,
+    LOGO_SAVE_VERIFY = 6,
+};
+
+// erase + write + read-back CRC. On failure *err (if passed) is a short static string.
+int logoSave(int kind, const uint8_t *data, size_t len, const char *mime, const char **err = nullptr);
+const char *logoSaveError(int code);
 bool logoDelete(int kind);
 bool logoValid(int kind);
 size_t logoLen(int kind);

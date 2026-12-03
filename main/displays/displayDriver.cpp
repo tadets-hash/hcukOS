@@ -1514,7 +1514,9 @@ void DisplayDriver::hcLvglService(int64_t now)
     if (genChanged || logoDue) {
         m_hcSplGen = gen;
         m_hcLogoNextUs = now + (int64_t) m_hcRunSec * 1000000LL;
-        if (m_hcLogoTile && nImg > 0) {
+        // A custom LCD Home logo always wins over the splash "logo tile" slideshow.
+        // Before beta6.1 the rotating thumbs hid a successfully uploaded home logo.
+        if (m_hcLogoTile && nImg > 0 && !hc::logoHomeImage()) {
             m_hcLogoIdx = (m_hcLogoIdx + (genChanged ? 0 : 1)) % nImg;
             m_hc->setLogo(hc::splashRuntimeThumb(m_hcLogoIdx));
         } else {

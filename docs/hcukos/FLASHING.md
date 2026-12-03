@@ -1,15 +1,16 @@
-# Flashing hcukOS v1.1.3-hc.beta6.1 on a NerdQX
+# Flashing hcukOS v1.0.0-alpha.1 on a NerdQX
 
 | File | Use |
 |---|---|
 | `www.bin` | Web UI. Web update (upload this first), or USB at `0x410000` |
 | `esp-miner-NerdQX.bin` | Firmware (app). Web update (the stock uploader needs this exact name), or USB at `0x10000` |
-| `hcukOS-v1.1.3-hc.beta6.1-NERDQX-factory.bin` | Full image for USB at `0x0` only (bootloader + partition table + app + web + blank otadata). **Wipes settings** |
+| `hcukOS-v1.0.0-alpha.1-NERDQX-factory-reset.bin` | Full factory-reset image for USB at `0x0` only. **Wipes settings, splash images, and both custom logos.** Step-by-step: `FLASHING-FACTORY.md` |
 | `otadata-blank.bin` | 8 KB of 0xFF, for USB at `0xF10000` (only with the keep-settings USB method) |
+| `FLASHING-FACTORY.md` | How to flash the factory-reset image in esptool-js (one row at `0x0`) |
 | `SHA256SUMS` | Check the files first: `sha256sum -c SHA256SUMS` |
 
-The partition table is the same as stock, beta3 and beta4: nvs 0x9000, factory 0x10000 (4M), www 0x410000 (3M), ota_0 0x710000,
-ota_1 0xB10000, otadata 0xF10000, coredump 0xF12000, plus splash images at 0xF30000 and, new in beta6, the logo areas at 0xFB7000 (home, 20 KB) and 0xFBC000 (header, 32 KB), all outside the table.
+The partition table matches stock through the coredump: nvs 0x9000, factory 0x10000 (4M), www 0x410000 (3M), ota_0 0x710000,
+ota_1 0xB10000, otadata 0xF10000, coredump 0xF12000. Splash images (0xF30000) and the logo areas (home 0xFB7000, header 0xFBC000, ending 0xFC4000) are now declared as the `hc_media` data partition. App and www OTA never touch that region.
 
 ## A) Recommended for this beta: web update (keeps all settings)
 This also tests the OTA path. If it goes wrong, USB (B) always recovers it.
@@ -20,21 +21,16 @@ This also tests the OTA path. If it goes wrong, USB (B) always recovers it.
 3. Same card → *Manual firmware update* → **Browse** → `esp-miner-NerdQX.bin` → **Flash**. The miner writes the next OTA slot,
    switches to it and restarts.
 4. **If it reports success but doesn't restart within about 30 s, power-cycle it.** The new firmware is already selected.
-5. Open the web UI again (allow about 30–60 s). **System** should show `hcukOS v1.1.3-hc.beta6.1`.
+5. Open the web UI again (allow about 30–60 s). **System** should show `hcukOS v1.0.0-alpha.1`.
 
-What's kept: WiFi, pools, multi-pool settings, schedules, stats, Best Shares history and uploaded splash images.
-OTA only writes the www partition and the inactive app slot. NVS (0x9000) and the splash area are never touched.
+What's kept: WiFi, pools, multi-pool settings, schedules, stats, Best Shares history, uploaded splash images, and custom logos.
+OTA only writes the www partition and the inactive app slot. NVS (0x9000) and the `hc_media` region (splash + logos) are never touched.
 The OTA endpoints `/api/system/OTA` and `/api/system/OTAWWW` are unchanged from stock and beta4. Between step 2 and step 3 the new web UI runs on beta5 firmware: the Coin dropdowns, logo cards and reset-all-time button will not work until step 3. That is expected.
 
-## B) USB fallback: one row, full factory image (wipes WiFi / pools / stats)
-Use Chrome or Edge on a PC (Web Serial).
-1. Connect the miner by USB-C and open https://espressif.github.io/esptool-js/
-2. **Program**: baud **921600** (115200 if it fails) → **Connect** → pick the ESP32-S3 port.
-   If it doesn't connect: unplug, hold **BOOT**, plug in, release, then Connect again.
-3. Add **one** row only: `0x0` → `hcukOS-v1.1.3-hc.beta6.1-NERDQX-factory.bin` → **Program**. Do not press "Erase Flash".
-4. Power-cycle. The miner starts in AP mode for WiFi setup (settings were wiped).
+## B) USB factory-reset: one row at 0x0 (wipes WiFi, pools, splash images and logos)
+This is the clean-install path. Follow the full steps in **`FLASHING-FACTORY.md`**: in esptool-js, clear every other row, add a single row at `0x0` pointing at `hcukOS-v1.0.0-alpha.1-NERDQX-factory-reset.bin`, Program, then power-cycle. The miner starts in AP mode. Re-enter WiFi and all pool settings.
 
-Command line: `esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 921600 write_flash 0x0 hcukOS-v1.1.3-hc.beta6.1-NERDQX-factory.bin`
+This image also blanks NVS (`0x9000`) and the logo/splash region through `0xFC4000`. You do not need a separate Erase Flash step.
 
 USB that keeps settings (three rows instead of one): `0x10000` → `esp-miner-NerdQX.bin`, `0xF10000` → `otadata-blank.bin`,
 `0x410000` → `www.bin`.
@@ -61,9 +57,10 @@ Beta firmware: stay near the miner for the first run of any schedule that raises
 
 ## New in beta6 that matters for flashing
 - Per-pool coin is **Auto** after the update. Check each pool's tab in Dashboard → Block template: a pool showing `?` needs the coin set by hand on the Pools page.
-- Uploaded logos (LCD home logo, web header logo) are stored in flash areas after the splash images. They survive OTA, and the factory image does not overwrite them either (it ends before 0xF30000). Use the Reset buttons to remove them.
+- Uploaded logos (LCD home logo, web header logo) are stored in the `hc_media` region after the splash images. They survive OTA. To wipe them along with settings, use the factory-reset image (`FLASHING-FACTORY.md`). The Reset buttons on the web UI also remove an individual logo without a full flash.
 - Take a Settings backup after flashing (System → Settings backup). The per-pool coin is included; the logos are not.
 
 ## New in beta6.1 that matters for flashing
-- This is a small fix on top of beta6 (pool Name and Coin now survive a restart). Flash the same way: `www.bin` then `esp-miner-NerdQX.bin`. Settings are kept.
+- This is a small fix on top of beta6 (pool Name and Coin now survive a restart; Best Shares chart labels; LCD Home logo actually appears in the box). Flash the same way for an update that keeps settings: `www.bin` then `esp-miner-NerdQX.bin`.
 - On the first boot, leftover pre-migration NVS keys in the `main` namespace are deleted (the live settings stay in the `json_cfg` blob). That only frees space; your pools and WiFi are not cleared.
+- A full wipe (settings + logos + splash images) uses the factory-reset image. See `FLASHING-FACTORY.md`.

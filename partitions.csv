@@ -7,4 +7,7 @@ www,         data, spiffs,    0x410000,  3M
 ota_0,       app,  ota_0,     0x710000,  4M
 ota_1,       app,  ota_1,     0xb10000,  4M
 otadata,     data, ota,       0xf10000,  8k
-coredump,    data, coredump,          ,  64K
+coredump,    data, coredump,  0xf12000,  64K
+# custom splash (5 slots at 0xF30000) + LCD home logo (0xFB7000) + web header logo (0xFBC000).
+# Hardcoded in hc_splash.h / hc_logo_fmt.h. App and www OTA never touch this region.
+hc_media,    data, 0x40,      0xF30000,  0x94000

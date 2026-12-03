@@ -166,11 +166,18 @@ static esp_err_t receiveLogo(httpd_req_t *req, int kind)
              webp = len > 12 && !memcmp(buf, "RIFF", 4) && !memcmp(buf + 8, "WEBP", 4), gif = len > 6 && !memcmp(buf, "GIF8", 4);
         if (!png && !jpg && !webp && !gif) { heap_caps_free(buf); return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "not an image file"); }
     }
-    bool ok = hc::logoSave(kind, buf, len, mime);
+    const char *err = nullptr;
+    int rc = hc::logoSave(kind, buf, len, mime, &err);
     heap_caps_free(buf);
-    if (!ok) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "save failed");
+    if (rc != hc::LOGO_SAVE_OK) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, err ? err : "save failed");
+    }
+    PSRAMAllocator allocator;
+    JsonDocument doc(&allocator);
+    doc["ok"] = true;
+    hc::logoToJson(doc["logos"].to<JsonObject>());
     httpd_resp_set_type(req, "application/json");
-    return httpd_resp_sendstr(req, "{\"ok\":true}");
+    return sendJsonResponse(req, doc);
 }
 
 esp_err_t GET_hc(httpd_req_t *req)
@@ -293,8 +300,10 @@ esp_err_t POST_hc(httpd_req_t *req)
         if (pathIs(p, "logo/home")) return receiveLogo(req, hc::LOGO_HOME);
         if (pathIs(p, "logo/header")) return receiveLogo(req, hc::LOGO_HEADER);
         if (pathIs(p, "logo/home/reset") || pathIs(p, "logo/header/reset")) {
-            hc::logoDelete(pathIs(p, "logo/home/reset") ? hc::LOGO_HOME : hc::LOGO_HEADER);
+            bool ok = hc::logoDelete(pathIs(p, "logo/home/reset") ? hc::LOGO_HOME : hc::LOGO_HEADER);
+            if (!ok) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "reset failed");
             resp["ok"] = true;
+            hc::logoToJson(resp["logos"].to<JsonObject>());
             httpd_resp_set_type(req, "application/json");
             return sendJsonResponse(req, resp);
         }

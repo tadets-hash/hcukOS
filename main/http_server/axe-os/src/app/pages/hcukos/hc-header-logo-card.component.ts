@@ -41,6 +41,13 @@ export class HcHeaderLogoCardComponent implements OnInit {
   constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService) {}
   ngOnInit() { this.load(); }
 
+  private errText(e: any): string {
+    const x = e?.error;
+    if (typeof x === 'string' && x.trim()) return x;
+    if (x && typeof x === 'object' && (x.message || x.error)) return String(x.message || x.error);
+    return e?.message || 'unknown error';
+  }
+
   load() {
     this.hc.getSplash().subscribe({
       next: r => {
@@ -71,9 +78,19 @@ export class HcHeaderLogoCardComponent implements OnInit {
       switchMap(({ totp }: EnsureOtpResult) => this.hc.uploadHeaderLogo(b, totp)),
       switchMap(() => this.hc.getSplash()),
     ).subscribe({
-      next: r => { this.busy = false; this.blob = undefined; this.logos = r.logos; this.announce(r.logos?.headerKey || 0);
-        this.preview = '/api/v2/hc/logo/header?v=' + r.logos?.headerKey; this.toastr.success('Header logo saved', 'Web'); },
-      error: e => { this.busy = false; this.toastr.danger('Upload failed: ' + (e.error || e.message), 'Error'); },
+      next: r => {
+        this.busy = false; this.blob = undefined; this.logos = r.logos;
+        if (!r.logos?.headerCustom) {
+          this.announce(0);
+          this.preview = '';
+          this.toastr.danger('Upload reported OK but the stored header logo was not found in flash', 'Web');
+          return;
+        }
+        this.announce(r.logos.headerKey);
+        this.preview = '/api/v2/hc/logo/header?v=' + r.logos.headerKey;
+        this.toastr.success('Header logo saved', 'Web');
+      },
+      error: e => { this.busy = false; this.toastr.danger('Upload failed: ' + this.errText(e), 'Error'); },
     });
   }
 
@@ -83,7 +100,7 @@ export class HcHeaderLogoCardComponent implements OnInit {
       switchMap(({ totp }: EnsureOtpResult) => this.hc.resetHeaderLogo(totp)),
     ).subscribe({
       next: () => { this.busy = false; this.announce(0); this.preview = ''; this.toastr.success('HashChaserUK banner restored', 'Web'); this.load(); },
-      error: e => { this.busy = false; this.toastr.danger('Reset failed: ' + e.message, 'Error'); },
+      error: e => { this.busy = false; this.toastr.danger('Reset failed: ' + this.errText(e), 'Error'); },
     });
   }
 }

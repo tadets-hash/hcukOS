@@ -1,4 +1,4 @@
-// hcukOS (HashChaser) beta3 - pure logic helpers (no ESP-IDF dependencies, host unit-testable)
+// hcukOS (HashChaser) beta3-beta5 - pure logic helpers (no ESP-IDF dependencies, host unit-testable)
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Part of a modified version of NerdOS / ESP-Miner-NerdQAxePlus (https://github.com/shufps/ESP-Miner-NerdQAxePlus)
 #pragma once
@@ -338,10 +338,23 @@ struct ShareRec {
     uint8_t pool;  // job channel (0 = pool 1, 1 = pool 2)
     uint8_t slot;  // configured slot index (0..5), 0xff unknown
     uint16_t worker; // beta4: WorkerTable index 1..BEST_WORKERS, 0 = unknown (was padding: old history stays valid)
+    uint32_t uptime; // beta5: session uptime (s) of the miner when the share was found, 0 = unknown (older share)
+    uint32_t rsv;    // beta5: reserved (keeps the record 24 bytes on every compiler)
 };
+static_assert(sizeof(ShareRec) == 24, "ShareRec layout is persisted in NVS");
+
+// beta4 (version 1) record as stored in NVS, for the one-time migration
+struct ShareRecV1 {
+    double diff;
+    uint32_t ts;
+    uint8_t pool;
+    uint8_t slot;
+    uint16_t worker;
+};
+static_assert(sizeof(ShareRecV1) == 16, "beta4 ShareRec layout");
 
 static const uint32_t BEST_MAGIC = 0x48434253; // 'HCBS'
-static const uint32_t BEST_VERSION = 1;
+static const uint32_t BEST_VERSION = 2;        // beta5: + uptime per record (v1 is migrated, uptime unknown)
 static const int BEST_HOURS = 24;
 static const int BEST_DAYS = 32;
 static const int BEST_WEEKS = 53;
@@ -377,10 +390,10 @@ struct BestStore {
     }
 
     // returns true if anything changed (caller marks dirty)
-    bool record(double diff, uint32_t ts, uint8_t pool, uint8_t slot, uint16_t worker = 0)
+    bool record(double diff, uint32_t ts, uint8_t pool, uint8_t slot, uint16_t worker = 0, uint32_t uptime = 0)
     {
         if (!(diff > 0)) return false;
-        ShareRec r{diff, ts, pool, slot, worker};
+        ShareRec r{diff, ts, pool, slot, worker, uptime, 0};
         bool changed = false;
         if (diff > allTime.diff) { allTime = r; changed = true; }
         // top table
@@ -421,6 +434,223 @@ struct BestStore {
         return best;
     }
 };
+
+// beta5: a beta4 (version 1) history blob, same arrays with 16-byte records
+struct BestStoreV1 {
+    uint32_t magic;
+    uint32_t version;
+    ShareRecV1 hourly[BEST_HOURS];
+    ShareRecV1 daily[BEST_DAYS];
+    ShareRecV1 weekly[BEST_WEEKS];
+    ShareRecV1 top[BEST_TOP];
+    ShareRecV1 allTime;
+    bool valid() const { return magic == BEST_MAGIC && version == 1; }
+};
+
+inline ShareRec shareFromV1(const ShareRecV1 &o)
+{
+    ShareRec r{o.diff, o.ts, o.pool, o.slot, o.worker, 0, 0};
+    return r;
+}
+
+// migrate beta4 history: every record kept, uptime unknown (shown as "—")
+inline void migrateBestV1(const BestStoreV1 &in, BestStore &out)
+{
+    out.reset();
+    for (int i = 0; i < BEST_HOURS; i++) out.hourly[i] = shareFromV1(in.hourly[i]);
+    for (int i = 0; i < BEST_DAYS; i++) out.daily[i] = shareFromV1(in.daily[i]);
+    for (int i = 0; i < BEST_WEEKS; i++) out.weekly[i] = shareFromV1(in.weekly[i]);
+    for (int i = 0; i < BEST_TOP; i++) out.top[i] = shareFromV1(in.top[i]);
+    out.allTime = shareFromV1(in.allTime);
+}
+
+// beta5: every distinct record of the store (newest first) for the history export.
+// Duplicates (the same share sits in several rings) are dropped. Returns the count.
+inline int bestHistory(const BestStore &b, ShareRec *out, int max)
+{
+    int n = 0;
+    auto add = [&](const ShareRec &r) {
+        if (!(r.diff > 0)) return;
+        for (int i = 0; i < n; i++)
+            if (out[i].diff == r.diff && out[i].ts == r.ts) return;
+        if (n < max) out[n++] = r;
+    };
+    add(b.allTime);
+    for (int i = 0; i < BEST_TOP; i++) add(b.top[i]);
+    for (int i = 0; i < BEST_HOURS; i++) add(b.hourly[i]);
+    for (int i = 0; i < BEST_DAYS; i++) add(b.daily[i]);
+    for (int i = 0; i < BEST_WEEKS; i++) add(b.weekly[i]);
+    // newest first (insertion sort, n <= ~120)
+    for (int i = 1; i < n; i++) {
+        ShareRec k = out[i];
+        int j = i - 1;
+        while (j >= 0 && out[j].ts < k.ts) { out[j + 1] = out[j]; j--; }
+        out[j + 1] = k;
+    }
+    return n;
+}
+
+// ---------------------------------------------------------------- beta5: alerts
+// POSSIBLE BLOCK: a share at or above the network difficulty of its job. The firmware cannot know
+// whether the pool accepted it as a block, so it is never called "block found".
+// NEW BEST: a new all-time best, or (optional) a new best of the last 24 hours.
+enum AlertType : uint8_t { ALERT_NONE = 0, ALERT_POSSIBLE_BLOCK = 1, ALERT_BEST_ALL = 2, ALERT_BEST_24H = 3, ALERT_TEST = 4 };
+enum BestAlertMode : uint8_t { BEST_ALERT_OFF = 0, BEST_ALERT_ALLTIME = 1, BEST_ALERT_ALLTIME_24H = 2 };
+static const uint32_t BEST24_MIN_GAP_S = 15 * 60; // at most one 24 h best alert per 15 minutes
+
+struct AlertDecider {
+    uint32_t last24hAlertTs = 0;
+    // diff: share difficulty, netDiff: network difficulty of the job (0 = unknown)
+    // prevAll: all-time best before this share, prev24: best of the last 24 h before it (0 = none)
+    // returns the alert to raise (possible block wins over new best)
+    int decide(double diff, double netDiff, double prevAll, double prev24, bool timeValid, uint32_t now,
+               bool blockOn, int bestMode)
+    {
+        if (!(diff > 0)) return ALERT_NONE;
+        if (blockOn && netDiff > 0 && diff >= netDiff) return ALERT_POSSIBLE_BLOCK;
+        if (bestMode == BEST_ALERT_OFF) return ALERT_NONE;
+        // the all-time best seeded from the stock counter can be 0 on a fresh device: the very first
+        // share would always be a "new best", so require a previous best
+        if (prevAll > 0 && diff > prevAll) return ALERT_BEST_ALL;
+        if (bestMode == BEST_ALERT_ALLTIME_24H && timeValid && prev24 > 0 && diff > prev24) {
+            if (last24hAlertTs && now - last24hAlertTs < BEST24_MIN_GAP_S) return ALERT_NONE;
+            last24hAlertTs = now;
+            return ALERT_BEST_24H;
+        }
+        return ALERT_NONE;
+    }
+};
+
+// ---------------------------------------------------------------- beta5: quiet hours
+// same window rules as schedules (start == end = all day, overnight windows belong to the start day)
+inline bool quietActive(bool enabled, uint8_t days, int startMin, int endMin, bool timeValid, int wday, int minuteOfDay)
+{
+    if (!enabled || !timeValid) return false;
+    return scheduleMatches(days, startMin, endMin, wday, minuteOfDay);
+}
+
+// ---------------------------------------------------------------- beta5: chart history
+// one sample: total + per-pool hashrate in GH/s, temperatures in 0.1 degC
+struct HistSample {
+    uint32_t ts;       // unix seconds (0 = clock not synced yet)
+    uint16_t total;    // GH/s
+    uint16_t pool[NUM_SLOTS]; // GH/s per configured pool (slot)
+    int16_t asic;      // 0.1 degC
+    int16_t vr;        // 0.1 degC
+    uint16_t rsv;      // keeps the size a multiple of 4
+};
+static_assert(sizeof(HistSample) == 24, "HistSample is 24 bytes");
+
+// accumulates samples into the average of a fixed period (10-minute / hourly buckets)
+struct HistAcc {
+    uint32_t key = 0;  // ts / period of the bucket being filled (0 = empty)
+    uint32_t n = 0;
+    uint32_t total = 0;
+    uint32_t pool[NUM_SLOTS] = {0};
+    int32_t asic = 0, vr = 0;
+    // adds s; when s starts a new period the finished bucket is written to `done` and true is returned
+    bool add(const HistSample &s, uint32_t period, HistSample &done)
+    {
+        if (!s.ts) return false;
+        uint32_t k = s.ts / period;
+        bool flushed = false;
+        if (n && k != key) {
+            done.ts = key * period;
+            done.total = (uint16_t) (total / n);
+            for (int i = 0; i < NUM_SLOTS; i++) done.pool[i] = (uint16_t) (pool[i] / n);
+            done.asic = (int16_t) (asic / (int32_t) n);
+            done.vr = (int16_t) (vr / (int32_t) n);
+            flushed = true;
+            n = 0; total = 0; asic = 0; vr = 0;
+            for (int i = 0; i < NUM_SLOTS; i++) pool[i] = 0;
+        }
+        key = k;
+        n++;
+        total += s.total;
+        for (int i = 0; i < NUM_SLOTS; i++) pool[i] += s.pool[i];
+        asic += s.asic;
+        vr += s.vr;
+        return flushed;
+    }
+};
+
+// fixed-size ring of samples (storage supplied by the caller, e.g. PSRAM)
+struct HistRing {
+    HistSample *buf = nullptr;
+    int cap = 0;
+    int head = 0;  // next write position
+    int count = 0;
+    void init(HistSample *b, int c) { buf = b; cap = c; head = 0; count = 0; }
+    void push(const HistSample &s)
+    {
+        if (!buf || cap <= 0) return;
+        buf[head] = s;
+        head = (head + 1) % cap;
+        if (count < cap) count++;
+    }
+    // i = 0 oldest .. count-1 newest
+    const HistSample &at(int i) const { return buf[(head - count + i + cap * 2) % cap]; }
+};
+
+// hourly ring persisted to NVS (7 days): GH/s only (temperatures stay in RAM). Records are one per
+// hour in order; the timestamp of record i is lastHour - (count - 1 - i) * 3600. Missing hours
+// (miner off) are stored as HOURLY_GAP so the ring stays contiguous in time.
+static const int HOURLY_N = 168;
+static const uint32_t HOURLY_MAGIC = 0x48434832; // 'HCH2'
+static const uint16_t HOURLY_GAP = 0xffff;
+struct HourlyRec {
+    uint16_t total;
+    uint16_t pool[NUM_SLOTS];
+};
+static_assert(sizeof(HourlyRec) == 14, "HourlyRec is 14 bytes");
+struct HourlyStore {
+    uint32_t magic;
+    uint32_t lastHour; // unix seconds of the newest record's hour (0 = empty)
+    uint16_t head;
+    uint16_t count;
+    HourlyRec rec[HOURLY_N];
+    void reset() { memset(this, 0, sizeof(*this)); magic = HOURLY_MAGIC; }
+    bool valid() const { return magic == HOURLY_MAGIC && head < HOURLY_N && count <= HOURLY_N; }
+    void pushRaw(const HourlyRec &r)
+    {
+        rec[head] = r;
+        head = (uint16_t) ((head + 1) % HOURLY_N);
+        if (count < HOURLY_N) count++;
+    }
+    // hourTs: start of the hour (multiple of 3600). Older or equal hours are ignored.
+    bool push(uint32_t hourTs, const HourlyRec &r)
+    {
+        if (hourTs % 3600) hourTs -= hourTs % 3600;
+        if (count && hourTs <= lastHour) return false;
+        if (count) {
+            uint32_t gaps = (hourTs - lastHour) / 3600 - 1;
+            if (gaps >= (uint32_t) HOURLY_N) { head = 0; count = 0; gaps = 0; }
+            HourlyRec g;
+            g.total = HOURLY_GAP;
+            for (int i = 0; i < NUM_SLOTS; i++) g.pool[i] = HOURLY_GAP;
+            for (uint32_t i = 0; i < gaps; i++) pushRaw(g);
+        }
+        pushRaw(r);
+        lastHour = hourTs;
+        return true;
+    }
+    const HourlyRec &at(int i) const { return rec[(head - count + i + HOURLY_N * 2) % HOURLY_N]; }
+    uint32_t tsAt(int i) const { return lastHour - (uint32_t) (count - 1 - i) * 3600u; }
+};
+
+// decimate n points to at most maxOut by averaging consecutive groups; returns the group size
+inline int histStride(int n, int maxOut) { return n <= maxOut || maxOut <= 0 ? 1 : (n + maxOut - 1) / maxOut; }
+
+// block odds (also computed by the web UI): probability of at least one block in `seconds` for a
+// hashrate (H/s) against a network difficulty: 1 - exp(-h * t / (D * 2^32))
+inline double blockChance(double hashesPerSec, double netDiff, double seconds)
+{
+    if (!(hashesPerSec > 0) || !(netDiff > 0) || !(seconds > 0)) return 0;
+    double lambda = hashesPerSec * seconds / (netDiff * 4294967296.0);
+    // 1 - e^-x, accurate for small x
+    if (lambda < 1e-6) return lambda - lambda * lambda / 2;
+    return 1.0 - __builtin_exp(-lambda);
+}
 
 // beta4: worker names of the best shares. Only the worker part of the stratum user (after the
 // last '.') is ever stored or shown - never the wallet / address. "" = no worker name.

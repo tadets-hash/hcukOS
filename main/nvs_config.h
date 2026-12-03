@@ -131,6 +131,10 @@ namespace Config {
     // ---- Direct document access (for API handlers — include ArduinoJson.h first) ----
     // JsonDocument& getDoc();
     void cfgLock();
+#ifdef ARDUINOJSON_VERSION
+    void cfgExport(JsonObject out);       // hcukOS beta5: settings backup (copy of every key)
+    int  cfgImport(JsonObjectConst in);   // hcukOS beta5: restore (merges keys, flushes), returns count
+#endif
     void cfgUnlock();
 
     // ---- Generic typed accessors (backed by the in-memory flat JSON doc) ----

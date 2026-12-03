@@ -705,6 +705,18 @@ void DisplayDriver::processButtons(Button &btn1, Button &btn2, int64_t tnow,
         return;
     }
 
+    // hcukOS beta5: any button closes the alert overlay (and does nothing else)
+    if ((evt1 & BTN_EVENT_SHORTPRESS || evt2 & BTN_EVENT_SHORTPRESS) && m_hc && m_hc->alertShown()) {
+        {
+            PThreadGuard lock(m_lvglMutex);
+            m_hc->hideAlert();
+        }
+        m_hcAlertUntilUs = 0;
+        btn1.clearEvent();
+        btn2.clearEvent();
+        return;
+    }
+
     // Hide found-block overlay if active (own flag: other overlays such as errors
     // come and go independently and must not make it undismissable)
     if ((evt1 & BTN_EVENT_SHORTPRESS || evt2 & BTN_EVENT_SHORTPRESS) && m_foundBlockOverlay) {
@@ -788,11 +800,48 @@ void DisplayDriver::handleUiQueueMessages(ui_msg_t &msg, int64_t tnow)
 
 void DisplayDriver::handleAutoOffAndOverlays()
 {
-    if (m_isActiveOverlay || m_foundBlockOverlay) {
+    bool alert = m_hc && m_hc->alertShown();
+    // hcukOS beta5: quiet hours switch the LCD off (a button press shows it for 30 s)
+    bool quiet = hc::quietNow();
+    if (m_isActiveOverlay || m_foundBlockOverlay || alert) {
         displayTurnOn();
+    } else if (quiet) {
+        if (esp_timer_get_time() - m_lastKeypressTime > 30000000LL) displayTurnOff();
+    } else if (m_hcQuietPrev) {
+        displayTurnOn(); // quiet hours ended
     } else if (m_isAutoScreenOffEnabled) {
         checkAutoTurnOffScreen();
     }
+    m_hcQuietPrev = quiet;
+}
+
+void DisplayDriver::hcAlertService(int64_t now)
+{
+    if (!m_hc) return;
+    if (m_hc->alertShown() && m_hcAlertUntilUs && now >= m_hcAlertUntilUs) {
+        PThreadGuard lock(m_lvglMutex);
+        m_hc->hideAlert();
+        m_hcAlertUntilUs = 0;
+    }
+    static hc::AlertLcd a; // LVGL task only
+    if (!hc::alertLcdLatest(m_hcAlertSeq, a)) return;
+    m_hcAlertSeq = a.seq;
+    if (!hc::alertLcdWake(a.type)) return; // quiet hours: new-best alerts stay on the web only
+    char hdr[48];
+    snprintf(hdr, sizeof(hdr), "%s%s%s", m_hcApplied.sched, m_hcApplied.sched[0] ? "  " : "", a.clock);
+    bool ok;
+    {
+        PThreadGuard lock(m_lvglMutex);
+        ok = m_hc->showAlert(a, hdr);
+    }
+    if (!ok) {
+        ESP_LOGW(TAG, "alert overlay could not be created");
+        return;
+    }
+    // a possible block stays up for 30 minutes (or until a button press), new best for 2 minutes
+    m_hcAlertUntilUs = now + (a.type == hc::ALERT_POSSIBLE_BLOCK ? 1800LL : 120LL) * 1000000LL;
+    m_lastKeypressTime = now; // keeps the LCD on (auto screen off / quiet hours) while it is shown
+    displayTurnOn();
 }
 
 void DisplayDriver::lvglTimerTask(void *param)
@@ -810,6 +859,7 @@ void DisplayDriver::lvglTimerTask(void *param)
         const int64_t tnow = now_us();
         uint32_t wait_ms = handleLvglTick(elapsed_Ani_cycles);
         hcLvglService(tnow); // hcukOS beta4: lazy build / data / slideshow (cheap when idle)
+        hcAlertService(tnow); // hcukOS beta5: POSSIBLE BLOCK! / NEW BEST overlay
 
         if (POWER_MANAGEMENT_MODULE.isShutdown()) {
             // switch into poweroff state

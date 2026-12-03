@@ -14,7 +14,7 @@ void serviceSetManager(StratumManagerHC *mgr);
 void serviceStart();                      // starts the background task (internal RAM stack)
 void serviceReload();                     // re-read schedules/base profile from the config
 
-void bestRecord(int pool, double diff);   // hot path, RAM only
+void bestRecord(int pool, double diff, double netDiff = 0); // hot path, RAM only (beta5: + alerts)
 void bestReset();                         // explicit reset (all windows incl. all-time)
 void bestToJson(JsonObject obj);
 // LCD: best share of the last day, week, month, year and all time (index 0..4)

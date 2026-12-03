@@ -1,4 +1,8 @@
 <div class="hc-page" *ngIf="best; else loadingTpl">
+  <div class="hc-actions mt-0">
+    <button nbButton size="small" status="primary" (click)="exportCsv()" title="date, difficulty, worker, pool, uptime - never a wallet address">Export history (CSV)</button>
+    <span class="hc-hint">{{ (best.history?.length || 0) }} stored shares · date, difficulty, worker, pool, uptime</span>
+  </div>
   <div class="hc-stat-row">
     <div class="hc-stat hcb-card" *ngFor="let c of cards" [class.hc-stat-all]="c.all">
       <div class="hc-stat-label">{{ c.label }}</div>
@@ -10,9 +14,30 @@
         </span>
         <span class="hc-badge" [class.hc-badge-primary]="c.all" [class.hc-badge-gold]="!c.all" [title]="poolTitle(c.share)">{{ poolShort(c.share) }}</span>
       </div>
+      <div class="hc-stat-sub mt-2" *ngIf="c.share.diff" [title]="'miner uptime when the share was found'">uptime {{ uptime(c.share) }}</div>
     </div>
   </div>
   <div class="hc-hint" *ngIf="!best.timeValid">Clock not synced yet — shares are only placed in the day/week/month/year windows once the time is known. All Time is always tracked.</div>
+
+  <nb-card class="hc-card" *ngIf="odds.rows.length">
+    <nb-card-header class="hc-title">Odds of a block · at the current hashrate</nb-card-header>
+    <nb-card-body>
+      <div class="hc-odds">
+        <div class="hc-odds-cell hc-odds-total">
+          <div class="hc-stat-label">All pools · {{ formatGh(odds.totalGh) }} · BTC</div>
+          <div class="hc-odds-v">{{ oddsLabel(odds.day) }} <small class="hc-odds-sub">per day</small></div>
+          <div class="hc-odds-sub">{{ oddsLabel(odds.year) }} per year · expected time {{ odds.expected }}</div>
+        </div>
+        <div class="hc-odds-cell" *ngFor="let r of odds.rows">
+          <div class="hc-stat-label" [style.color]="r.color">P{{ r.pool }} · {{ r.name }} · {{ r.coin }}</div>
+          <div class="hc-odds-v">{{ oddsLabel(r.day) }} <small class="hc-odds-sub">per day</small></div>
+          <div class="hc-odds-sub">{{ oddsLabel(r.year) }} per year · {{ formatGh(r.gh) }} vs network {{ formatDiff(r.net) }}</div>
+        </div>
+      </div>
+      <div class="hc-hint mt-2">Chance of at least one block (Poisson): 1 − e<sup>−h·t / (D·2<sup>32</sup>)</sup>, with each pool's share of the hashrate and the
+        network difficulty of its current job. Only solo / lottery pools pay the block reward to you.</div>
+    </nb-card-body>
+  </nb-card>
 
   <nb-card class="hc-card" *ngIf="dailyChart.length">
     <nb-card-header class="hc-title">Daily best · last 31 days</nb-card-header>
@@ -29,7 +54,7 @@
     <nb-card-header class="hc-title">Top shares · All time</nb-card-header>
     <nb-card-body class="hc-table-wrap">
       <table class="hc-table">
-        <thead><tr><th>Rank</th><th>Difficulty</th><th>Date and time · Europe/London</th><th>Worker</th><th>Pool</th></tr></thead>
+        <thead><tr><th>Rank</th><th>Difficulty</th><th>Date and time · Europe/London</th><th>Worker</th><th>Pool</th><th>Uptime</th></tr></thead>
         <tbody>
           <tr *ngFor="let s of best.top; let i = index">
             <td [class.hc-orange]="i === 0">{{ i + 1 }}</td>
@@ -37,8 +62,9 @@
             <td>{{ formatTs(s.ts) }}</td>
             <td><span class="hcb-worker" [class.hcb-worker-unknown]="!s.workerKnown" [title]="workerTitle(s)">{{ worker(s) }}</span></td>
             <td [title]="poolTitle(s)">{{ poolName(s) }}</td>
+            <td><span class="hcb-up" [class.hcb-up-unknown]="!s.uptimeS" [title]="uptimeTitle(s)">{{ uptime(s) }}</span></td>
           </tr>
-          <tr *ngIf="!best.top.length"><td colspan="5" class="hc-hint">No shares recorded yet.</td></tr>
+          <tr *ngIf="!best.top.length"><td colspan="6" class="hc-hint">No shares recorded yet.</td></tr>
         </tbody>
       </table>
     </nb-card-body>
@@ -48,12 +74,12 @@
     <nb-card-header class="hc-title">Best share per day · last 31 days</nb-card-header>
     <nb-card-body class="hc-table-wrap">
       <table class="hc-table">
-        <thead><tr><th>Best share time</th><th>Difficulty</th><th>Worker</th><th>Pool</th></tr></thead>
+        <thead><tr><th>Best share time</th><th>Difficulty</th><th>Worker</th><th>Uptime</th></tr></thead>
         <tbody>
           <tr *ngFor="let s of dailySorted">
             <td>{{ formatTs(s.ts) }}</td><td>{{ formatDiff(s.diff) }}</td>
-            <td><span class="hcb-worker" [class.hcb-worker-unknown]="!s.workerKnown" [title]="workerTitle(s)">{{ worker(s) }}</span></td>
-            <td [title]="poolTitle(s)">{{ poolName(s) }}</td>
+            <td><span class="hcb-worker" [class.hcb-worker-unknown]="!s.workerKnown" [title]="workerTitle(s) + ' · ' + poolTitle(s)">{{ worker(s) }}</span></td>
+            <td><span class="hcb-up" [class.hcb-up-unknown]="!s.uptimeS" [title]="uptimeTitle(s)">{{ uptime(s) }}</span></td>
           </tr>
         </tbody>
       </table>
@@ -62,7 +88,8 @@
 
   <div class="hc-hint">
     Worker = the part of the pool username after the last dot (e.g. <b>wmu5</b>); the wallet address is never stored or shown.
-    "default" means the username had no worker part; "—" marks shares recorded before beta4.
+    "default" means the username had no worker part; "—" marks shares recorded before beta4 (worker) or beta5 (uptime).
+    Uptime = how long the miner had been running when the share was found.
     Stored on the device and kept across reboots and firmware updates. Window history is saved every 30 minutes and a
     new All Time best within 5 minutes, so a power cut can lose a little recent history (All Time is also seeded from
     the stock best difficulty).

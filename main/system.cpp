@@ -21,6 +21,7 @@
 #include "displays/displayDriver.h"
 #include "system.h"
 #include "stratum/stratum_manager_hc.h"
+#include "hashchaser/hc_beta5.h"
 #include "hashchaser/hc_guard.h"
 #include "displays/ui_ipc.h"
 #include "freertos/semphr.h"
@@ -343,7 +344,8 @@ void System::task() {
             }
 
             uint32_t foundBlocks = STRATUM_MANAGER->getFoundBlocks();
-            if (foundBlocks > lastFoundBlocks) {
+            // hcukOS beta5: the stock "block found" image is replaced by the POSSIBLE BLOCK! alert
+            if (foundBlocks > lastFoundBlocks && !hc::alertSuppressStockOverlay()) {
                 m_display->showFoundBlockOverlay();
             }
             lastFoundBlocks = foundBlocks;

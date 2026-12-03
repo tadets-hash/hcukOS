@@ -1,5 +1,7 @@
-// hcukOS (HashChaser) beta4 - REST API: /api/v2/hc/{status,pools,schedules,best,best/reset,splash...}
+// hcukOS (HashChaser) beta4/5 - REST API: /api/v2/hc/{status,pools,schedules,best,best/reset,splash...,
+// beta5: templates,alerts,alerts/test,history,ui,quiet,mem,backup,restore}
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <stdlib.h>
 #include <string.h>
 
 #include "esp_http_server.h"
@@ -14,6 +16,8 @@
 #include "../hashchaser/hc_splash.h"
 #include "../hashchaser/hc_lcd.h"
 #include "../hashchaser/hc_guard.h"
+#include "../hashchaser/hc_beta5.h"
+#include "../hashchaser/hc_version.h"
 #include "../stratum/stratum_manager_hc.h"
 #include "handler_hc.h"
 #include "http_cors.h"
@@ -155,6 +159,26 @@ esp_err_t GET_hc(httpd_req_t *req)
         hc::statusToJson(doc["status"].to<JsonObject>());
     } else if (pathIs(p, "best")) {
         hc::bestToJson(doc.to<JsonObject>());
+    } else if (pathIs(p, "templates")) {
+        // beta5: block template of every connection, decoded from the stratum coinbase
+        hc::templatesToJson(doc.to<JsonObject>());
+    } else if (pathIs(p, "alerts")) {
+        char q[32] = "", v[12] = "";
+        uint32_t since = 0;
+        if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
+            httpd_query_key_value(q, "since", v, sizeof(v)) == ESP_OK)
+            since = (uint32_t) strtoul(v, nullptr, 10);
+        hc::alertsToJson(doc.to<JsonObject>(), since);
+    } else if (pathIs(p, "history")) {
+        char q[32] = "", v[8] = "1h";
+        if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) httpd_query_key_value(q, "range", v, sizeof(v));
+        hc::histToJson(doc.to<JsonObject>(), v);
+    } else if (pathIs(p, "ui")) {
+        hc::histPrefsToJson(doc.to<JsonObject>());
+    } else if (pathIs(p, "quiet")) {
+        hc::quietToJson(doc.to<JsonObject>());
+    } else if (pathIs(p, "mem")) {
+        hc::memToJson(doc.to<JsonObject>());
     } else {
         return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not found");
     }
@@ -172,11 +196,13 @@ esp_err_t POST_hc(httpd_req_t *req)
         httpd_resp_send_500(req);
         return ESP_FAIL;
     }
-    if (validateOTP(req) != ESP_OK) {
+    const char *p = subPath(req);
+    // beta5: chart legend / range preference is a harmless UI setting saved on every chip click:
+    // no OTP prompt for it (everything else stays OTP protected)
+    if (!pathIs(p, "ui") && validateOTP(req) != ESP_OK) {
         return ESP_FAIL;
     }
 
-    const char *p = subPath(req);
     PSRAMAllocator allocator;
     JsonDocument doc(&allocator);
     JsonDocument resp(&allocator);
@@ -221,9 +247,47 @@ esp_err_t POST_hc(httpd_req_t *req)
         return sendJsonResponse(req, resp);
     }
 
+    // beta5: settings backup contains passwords: POST, so it is OTP protected like every change
+    if (pathIs(p, "backup")) {
+        hc::backupToJson(resp);
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"hcukos-settings-backup.json\"");
+        return sendJsonResponse(req, resp);
+    }
+    if (pathIs(p, "alerts/test")) {
+        hc::alertTest();
+        resp["ok"] = true;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
+    }
+
     esp_err_t err = getJsonData(req, doc);
     if (err != ESP_OK) {
         return err;
+    }
+
+    // beta5: alert settings, quiet hours, chart preferences (stored on the device), restore
+    if (pathIs(p, "alerts") || pathIs(p, "quiet") || pathIs(p, "ui")) {
+        bool ok = pathIs(p, "alerts") ? hc::alertsConfigFromJson(doc.as<JsonObjectConst>())
+                : pathIs(p, "quiet") ? hc::quietFromJson(doc.as<JsonObjectConst>())
+                                     : hc::histPrefsFromJson(doc.as<JsonObjectConst>());
+        if (!ok) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid settings");
+        Config::flush();
+        resp["ok"] = true;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
+    }
+    if (pathIs(p, "restore")) {
+        if (!(doc["hcukos"] == "settings-backup") || !doc["config"].is<JsonObjectConst>()) {
+            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "not an hcukOS settings backup");
+        }
+        int n = hc::restoreFromJson(doc["config"].as<JsonObjectConst>());
+        ESP_LOGI(TAG, "settings restored (%d keys)", n);
+        resp["ok"] = n > 0;
+        resp["keys"] = n;
+        resp["restartRequired"] = true;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
     }
 
     bool restartRequired = false;

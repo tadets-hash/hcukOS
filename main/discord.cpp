@@ -161,7 +161,7 @@ bool DiscordAlerter::sendBlockFoundAlert(double diff, double networkDiff)
     suffixString((uint64_t) networkDiff, netStr, DIFF_STRING_SIZE, 0);
 
     char base[192];
-    snprintf(base, sizeof(base) - 1, ":tada: Block found!\\nDiff: %s (network: %s)", diffStr, netStr);
+    snprintf(base, sizeof(base) - 1, ":tada: POSSIBLE BLOCK! (hcukOS: check your pool to confirm)\\nDiff: %s (network: %s)", diffStr, netStr);
 
     return enqueueMessage(base);
 }

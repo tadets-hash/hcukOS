@@ -1,9 +1,10 @@
-// hcukOS beta4 - dashboard block (v1 mockup): total hashrate, split of every pool + schedule pill,
-// one card per enabled pool (share %, hashrate, status online / backup / offline / redistributed)
-// and a status column. Shown on the stock dashboard when the multi-pool manager is running.
+// hcukOS beta5 - dashboard block, layout D2 (approved mockup web-layout-D2-user.png):
+//   total hashrate + split | 6 pool cards in one row | chart (1H/3H/24H/7D, legend saved on the device)
+//   | Status · compact Block template (P1-P6) · Fans | stock ASIC stats row + footer (home page).
+// Shown on the stock dashboard while the multi-pool manager is running.
 import { Component, EventEmitter, Input, OnDestroy, OnInit, Output } from '@angular/core';
 import { Subscription, catchError, interval, of, startWith, switchMap } from 'rxjs';
-import { HcPoolStatus, HcService, HcStatus, SPLIT_COLORS, STATUS_LABEL, formatGh } from './hc.service';
+import { HcPoolStatus, HcService, HcStatus, HcTemplate, SPLIT_COLORS, STATUS_LABEL, formatGh, formatUptime, satToBtc } from './hc.service';
 
 @Component({
   selector: 'hc-dashboard',
@@ -11,18 +12,23 @@ import { HcPoolStatus, HcService, HcStatus, SPLIT_COLORS, STATUS_LABEL, formatGh
   styleUrls: ['./hcukos.scss'],
 })
 export class HcDashboardComponent implements OnInit, OnDestroy {
-  /** stock dashboard data (IDashboardV2) for temperatures / power / shares */
+  /** stock dashboard data (IDashboardV2) for temperatures / power / shares / fans */
   @Input() info: any;
   @Output() activeChange = new EventEmitter<boolean>();
   status?: HcStatus;
   active = false;
   formatGh = formatGh;
-  private sub?: Subscription;
+  templates: HcTemplate[] = [];
+  tplSel = 0;
+  readonly vrCrit = 105;
+  poolNrs: number[] = [];
+  poolNames: { [pool: number]: string } = {};
+  private subs: Subscription[] = [];
 
   constructor(private hc: HcService) {}
 
   ngOnInit(): void {
-    this.sub = interval(5000).pipe(
+    this.subs.push(interval(5000).pipe(
       startWith(0),
       switchMap(() => this.hc.getStatus().pipe(catchError(() => of(null)))),
     ).subscribe(r => {
@@ -30,13 +36,38 @@ export class HcDashboardComponent implements OnInit, OnDestroy {
       const st = r.status;
       if (st?.busy && this.status?.pools) st.pools = this.status.pools; // manager busy: keep the last list
       this.status = st;
+      const nrs = this.pools.map(p => p.pool);
+      if (nrs.join(',') !== this.poolNrs.join(',')) this.poolNrs = nrs;
+      const names: { [k: number]: string } = {};
+      for (const p of this.pools) names[p.pool] = p.name || p.host || '';
+      this.poolNames = names;
       const a = !!st?.managerActive;
       if (a !== this.active) { this.active = a; this.activeChange.emit(a); }
-    });
+    }));
+    this.subs.push(interval(10000).pipe(
+      startWith(0),
+      switchMap(() => this.hc.getTemplates().pipe(catchError(() => of(null)))),
+    ).subscribe(r => {
+      if (!r) return;
+      this.templates = r.templates || [];
+      if (!this.tplTabs.some(t => t.pool === this.tplSel)) {
+        const first = this.tplTabs.find(t => t.valid) || this.tplTabs[0];
+        this.tplSel = first ? first.pool : 0;
+      }
+    }));
   }
-  ngOnDestroy(): void { this.sub?.unsubscribe(); }
+  ngOnDestroy(): void { this.subs.forEach(s => s.unsubscribe()); }
 
   get pools(): HcPoolStatus[] { return (this.status?.pools || []).filter(p => p.connection > 0); }
+
+  /** one tab per pool in use (P1-P6), template or not */
+  get tplTabs(): { pool: number; valid: boolean }[] {
+    const seen = new Map<number, boolean>();
+    for (const p of this.pools) seen.set(p.pool, false);
+    for (const t of this.templates) if (t.pool >= 1 && t.pool <= 6 && (seen.has(t.pool) || t.valid)) seen.set(t.pool, (seen.get(t.pool) || false) || t.valid);
+    return Array.from(seen.entries()).sort((a, b) => a[0] - b[0]).map(([pool, valid]) => ({ pool, valid }));
+  }
+  get tpl(): HcTemplate | undefined { return this.templates.find(t => t.pool === this.tplSel && t.valid); }
 
   get hashGh(): number { return this.info?.performance?.hashRate ?? this.status?.hashrateGh ?? 0; }
   get bigValue(): string { const g = this.hashGh; return g >= 1000 ? (g / 1000).toFixed(2) : g.toFixed(0); }
@@ -57,6 +88,21 @@ export class HcDashboardComponent implements OnInit, OnDestroy {
     }
     return { online, backup, down };
   }
+  get fans(): { speed: number; rpm: number }[] { return (this.info?.thermal?.fans || []).slice(0, 2); }
+  fanLabel(i: number): string { return this.fans.length > 1 ? (i === 0 ? 'ASIC' : 'Voltage Regulator') : 'Fan'; }
+  pct(v: number, min: number, max: number): number { return Math.max(0, Math.min(100, ((v || 0) - min) * 100 / (max - min))); }
+
+  ghValue(gh?: number): string { const g = gh || 0; return g >= 1000 ? (g / 1000).toFixed(2) : g.toFixed(0); }
+  ghUnit(gh?: number): string { return (gh || 0) >= 1000 ? 'TH/s' : 'GH/s'; }
+  btc(sat?: number): string { return satToBtc(sat); }
+  uptime(s?: number): string { return formatUptime(s); }
+  /** "witness commitment aa21a9ed1234..." -> main "aa21a9ed1234…" + note */
+  opMain(l?: string): string {
+    if (!l) return '—';
+    const m = /^witness commitment (\S+)$/.exec(l);
+    return m ? m[1].replace(/\.\.\.$/, '…') : l;
+  }
+  opNote(l?: string): string { return l && l.startsWith('witness commitment') ? 'witness commitment' : ''; }
 
   color(pool: number): string { return SPLIT_COLORS[(pool - 1 + 6) % 6]; }
   label(st: string): string { return STATUS_LABEL[st] || st; }

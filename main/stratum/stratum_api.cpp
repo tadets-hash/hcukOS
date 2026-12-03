@@ -481,7 +481,7 @@ bool StratumApi::send(StratumTransport *transport, const char *message)
 //--------------------------------------------------------------------
 bool StratumApi::subscribe(StratumTransport *transport, const char *device, const char *asic)
 {
-    // hcukOS user agent, e.g. "hcukOS/1.1.3-hc.beta4 (NerdQX)" (asic model kept out of the agent)
+    // hcukOS user agent, e.g. "hcukOS/1.1.3-hc.beta5 (NerdQX)" (asic model kept out of the agent)
     (void) asic;
     snprintf(m_requestBuffer, BUFFER_SIZE, "{\"id\": %d, \"method\": \"mining.subscribe\", \"params\": [\"" HCUKOS_NAME "/" HCUKOS_VERSION " (%s)\"]}\n",
              m_send_uid++, device);

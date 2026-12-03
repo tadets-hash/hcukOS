@@ -80,7 +80,7 @@ int main()
     // all-time survives an untimed record
     CHECK(b.record(8e12, 0, 0, 0) && b.allTime.diff == 8e12 && b.allTime.ts == 0);
     printf("sizeof(BestStore)=%zu\n", sizeof(BestStore));
-    CHECK(sizeof(BestStore) < 2100);
+    CHECK(sizeof(BestStore) < 3000); // beta5: 24-byte records (uptime) = 2888 bytes in NVS
 
     printf("%d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;

@@ -64,5 +64,7 @@
     <button nbButton size="small" status="danger" (click)="save()" [disabled]="saving">Save schedules</button>
   </div>
   <div class="hc-warn mt-2">⚠ Overclock schedules raise heat and power. Watch ASIC and VR temperatures after any change.</div>
+  <!-- beta5: LCD quiet hours -->
+  <div class="mt-3"><hc-quiet-card></hc-quiet-card></div>
 </div>
 <ng-template #loadingTpl><h4>Loading…</h4></ng-template>

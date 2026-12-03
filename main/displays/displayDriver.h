@@ -156,6 +156,11 @@ class DisplayDriver {
     bool m_hcLogoTile = true;
     int64_t m_hcSettingsUs = 0;
     void hcLvglService(int64_t now);  // LVGL task: build / update / slideshow
+    // beta5: LCD alert overlay + quiet hours
+    uint32_t m_hcAlertSeq = 0;
+    int64_t m_hcAlertUntilUs = 0;
+    bool m_hcQuietPrev = false;
+    void hcAlertService(int64_t now);
     bool hcBuild();
     bool hcActive() const { return m_hc != nullptr; }
 

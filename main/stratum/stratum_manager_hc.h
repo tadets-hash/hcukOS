@@ -54,6 +54,10 @@ class StratumManagerHC : public StratumManagerDualPool {
     int channelForSlotLocked(int slot) const;
 
     bool reloadConfig(int index) override;
+    // beta5: per-connection uptime, reject events (chart), templates dropped on disconnect
+    void connectedCallback(int index) override;
+    void disconnectedCallback(int index) override;
+    void rejectedShare(int pool) override;
     void reconnectTimerCallback(int index) override;
     int getPoolMode() override { return 1; } // dashboard renders the dual-pool view
 
@@ -85,6 +89,8 @@ class StratumManagerHC : public StratumManagerDualPool {
     // per pool (slot) status for API / LCD
     bool poolsToJson(JsonArray arr); // false: manager busy (timed lock)
     int slotStatus(int slot, int *effPermille, bool *onBackup);
+    // beta5: effective share (permille) of every configured pool, timed lock (false = busy)
+    bool effSnapshot(int *effPermilleBySlot);
     // LCD pools screen: one entry per connection used by the current profile
     struct LcdPool {
         int8_t pool;     // 1..6 (the pool the connection is configured for)

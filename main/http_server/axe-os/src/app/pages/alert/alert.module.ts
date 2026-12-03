@@ -4,6 +4,7 @@ import { CommonModule } from '@angular/common';
 import { NbCardModule, NbButtonModule, NbCheckboxModule, NbInputModule } from '@nebular/theme';
 import { TranslateModule } from '@ngx-translate/core';
 import { AlertComponent } from './alert.component';
+import { HcukosModule } from '../hcukos/hcukos.module';
 
 @NgModule({
   declarations: [
@@ -17,7 +18,8 @@ import { AlertComponent } from './alert.component';
     NbButtonModule,
     NbCheckboxModule,
     NbInputModule,
-    TranslateModule
+    TranslateModule,
+    HcukosModule
   ],
   exports: [
     AlertComponent

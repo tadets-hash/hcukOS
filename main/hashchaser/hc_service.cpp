@@ -7,6 +7,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -21,6 +22,7 @@
 #include "hc_config.h"
 #include "hc_core.h"
 #include "hc_guard.h"
+#include "hc_beta5.h"
 #include "hc_lcd.h"
 #include "hc_splash.h"
 #include "macros.h"
@@ -61,9 +63,23 @@ static void bestLoad()
         size_t len = sizeof(BestStore);
         // beta3: heap, not the (3.5 KB) main task stack
         BestStore *tmp = new (std::nothrow) BestStore();
-        if (tmp && nvs_get_blob(h, "store", tmp, &len) == ESP_OK && len == sizeof(BestStore) && tmp->valid()) {
+        size_t stored = 0;
+        nvs_get_blob(h, "store", NULL, &stored);
+        if (tmp && stored == sizeof(BestStore) && nvs_get_blob(h, "store", tmp, &len) == ESP_OK &&
+            len == sizeof(BestStore) && tmp->valid()) {
             s_best = *tmp;
             ESP_LOGI(TAG, "best-share history loaded (all-time %.0f)", s_best.allTime.diff);
+        } else if (stored == sizeof(BestStoreV1)) {
+            // beta5: beta4 history (16-byte records) -> keep everything, uptime unknown ("—")
+            BestStoreV1 *old = new (std::nothrow) BestStoreV1();
+            len = sizeof(BestStoreV1);
+            if (old && nvs_get_blob(h, "store", old, &len) == ESP_OK && len == sizeof(BestStoreV1) && old->valid()) {
+                migrateBestV1(*old, s_best);
+                s_bestDirty = true;
+                s_bestForceFlush = true; // saved in the new format by the service task
+                ESP_LOGI(TAG, "beta4 best-share history migrated (all-time %.0f)", s_best.allTime.diff);
+            }
+            delete old;
         }
         delete tmp;
         WorkerTable *wt = new (std::nothrow) WorkerTable();
@@ -108,6 +124,7 @@ static void bestFlush()
 
 void serviceInit()
 {
+    beta5Init();
     bestLoad();
     // seed all-time from the stock persisted best difficulty (timestamp unknown)
     uint64_t stock = Config::getBestDiff();
@@ -125,7 +142,7 @@ void serviceSetManager(StratumManagerHC *mgr)
     s_mgr = mgr;
 }
 
-void bestRecord(int pool, double diff)
+void bestRecord(int pool, double diff, double netDiff)
 {
     // cheap reject without the lock: below everything we track
     if (!(diff > 0)) return;
@@ -134,11 +151,24 @@ void bestRecord(int pool, double diff)
     uint32_t ts = now >= 1700000000 ? (uint32_t) now : 0;
     int p = (pool >= 0 && pool < STRATUM_MAX_CONN) ? pool : 0;
     uint8_t slot = (uint8_t) (s_activeSlot[p] >= 0 ? s_activeSlot[p] : 0xff);
+    uint32_t up = sessionUptimeS();
     PThreadGuard g(s_mutex);
     double prevAll = s_best.allTime.diff;
-    if (s_best.record(diff, ts, (uint8_t) p, slot, s_chanWorker[p])) {
+    // beta5: alerts need the best of the last 24 h before this share (only looked up for shares
+    // that can matter: above the lowest top-10 entry or the hourly bucket bests)
+    double prev24 = 0;
+    bool candidate = diff > prevAll || (netDiff > 0 && diff >= netDiff) || diff > s_best.top[BEST_TOP - 1].diff;
+    if (!candidate && ts) {
+        const ShareRec &hb = s_best.hourly[(ts / 3600) % BEST_HOURS];
+        candidate = hb.ts / 3600 != ts / 3600 || diff > hb.diff;
+    }
+    if (candidate && ts) prev24 = s_best.bestWithin(ts, 86400).diff;
+    if (s_best.record(diff, ts, (uint8_t) p, slot, s_chanWorker[p], up)) {
         s_bestDirty = true;
         if (s_best.allTime.diff > prevAll) s_allTimeDirty = true;
+    }
+    if (candidate) {
+        alertCheckNamed(p, slot == 0xff ? -1 : slot, s_workers.get(s_chanWorker[p]), diff, netDiff, prevAll, prev24, ts, up);
     }
 }
 
@@ -167,6 +197,7 @@ static void recToJson(const ShareRec &r, JsonObject o, const WorkerTable *wt)
     // beta4: worker name only (part after the last '.'), never the address; "" = unknown/default
     o["worker"] = (r.diff > 0 && wt) ? wt->get(r.worker) : "";
     o["workerKnown"] = r.diff > 0 && r.worker != 0;
+    o["uptimeS"] = r.diff > 0 ? r.uptime : 0; // beta5: 0 = unknown (recorded before beta5)
     if (r.diff > 0 && r.slot != 0xff && r.slot < NUM_POOLS) {
         char nm[48];
         slotName(r.slot, nm, sizeof(nm));
@@ -220,7 +251,10 @@ void bestToJson(JsonObject obj)
 {
     time_t now = 0;
     time(&now);
-    BestStore copy;
+    // beta5: heap copy (the store is 2.9 KB now, too big for an HTTP worker stack)
+    BestStore *cp = (BestStore *) heap_caps_malloc(sizeof(BestStore), MALLOC_CAP_SPIRAM);
+    if (!cp) return;
+    BestStore &copy = *cp;
     WorkerTable *wt = new (std::nothrow) WorkerTable();
     {
         PThreadGuard g(s_mutex);
@@ -240,6 +274,15 @@ void bestToJson(JsonObject obj)
         if (copy.top[i].diff <= 0) break;
         recToJson(copy.top[i], top.add<JsonObject>(), wt);
     }
+    // beta5: every distinct stored record, newest first (history export)
+    {
+        static ShareRec hist[BEST_HOURS + BEST_DAYS + BEST_WEEKS + BEST_TOP + 1];
+        static pthread_mutex_t hm = PTHREAD_MUTEX_INITIALIZER;
+        PThreadGuard hg(hm);
+        int n = bestHistory(copy, hist, sizeof(hist) / sizeof(hist[0]));
+        JsonArray ha = obj["history"].to<JsonArray>();
+        for (int i = 0; i < n; i++) recToJson(hist[i], ha.add<JsonObject>(), wt);
+    }
     JsonArray daily = obj["daily"].to<JsonArray>();
     for (int i = 0; i < BEST_DAYS; i++) {
         if (copy.daily[i].diff <= 0) continue;
@@ -247,6 +290,7 @@ void bestToJson(JsonObject obj)
         recToJson(copy.daily[i], daily.add<JsonObject>(), wt);
     }
     delete wt;
+    free(cp);
 }
 
 // ---------------------------------------------------------------- schedules
@@ -443,6 +487,15 @@ static void task(void *)
                 s_mgr->probeResult(r.ch, r.gen, reachable);
             }
             for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) s_activeSlot[ch] = s_mgr->getActiveSlot(ch);
+        }
+        // beta5: alerts, quiet hours, chart history
+        {
+            setChannelSlots(s_activeSlot);
+            static int eff[NUM_POOLS];
+            bool haveEff = s_mgr && s_mgr->effSnapshot(eff);
+            static int lastEff[NUM_POOLS] = {1000, 0, 0, 0, 0, 0};
+            if (haveEff) memcpy(lastEff, eff, sizeof(eff));
+            beta5Service(tick, s_mgr ? lastEff : nullptr);
         }
 
         // beta4: uploaded images for the running LCD (flash reads on this internal-RAM stack),

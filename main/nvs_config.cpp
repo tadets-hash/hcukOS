@@ -342,6 +342,48 @@ void init()
 }
 
 JsonDocument& getDoc()   { return s_doc; }
+// hcukOS beta5: settings backup / restore (whole flat config document)
+// hcukOS beta5: keys that belong to this device / its security state, never part of a settings
+// backup and never overwritten by a restore (OTP secret + replay state, self-test flag, stats,
+// boot / safe-mode bookkeeping)
+static bool cfgDeviceKey(const char *k)
+{
+    if (!k) return true;
+    if (!strncmp(k, "otp_", 4)) return true;
+    if (!strcmp(k, "selftest") || !strcmp(k, "bestdiff")) return true;
+    if (strstr(k, "boot") || strstr(k, "safe")) return true;
+    return false;
+}
+
+void cfgExport(JsonObject out)
+{
+    PThreadGuard guard(s_mutex);
+    for (JsonPairConst kv : s_doc.as<JsonObjectConst>()) {
+        if (cfgDeviceKey(kv.key().c_str())) continue;
+        out[kv.key()] = kv.value();
+    }
+}
+
+int cfgImport(JsonObjectConst in)
+{
+    int n = 0;
+    {
+        PThreadGuard guard(s_mutex);
+        for (JsonPairConst kv : in) {
+            JsonVariantConst v = kv.value();
+            // flat schema only: strings, numbers and booleans
+            if (!(v.is<const char *>() || v.is<bool>() || v.is<long long>() || v.is<unsigned long long>() || v.is<double>())) continue;
+            const char *k = kv.key().c_str();
+            if (!k || !k[0] || strlen(k) > 15 + 16 || cfgDeviceKey(k)) continue;
+            s_doc[k] = v;
+            n++;
+        }
+        if (n) s_dirty = true;
+    }
+    if (n) flush();
+    return n;
+}
+
 void cfgLock()           { pthread_mutex_lock(&s_mutex); }
 void cfgUnlock()         { pthread_mutex_unlock(&s_mutex); }
 

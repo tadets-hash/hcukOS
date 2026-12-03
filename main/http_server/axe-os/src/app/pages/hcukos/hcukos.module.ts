@@ -3,6 +3,11 @@ import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { NbButtonModule, NbCardModule, NbCheckboxModule, NbInputModule, NbSelectModule, NbToggleModule } from '@nebular/theme';
+import { HcChartComponent } from './hc-chart.component';
+import { HcAlertToastComponent } from './hc-alert-toast.component';
+import { HcAlertsCardComponent } from './hc-alerts-card.component';
+import { HcQuietCardComponent } from './hc-quiet-card.component';
+import { HcBackupCardComponent } from './hc-backup-card.component';
 import { HcPoolsComponent } from './hc-pools.component';
 import { HcSchedulesComponent } from './hc-schedules.component';
 import { HcBestComponent } from './hc-best.component';
@@ -14,8 +19,10 @@ import { HcBrandFooterComponent } from './hc-brand-footer.component';
 
 @NgModule({
   declarations: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcProfileEditorComponent, HcSplashComponent,
-                 HcSplitComponent, HcDashboardComponent, HcBrandFooterComponent],
+                 HcSplitComponent, HcDashboardComponent, HcBrandFooterComponent,
+                 HcChartComponent, HcAlertToastComponent, HcAlertsCardComponent, HcQuietCardComponent, HcBackupCardComponent],
   imports: [CommonModule, FormsModule, NbCardModule, NbButtonModule, NbCheckboxModule, NbInputModule, NbSelectModule, NbToggleModule],
-  exports: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcSplashComponent, HcSplitComponent, HcDashboardComponent, HcBrandFooterComponent],
+  exports: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcSplashComponent, HcSplitComponent, HcDashboardComponent, HcBrandFooterComponent,
+            HcChartComponent, HcAlertToastComponent, HcAlertsCardComponent, HcQuietCardComponent, HcBackupCardComponent],
 })
 export class HcukosModule {}

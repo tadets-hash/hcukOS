@@ -1,0 +1,896 @@
+// hcukOS beta5 - alerts, block templates, connection uptime, quiet hours, chart history, UI prefs,
+// settings backup. See hc_beta5.h.
+// Memory: templates ~1.3 KB + alerts ~1 KB internal RAM; history rings ~215 KB PSRAM
+// (24 h of 10 s samples + 7 d of 10-minute buckets) + 2.4 KB hourly ring (PSRAM, NVS copy).
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "hc_beta5.h"
+
+#include <math.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#include "esp_heap_caps.h"
+#include "esp_http_client.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "mbedtls/sha256.h"
+#include "nvs.h"
+
+#include "global_state.h"
+#include "hc_addr.h"
+#include "hc_coinbase.h"
+#include "hc_config.h"
+#include "hc_version.h"
+#include "macros.h"
+#include "nvs_config.h"
+#include "utils.h"
+
+extern "C" {
+#include "libbase58.h"
+}
+
+#include "crt_bundle.h"
+
+static const char *TAG = "hc_beta5";
+
+namespace hc {
+
+static inline bool timeValidNow(time_t now) { return now >= 1700000000; }
+static inline uint32_t upS() { return (uint32_t) (esp_timer_get_time() / 1000000LL); }
+
+uint32_t sessionUptimeS() { return upS(); }
+
+// ================================================================== templates
+struct TplView {
+    bool valid;
+    uint32_t ts;      // unix (0 = clock not synced)
+    uint32_t up;      // uptime at decode
+    uint32_t height;
+    uint64_t totalSat;
+    uint64_t payoutSat;
+    uint64_t opSat;
+    uint16_t nOut;
+    uint16_t nOpRet;
+    uint8_t spkType;
+    char tag[TPL_TAG_LEN];
+    char addr[24];    // shortened payout address (never the full address in the API)
+    char opLabel[64];
+};
+static pthread_mutex_t s_tplMutex = PTHREAD_MUTEX_INITIALIZER;
+static TplView s_tpl[NUM_SLOTS];
+static TplInfo s_tplScratch; // decoded under s_tplMutex (keeps the stratum task stack small)
+static volatile int s_chanSlot[NUM_SLOTS] = {0, 1, 2, 3, 4, 5};
+
+void templateClear(int ch)
+{
+    if (ch < 0 || ch >= NUM_SLOTS) return;
+    PThreadGuard g(s_tplMutex);
+    s_tpl[ch].valid = false;
+}
+
+void templateUpdate(int ch, const char *coinb1, const char *coinb2, int en1Len, int en2Len)
+{
+    if (ch < 0 || ch >= NUM_SLOTS || !coinb1 || !coinb2) return;
+    time_t now = 0;
+    time(&now);
+    PThreadGuard g(s_tplMutex);
+    TplInfo &t = s_tplScratch;
+    if (!decodeTemplate(coinb1, coinb2, en1Len, en2Len, t)) {
+        return; // keep the previous template
+    }
+    TplView &v = s_tpl[ch];
+    v.valid = true;
+    v.ts = timeValidNow(now) ? (uint32_t) now : 0;
+    v.up = upS();
+    v.height = t.height;
+    v.totalSat = t.totalSat;
+    v.payoutSat = t.payoutSat;
+    v.opSat = t.opSat;
+    v.nOut = (uint16_t) t.nOut;
+    v.nOpRet = (uint16_t) t.nOpReturn;
+    v.spkType = (uint8_t) spkType(t.payoutSpk, t.payoutSpkLen);
+    memcpy(v.tag, t.tag, sizeof(v.tag));
+    v.tag[sizeof(v.tag) - 1] = 0;
+    char full[100];
+    if (t.payoutSpkLen <= TPL_SPK_MAX && spkToAddress(t.payoutSpk, t.payoutSpkLen, full, sizeof(full))) {
+        shortAddr(full, v.addr, sizeof(v.addr));
+    } else {
+        snprintf(v.addr, sizeof(v.addr), "%s", t.payoutIdx >= 0 ? spkTypeName(v.spkType) : "");
+    }
+    if (t.nOpReturn) opReturnLabel(t.opData, t.opLen, v.opLabel, sizeof(v.opLabel));
+    else v.opLabel[0] = 0;
+}
+
+void templatesToJson(JsonObject obj)
+{
+    static TplView copy[NUM_SLOTS]; // HTTP handlers are serialized by ConGuard per request; guarded below
+    static pthread_mutex_t copyMutex = PTHREAD_MUTEX_INITIALIZER;
+    PThreadGuard cg(copyMutex);
+    {
+        PThreadGuard g(s_tplMutex);
+        memcpy(copy, s_tpl, sizeof(copy));
+    }
+    uint32_t up = upS();
+    JsonArray arr = obj["templates"].to<JsonArray>();
+    for (int ch = 0; ch < NUM_SLOTS; ch++) {
+        JsonObject o = arr.add<JsonObject>();
+        o["connection"] = ch + 1;
+        o["pool"] = s_chanSlot[ch] + 1;
+        o["valid"] = copy[ch].valid;
+        if (!copy[ch].valid) continue;
+        const TplView &v = copy[ch];
+        o["ageS"] = up - v.up;
+        o["height"] = v.height;
+        o["rewardSat"] = v.totalSat;
+        o["outputs"] = v.nOut;
+        o["tag"] = v.tag;
+        o["payoutAddr"] = v.addr;
+        o["payoutType"] = spkTypeName(v.spkType);
+        o["payoutSat"] = v.payoutSat;
+        o["opReturns"] = v.nOpRet;
+        if (v.nOpRet) {
+            o["opReturn"] = v.opLabel;
+            o["opReturnSat"] = v.opSat;
+        }
+    }
+}
+
+// ================================================================== connections
+static volatile int64_t s_connSinceUs[NUM_SLOTS] = {0};
+
+void connEvent(int ch, bool connected)
+{
+    if (ch < 0 || ch >= NUM_SLOTS) return;
+    s_connSinceUs[ch] = connected ? esp_timer_get_time() : 0;
+    if (!connected) templateClear(ch);
+}
+
+uint32_t connUptimeS(int ch)
+{
+    if (ch < 0 || ch >= NUM_SLOTS) return 0;
+    int64_t s = s_connSinceUs[ch];
+    return s ? (uint32_t) ((esp_timer_get_time() - s) / 1000000LL) : 0;
+}
+
+// ================================================================== history
+static const int FAST_PERIOD_S = 10;
+static const int FAST_N = 24 * 3600 / FAST_PERIOD_S; // 8640
+static const int TENMIN_N = 7 * 24 * 6;               // 1008
+static const int REJ_N = 512;
+struct RejEvent { uint32_t up; uint8_t slot; uint8_t rsv[3]; };
+
+static pthread_mutex_t s_histMutex = PTHREAD_MUTEX_INITIALIZER;
+static HistRing s_fast;   // ts = uptime seconds
+static HistRing s_tenMin; // ts = unix seconds
+static HistAcc s_accTen, s_accHour;
+static HourlyStore *s_hourly = nullptr; // PSRAM, persisted to NVS
+static RejEvent *s_rej = nullptr;
+static int s_rejHead = 0, s_rejCount = 0;
+static volatile bool s_hourlyDirty = false;
+static int s_hourlySkipped = 0;
+static size_t s_histBytes = 0;
+
+void rejectEvent(int ch)
+{
+    if (ch < 0 || ch >= NUM_SLOTS || !s_rej) return;
+    PThreadGuard g(s_histMutex);
+    RejEvent &e = s_rej[s_rejHead];
+    e.up = upS();
+    e.slot = (uint8_t) s_chanSlot[ch];
+    s_rejHead = (s_rejHead + 1) % REJ_N;
+    if (s_rejCount < REJ_N) s_rejCount++;
+}
+
+static void hourlyLoad()
+{
+    nvs_handle_t h;
+    if (nvs_open("hchist", NVS_READONLY, &h) != ESP_OK) return;
+    size_t len = sizeof(HourlyStore);
+    HourlyStore *tmp = (HourlyStore *) heap_caps_malloc(sizeof(HourlyStore), MALLOC_CAP_SPIRAM);
+    if (tmp && nvs_get_blob(h, "hourly", tmp, &len) == ESP_OK && len == sizeof(HourlyStore) && tmp->valid()) {
+        memcpy(s_hourly, tmp, sizeof(HourlyStore));
+        ESP_LOGI(TAG, "hourly history loaded (%d h)", s_hourly->count);
+    }
+    free(tmp);
+    nvs_close(h);
+}
+
+// NVS is shared with every setting: only write while plenty of entries are free
+static const size_t HOURLY_MIN_FREE_ENTRIES = 160;
+
+static void hourlyFlush()
+{
+    nvs_stats_t st;
+    if (nvs_get_stats(NULL, &st) == ESP_OK && st.free_entries < HOURLY_MIN_FREE_ENTRIES) {
+        if (s_hourlySkipped++ % 24 == 0)
+            ESP_LOGW(TAG, "NVS nearly full (%u free entries): hourly chart history kept in RAM only",
+                     (unsigned) st.free_entries);
+        s_hourlyDirty = false;
+        return;
+    }
+    static HourlyStore copy; // service task only
+    {
+        PThreadGuard g(s_histMutex);
+        memcpy(&copy, s_hourly, sizeof(copy));
+        s_hourlyDirty = false;
+    }
+    nvs_handle_t h;
+    if (nvs_open("hchist", NVS_READWRITE, &h) != ESP_OK) return;
+    esp_err_t err = nvs_set_blob(h, "hourly", &copy, sizeof(copy));
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err != ESP_OK) ESP_LOGE(TAG, "hourly history save failed: %s", esp_err_to_name(err));
+}
+
+static void histInit()
+{
+    size_t fastB = sizeof(HistSample) * FAST_N, tenB = sizeof(HistSample) * TENMIN_N;
+    HistSample *f = (HistSample *) heap_caps_calloc(FAST_N, sizeof(HistSample), MALLOC_CAP_SPIRAM);
+    HistSample *t = (HistSample *) heap_caps_calloc(TENMIN_N, sizeof(HistSample), MALLOC_CAP_SPIRAM);
+    s_hourly = (HourlyStore *) heap_caps_calloc(1, sizeof(HourlyStore), MALLOC_CAP_SPIRAM);
+    s_rej = (RejEvent *) heap_caps_calloc(REJ_N, sizeof(RejEvent), MALLOC_CAP_SPIRAM);
+    if (!f || !t || !s_hourly || !s_rej) {
+        ESP_LOGE(TAG, "no PSRAM for the chart history - disabled");
+        free(f); free(t); free(s_hourly); free(s_rej);
+        s_hourly = nullptr; s_rej = nullptr;
+        return;
+    }
+    s_fast.init(f, FAST_N);
+    s_tenMin.init(t, TENMIN_N);
+    s_hourly->reset();
+    hourlyLoad();
+    s_histBytes = fastB + tenB + sizeof(HourlyStore) + sizeof(RejEvent) * REJ_N;
+    ESP_LOGI(TAG, "chart history: %u bytes PSRAM", (unsigned) s_histBytes);
+}
+
+static uint16_t clampU16(float v) { return v <= 0 ? 0 : v >= 65534 ? 65534 : (uint16_t) lroundf(v); }
+static int16_t tempT10(float c) { return (c > -100 && c < 300) ? (int16_t) lroundf(c * 10) : 0; }
+
+// effPermille[slot]: effective share per configured pool (from the manager), nullptr = stock mode
+static void histSample(const int *effPermilleBySlot)
+{
+    if (!s_hourly) return;
+    float gh = SYSTEM_MODULE.getCurrentHashrate();
+    HistSample s{};
+    s.ts = upS();
+    s.total = clampU16(gh);
+    for (int i = 0; i < NUM_SLOTS; i++) {
+        int e = effPermilleBySlot ? effPermilleBySlot[i] : (i == 0 ? 1000 : 0);
+        s.pool[i] = clampU16(gh * (float) e / 1000.0f);
+    }
+    s.asic = tempT10(POWER_MANAGEMENT_MODULE.getChipTempMax());
+    s.vr = tempT10(POWER_MANAGEMENT_MODULE.getVRTemp());
+    time_t now = 0;
+    time(&now);
+    PThreadGuard g(s_histMutex);
+    s_fast.push(s);
+    if (timeValidNow(now)) {
+        HistSample u = s, done;
+        u.ts = (uint32_t) now;
+        if (s_accTen.add(u, 600, done)) s_tenMin.push(done);
+        if (s_accHour.add(u, 3600, done)) {
+            HourlyRec r;
+            r.total = done.total;
+            for (int i = 0; i < NUM_SLOTS; i++) r.pool[i] = done.pool[i];
+            if (s_hourly->push(done.ts, r)) s_hourlyDirty = true;
+        }
+    }
+}
+
+struct OutPt { int64_t t; float total; float pool[NUM_SLOTS]; float asic; float vr; bool temps; };
+
+static void writeSeries(JsonObject obj, const OutPt *pts, int n)
+{
+    JsonArray t = obj["t"].to<JsonArray>();
+    JsonArray tot = obj["total"].to<JsonArray>();
+    JsonArray pools = obj["pools"].to<JsonArray>();
+    JsonArray pa[NUM_SLOTS];
+    for (int i = 0; i < NUM_SLOTS; i++) pa[i] = pools.add<JsonArray>();
+    JsonArray asic = obj["asic"].to<JsonArray>();
+    JsonArray vr = obj["vr"].to<JsonArray>();
+    for (int k = 0; k < n; k++) {
+        const OutPt &p = pts[k];
+        t.add(p.t);
+        tot.add(lroundf(p.total));
+        for (int i = 0; i < NUM_SLOTS; i++) pa[i].add(lroundf(p.pool[i]));
+        if (p.temps) {
+            asic.add(lroundf(p.asic * 10) / 10.0);
+            vr.add(lroundf(p.vr * 10) / 10.0);
+        } else {
+            asic.add(nullptr);
+            vr.add(nullptr);
+        }
+    }
+}
+
+void histToJson(JsonObject obj, const char *range)
+{
+    time_t now = 0;
+    time(&now);
+    bool tv = timeValidNow(now);
+    uint32_t up = upS();
+    obj["range"] = range;
+    obj["timeValid"] = tv;
+    obj["now"] = tv ? (int64_t) now : (int64_t) 0;
+    obj["uptime"] = up;
+    if (!s_hourly) {
+        obj["error"] = "history disabled (no PSRAM)";
+        return;
+    }
+    int windowS = 3600, maxPts = 360;
+    bool week = false;
+    if (!strcmp(range, "3h")) windowS = 3 * 3600;
+    else if (!strcmp(range, "24h")) windowS = 24 * 3600;
+    else if (!strcmp(range, "7d")) { windowS = 7 * 24 * 3600; week = true; maxPts = 400; }
+    obj["windowS"] = windowS;
+
+    const int CAP = 1200;
+    OutPt *pts = (OutPt *) heap_caps_malloc(sizeof(OutPt) * CAP, MALLOC_CAP_SPIRAM);
+    if (!pts) { obj["error"] = "no memory"; return; }
+    int n = 0;
+    // unix time of an uptime-based sample (relative seconds when the clock is not synced: negative = ago)
+    auto fastT = [&](uint32_t sUp) -> int64_t { return tv ? (int64_t) now - (int64_t) (up - sUp) : -(int64_t) (up - sUp); };
+    {
+        PThreadGuard g(s_histMutex);
+        if (!week) {
+            // newest samples inside the window, averaged down to <= maxPts
+            int first = s_fast.count;
+            while (first > 0 && (int64_t) up - (int64_t) s_fast.at(first - 1).ts <= windowS) first--;
+            int avail = s_fast.count - first;
+            int stride = histStride(avail, maxPts);
+            obj["step"] = FAST_PERIOD_S * stride;
+            for (int i = first; i < s_fast.count && n < CAP; i += stride) {
+                OutPt p{};
+                int m = 0;
+                for (int j = i; j < i + stride && j < s_fast.count; j++, m++) {
+                    const HistSample &s = s_fast.at(j);
+                    p.total += s.total;
+                    for (int q = 0; q < NUM_SLOTS; q++) p.pool[q] += s.pool[q];
+                    p.asic += s.asic / 10.0f;
+                    p.vr += s.vr / 10.0f;
+                    p.t = fastT(s.ts);
+                }
+                if (!m) continue;
+                p.total /= m;
+                for (int q = 0; q < NUM_SLOTS; q++) p.pool[q] /= m;
+                p.asic /= m;
+                p.vr /= m;
+                p.temps = true;
+                pts[n++] = p;
+            }
+        } else if (tv) {
+            // older part from the hourly ring (survives reboots), the rest from 10-minute buckets
+            uint32_t from = (uint32_t) now - (uint32_t) windowS;
+            uint32_t tenOldest = s_tenMin.count ? s_tenMin.at(0).ts : (uint32_t) now;
+            for (int i = 0; i < s_hourly->count && n < CAP; i++) {
+                uint32_t ts = s_hourly->tsAt(i);
+                const HourlyRec &r = s_hourly->at(i);
+                if (ts < from || ts >= tenOldest || r.total == HOURLY_GAP) continue;
+                OutPt p{};
+                p.t = ts;
+                p.total = r.total;
+                for (int q = 0; q < NUM_SLOTS; q++) p.pool[q] = r.pool[q] == HOURLY_GAP ? 0 : r.pool[q];
+                p.temps = false;
+                pts[n++] = p;
+            }
+            int hourlyPts = n;
+            int stride = histStride(s_tenMin.count, maxPts - hourlyPts > 100 ? maxPts - hourlyPts : 100);
+            obj["step"] = 600 * stride;
+            for (int i = 0; i < s_tenMin.count && n < CAP; i += stride) {
+                OutPt p{};
+                int m = 0;
+                for (int j = i; j < i + stride && j < s_tenMin.count; j++) {
+                    const HistSample &s = s_tenMin.at(j);
+                    if (s.ts < from) continue;
+                    p.total += s.total;
+                    for (int q = 0; q < NUM_SLOTS; q++) p.pool[q] += s.pool[q];
+                    p.asic += s.asic / 10.0f;
+                    p.vr += s.vr / 10.0f;
+                    p.t = s.ts;
+                    m++;
+                }
+                if (!m) continue;
+                p.total /= m;
+                for (int q = 0; q < NUM_SLOTS; q++) p.pool[q] /= m;
+                p.asic /= m;
+                p.vr /= m;
+                p.temps = true;
+                pts[n++] = p;
+            }
+            obj["hourlyPoints"] = hourlyPts;
+        }
+        // rejected shares inside the window
+        JsonArray rej = obj["rejects"].to<JsonArray>();
+        for (int i = 0; i < s_rejCount; i++) {
+            const RejEvent &e = s_rej[(s_rejHead - s_rejCount + i + REJ_N) % REJ_N];
+            if ((int64_t) up - (int64_t) e.up > windowS) continue;
+            JsonObject r = rej.add<JsonObject>();
+            r["t"] = fastT(e.up);
+            r["pool"] = e.slot + 1;
+        }
+    }
+    writeSeries(obj, pts, n);
+    free(pts);
+}
+
+// ================================================================== UI prefs (chart chips)
+void histPrefsToJson(JsonObject obj)
+{
+    char *c = Config::cfgGetStrAlloc("hc_ui_chart", "");
+    char *r = Config::cfgGetStrAlloc("hc_ui_rng", "1h");
+    obj["chart"] = c ? c : "";
+    obj["range"] = r ? r : "1h";
+    obj["saved"] = c && c[0];
+    free(c);
+    free(r);
+}
+
+bool histPrefsFromJson(JsonObjectConst in)
+{
+    // only changed values are written (every chip click lands here: keep NVS writes down)
+    bool any = false;
+    auto setIfChanged = [](const char *key, const char *v, const char *def) {
+        char *cur = Config::cfgGetStrAlloc(key, def);
+        bool same = cur && !strcmp(cur, v);
+        free(cur);
+        if (!same) Config::cfgSetStr(key, v);
+    };
+    const char *c = in["chart"] | (const char *) nullptr;
+    if (c && strlen(c) < 160) { setIfChanged("hc_ui_chart", c, ""); any = true; }
+    const char *r = in["range"] | (const char *) nullptr;
+    if (r && (!strcmp(r, "1h") || !strcmp(r, "3h") || !strcmp(r, "24h") || !strcmp(r, "7d"))) {
+        setIfChanged("hc_ui_rng", r, "1h");
+        any = true;
+    }
+    return any;
+}
+
+// ================================================================== quiet hours
+static volatile bool s_quiet = false;
+struct QuietCfg { bool en; uint8_t days; uint16_t start, end; bool wake; };
+static QuietCfg s_qcfg{false, 0x7f, 23 * 60, 7 * 60, true};
+
+static void quietLoad()
+{
+    s_qcfg.en = Config::cfgGetBool("hc_qh_en", false);
+    s_qcfg.days = (uint8_t) Config::cfgGetU16("hc_qh_d", 0x7f);
+    s_qcfg.start = Config::cfgGetU16("hc_qh_s", 23 * 60);
+    s_qcfg.end = Config::cfgGetU16("hc_qh_e", 7 * 60);
+    s_qcfg.wake = Config::cfgGetBool("hc_qh_wk", true);
+}
+
+bool quietNow() { return s_quiet; }
+
+void quietToJson(JsonObject obj)
+{
+    obj["enabled"] = s_qcfg.en;
+    obj["days"] = s_qcfg.days;
+    obj["start"] = s_qcfg.start;
+    obj["end"] = s_qcfg.end;
+    obj["wakeOnBlock"] = s_qcfg.wake;
+    obj["active"] = (bool) s_quiet;
+    obj["mode"] = "off"; // NerdQX backlight is on/off only (no PWM dimming)
+}
+
+bool quietFromJson(JsonObjectConst in)
+{
+    if (in["enabled"].is<bool>()) Config::cfgSetBool("hc_qh_en", in["enabled"].as<bool>());
+    if (!in["days"].isNull()) Config::cfgSetU16("hc_qh_d", (uint16_t) (in["days"].as<int>() & 0x7f));
+    if (!in["start"].isNull()) Config::cfgSetU16("hc_qh_s", (uint16_t) clampInt(in["start"].as<int>(), 0, 1439));
+    if (!in["end"].isNull()) Config::cfgSetU16("hc_qh_e", (uint16_t) clampInt(in["end"].as<int>(), 0, 1440));
+    if (in["wakeOnBlock"].is<bool>()) Config::cfgSetBool("hc_qh_wk", in["wakeOnBlock"].as<bool>());
+    quietLoad();
+    return true;
+}
+
+static void quietService()
+{
+    time_t now = 0;
+    time(&now);
+    bool tv = timeValidNow(now);
+    LocalTime lt = ukLocal(tv ? now : 0);
+    s_quiet = quietActive(s_qcfg.en, s_qcfg.days, s_qcfg.start, s_qcfg.end, tv, lt.wday, lt.minuteOfDay);
+}
+
+// ================================================================== alerts
+struct AlertCfg {
+    bool block = true;   // possible block: LCD + web
+    uint8_t best = BEST_ALERT_ALLTIME_24H;
+    bool lcd = true;
+    bool web = true;
+    bool hook = false;
+    bool hookBlock = true, hookBest = true;
+};
+static AlertCfg s_acfg;
+static char *s_hookUrl = nullptr; // guarded by s_alertMutex
+
+struct AlertRec {
+    uint32_t seq;
+    uint8_t type;
+    uint8_t ch, slot;
+    bool named;      // names resolved by the service task
+    double diff, other;
+    uint32_t ts, uptimeS;
+    char worker[24];
+    char pool[24];
+};
+static const int ALERT_N = 8;
+static pthread_mutex_t s_alertMutex = PTHREAD_MUTEX_INITIALIZER;
+static AlertRec s_alerts[ALERT_N];
+static uint32_t s_alertSeq = 0;       // last seq used
+static volatile uint32_t s_lcdSeq = 0; // last seq published to the LCD (names resolved)
+static uint32_t s_hookSeq = 0;
+static AlertDecider s_decider;
+static QueueHandle_t s_hookQueue = nullptr;
+struct HookMsg { char text[320]; };
+
+static void alertLoad()
+{
+    s_acfg.block = Config::cfgGetBool("hc_al_pb", true);
+    s_acfg.best = (uint8_t) Config::cfgGetU16("hc_al_nb", BEST_ALERT_ALLTIME_24H);
+    if (s_acfg.best > BEST_ALERT_ALLTIME_24H) s_acfg.best = BEST_ALERT_ALLTIME_24H;
+    s_acfg.lcd = Config::cfgGetBool("hc_al_lcd", true);
+    s_acfg.web = Config::cfgGetBool("hc_al_web", true);
+    s_acfg.hook = Config::cfgGetBool("hc_al_wh", false);
+    s_acfg.hookBlock = Config::cfgGetBool("hc_al_whb", true);
+    s_acfg.hookBest = Config::cfgGetBool("hc_al_whn", true);
+    char *u = Config::cfgGetStrAlloc("hc_al_url", "");
+    PThreadGuard g(s_alertMutex);
+    free(s_hookUrl);
+    s_hookUrl = u;
+}
+
+static AlertRec *alertBySeqLocked(uint32_t seq)
+{
+    if (!seq || seq > s_alertSeq || s_alertSeq - seq >= (uint32_t) ALERT_N) return nullptr;
+    AlertRec &a = s_alerts[seq % ALERT_N];
+    return a.seq == seq ? &a : nullptr;
+}
+
+static void pushAlertLocked(uint8_t type, int ch, int slot, const char *worker, double diff, double other,
+                            uint32_t ts, uint32_t uptimeS)
+{
+    uint32_t seq = ++s_alertSeq;
+    AlertRec &a = s_alerts[seq % ALERT_N];
+    memset(&a, 0, sizeof(a));
+    a.seq = seq;
+    a.type = type;
+    a.ch = (uint8_t) (ch < 0 ? 0 : ch);
+    a.slot = (uint8_t) (slot < 0 ? 0xff : slot);
+    a.diff = diff;
+    a.other = other;
+    a.ts = ts;
+    a.uptimeS = uptimeS;
+    snprintf(a.worker, sizeof(a.worker), "%s", worker ? worker : "");
+}
+
+void alertCheckNamed(int ch, int slot, const char *worker, double diff, double netDiff, double prevAll, double prev24,
+                     uint32_t ts, uint32_t uptimeS)
+{
+    PThreadGuard g(s_alertMutex);
+    int type = s_decider.decide(diff, netDiff, prevAll, prev24, ts != 0, ts, s_acfg.block, s_acfg.best);
+    if (type == ALERT_NONE) return;
+    double other = type == ALERT_POSSIBLE_BLOCK ? netDiff : type == ALERT_BEST_ALL ? prevAll : prev24;
+    pushAlertLocked((uint8_t) type, ch, slot, worker, diff, other, ts, uptimeS);
+    ESP_LOGW(TAG, "ALERT %s: share %.0f (%s %.0f)", type == ALERT_POSSIBLE_BLOCK ? "POSSIBLE BLOCK" : "NEW BEST", diff,
+             type == ALERT_POSSIBLE_BLOCK ? "network" : "previous", other);
+}
+
+void alertTest()
+{
+    time_t now = 0;
+    time(&now);
+    PThreadGuard g(s_alertMutex);
+    pushAlertLocked(ALERT_TEST, 0, s_chanSlot[0], "test", 0, 0, timeValidNow(now) ? (uint32_t) now : 0, upS());
+}
+
+bool alertSuppressStockOverlay() { return true; }
+
+static const char *alertTypeName(int t)
+{
+    switch (t) {
+    case ALERT_POSSIBLE_BLOCK: return "possible_block";
+    case ALERT_BEST_ALL: return "best_all_time";
+    case ALERT_BEST_24H: return "best_24h";
+    case ALERT_TEST: return "test";
+    default: return "none";
+    }
+}
+
+static void fmtUptime(uint32_t s, char *out, size_t len)
+{
+    uint32_t d = s / 86400, h = (s % 86400) / 3600, m = (s % 3600) / 60;
+    if (d) snprintf(out, len, "%lud %luh %lum", (unsigned long) d, (unsigned long) h, (unsigned long) m);
+    else if (h) snprintf(out, len, "%luh %lum", (unsigned long) h, (unsigned long) m);
+    else snprintf(out, len, "%lum", (unsigned long) m);
+}
+
+static void fmtClock(uint32_t ts, char *out, size_t len)
+{
+    if (!ts) { snprintf(out, len, "--:--"); return; }
+    LocalTime lt = ukLocal(ts);
+    snprintf(out, len, "%02d:%02d", lt.minuteOfDay / 60, lt.minuteOfDay % 60);
+}
+
+void alertsToJson(JsonObject obj, uint32_t sinceSeq)
+{
+    JsonObject c = obj["config"].to<JsonObject>();
+    c["possibleBlock"] = s_acfg.block;
+    c["newBest"] = s_acfg.best;
+    c["lcd"] = s_acfg.lcd;
+    c["web"] = s_acfg.web;
+    c["webhook"] = s_acfg.hook;
+    c["webhookBlock"] = s_acfg.hookBlock;
+    c["webhookBest"] = s_acfg.hookBest;
+    {
+        PThreadGuard g(s_alertMutex);
+        // never send the webhook URL back in full (it contains the bot token / webhook secret)
+        const char *u = s_hookUrl ? s_hookUrl : "";
+        size_t n = strlen(u);
+        char masked[48];
+        if (n > 24) snprintf(masked, sizeof(masked), "%.20s...", u);
+        else snprintf(masked, sizeof(masked), "%s", n ? "(set)" : "");
+        c["webhookUrlMasked"] = masked;
+        c["webhookUrlSet"] = n > 0;
+        JsonArray arr = obj["alerts"].to<JsonArray>();
+        uint32_t first = s_alertSeq >= (uint32_t) ALERT_N ? s_alertSeq - ALERT_N + 1 : 1;
+        // "seq" = newest alert the client may consider delivered: an alert whose pool / worker
+        // names are not resolved yet (service task, < 1 s) stops the list, so it is sent next poll
+        uint32_t upto = s_alertSeq;
+        for (uint32_t s = first; s <= s_alertSeq; s++) {
+            AlertRec *a = alertBySeqLocked(s);
+            if (a && !a->named) { upto = s - 1; break; }
+            if (s <= sinceSeq || !a) continue;
+            JsonObject o = arr.add<JsonObject>();
+            o["seq"] = a->seq;
+            o["type"] = alertTypeName(a->type);
+            o["diff"] = a->diff;
+            o["other"] = a->other;
+            o["pool"] = a->slot == 0xff ? 0 : a->slot + 1;
+            o["poolName"] = a->pool;
+            o["worker"] = a->worker;
+            o["ts"] = a->ts;
+            o["uptimeS"] = a->uptimeS;
+            o["coin"] = "BTC";
+        }
+        obj["seq"] = upto;
+    }
+    time_t now = 0;
+    time(&now);
+    obj["now"] = timeValidNow(now) ? (uint32_t) now : 0;
+}
+
+bool alertsConfigFromJson(JsonObjectConst in)
+{
+    if (in["possibleBlock"].is<bool>()) Config::cfgSetBool("hc_al_pb", in["possibleBlock"].as<bool>());
+    if (!in["newBest"].isNull()) Config::cfgSetU16("hc_al_nb", (uint16_t) clampInt(in["newBest"].as<int>(), 0, 2));
+    if (in["lcd"].is<bool>()) Config::cfgSetBool("hc_al_lcd", in["lcd"].as<bool>());
+    if (in["web"].is<bool>()) Config::cfgSetBool("hc_al_web", in["web"].as<bool>());
+    if (in["webhook"].is<bool>()) Config::cfgSetBool("hc_al_wh", in["webhook"].as<bool>());
+    if (in["webhookBlock"].is<bool>()) Config::cfgSetBool("hc_al_whb", in["webhookBlock"].as<bool>());
+    if (in["webhookBest"].is<bool>()) Config::cfgSetBool("hc_al_whn", in["webhookBest"].as<bool>());
+    if (in["webhookUrl"].is<const char *>()) {
+        const char *u = in["webhookUrl"].as<const char *>();
+        if (strlen(u) > 300) return false;
+        if (u[0] && strncmp(u, "https://", 8) != 0 && strncmp(u, "http://", 7) != 0) return false;
+        Config::cfgSetStr("hc_al_url", u);
+    }
+    alertLoad();
+    return true;
+}
+
+bool alertLcdLatest(uint32_t afterSeq, AlertLcd &out)
+{
+    uint32_t seq = s_lcdSeq;
+    if (!s_acfg.lcd || seq <= afterSeq) return false;
+    PThreadGuard g(s_alertMutex);
+    AlertRec *a = alertBySeqLocked(seq);
+    if (!a) return false;
+    // only alerts of the last 10 minutes (no stale popup after the LCD was rebuilt)
+    if (upS() - a->uptimeS > 600) return false;
+    memset(&out, 0, sizeof(out));
+    out.seq = a->seq;
+    out.type = a->type;
+    out.diff = a->diff;
+    out.other = a->other;
+    snprintf(out.pool, sizeof(out.pool), "%s", a->pool);
+    snprintf(out.worker, sizeof(out.worker), "%s", a->worker);
+    snprintf(out.coin, sizeof(out.coin), "BTC");
+    fmtClock(a->ts, out.clock, sizeof(out.clock));
+    out.uptimeS = a->uptimeS;
+    return true;
+}
+
+bool alertLcdWake(uint8_t type)
+{
+    if (!s_quiet) return true;
+    // quiet hours: only a possible block (or the test alert) turns the LCD on, if allowed
+    return (type == ALERT_POSSIBLE_BLOCK || type == ALERT_TEST) && s_qcfg.wake;
+}
+
+static void jsonEscape(const char *in, char *out, size_t len)
+{
+    size_t o = 0;
+    for (; *in && o + 2 < len; in++) {
+        char c = *in;
+        if (c == '"' || c == '\\') { out[o++] = '\\'; out[o++] = c; }
+        else if ((unsigned char) c < 0x20) out[o++] = ' ';
+        else out[o++] = c;
+    }
+    out[o] = 0;
+}
+
+static void hookTask(void *)
+{
+    HookMsg *m = (HookMsg *) heap_caps_malloc(sizeof(HookMsg), MALLOC_CAP_SPIRAM);
+    char *payload = (char *) heap_caps_malloc(768, MALLOC_CAP_SPIRAM);
+    char *esc = (char *) heap_caps_malloc(400, MALLOC_CAP_SPIRAM);
+    if (!m || !payload || !esc) { ESP_LOGE(TAG, "webhook task: no memory"); vTaskDelete(NULL); return; }
+    for (;;) {
+        if (xQueueReceive(s_hookQueue, m, portMAX_DELAY) != pdTRUE) continue;
+        char *url = nullptr;
+        {
+            PThreadGuard g(s_alertMutex);
+            if (s_hookUrl && s_hookUrl[0]) url = strdup(s_hookUrl);
+        }
+        if (!url) continue;
+        jsonEscape(m->text, esc, 400);
+        // Telegram bot API (https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>) uses "text",
+        // Discord webhooks use "content"; other services (Slack, ntfy, ...) get both
+        if (strstr(url, "api.telegram.org")) snprintf(payload, 768, "{\"text\":\"%s\"}", esc);
+        else if (strstr(url, "discord")) snprintf(payload, 768, "{\"content\":\"%s\"}", esc);
+        else snprintf(payload, 768, "{\"text\":\"%s\",\"content\":\"%s\"}", esc, esc);
+        esp_http_client_config_t cfg = {};
+        cfg.url = url;
+        cfg.method = HTTP_METHOD_POST;
+        cfg.timeout_ms = 8000;
+        cfg.crt_bundle_attach = crt_bundle_attach;
+        esp_http_client_handle_t cl = esp_http_client_init(&cfg);
+        if (cl) {
+            esp_http_client_set_header(cl, "Content-Type", "application/json");
+            esp_http_client_set_post_field(cl, payload, strlen(payload));
+            esp_err_t err = esp_http_client_perform(cl);
+            int st = esp_http_client_get_status_code(cl);
+            ESP_LOGI(TAG, "webhook: %s, HTTP %d", esp_err_to_name(err), st);
+            esp_http_client_cleanup(cl);
+        }
+        free(url);
+    }
+}
+
+static void fmtDiff(double d, char *out, size_t len)
+{
+    static const char *u[] = {"", "k", "M", "G", "T", "P", "E"};
+    int i = 0;
+    while (d >= 1000 && i < 6) { d /= 1000; i++; }
+    snprintf(out, len, d >= 100 ? "%.0f%s" : "%.1f%s", d, u[i]);
+}
+
+// service task: resolve names, publish to the LCD / web, send webhooks
+static void alertService()
+{
+    char host[32] = "";
+    for (;;) {
+        AlertRec a;
+        {
+            PThreadGuard g(s_alertMutex);
+            uint32_t next = s_lcdSeq + 1;
+            if (next > s_alertSeq) break;
+            AlertRec *p = alertBySeqLocked(next);
+            if (!p) { s_lcdSeq = next; continue; } // overwritten
+            a = *p;
+        }
+        if (a.slot != 0xff && a.slot < NUM_SLOTS) slotName(a.slot, a.pool, sizeof(a.pool));
+        {
+            PThreadGuard g(s_alertMutex);
+            AlertRec *p = alertBySeqLocked(a.seq);
+            if (p) { snprintf(p->pool, sizeof(p->pool), "%s", a.pool); p->named = true; }
+            s_lcdSeq = a.seq;
+        }
+        bool hook = s_acfg.hook && (a.type == ALERT_TEST || (a.type == ALERT_POSSIBLE_BLOCK ? s_acfg.hookBlock : s_acfg.hookBest));
+        if (!hook) continue;
+        if (!s_hookQueue) {
+            s_hookQueue = xQueueCreate(4, sizeof(HookMsg));
+            if (!s_hookQueue || xTaskCreatePSRAM(hookTask, "hc_webhook", 8192, NULL, 2, NULL) != pdPASS) {
+                ESP_LOGE(TAG, "webhook task not started");
+                continue;
+            }
+        }
+        if (!host[0]) {
+            char *h = Config::getHostname();
+            snprintf(host, sizeof(host), "%s", h ? h : "NerdQX");
+            free(h);
+        }
+        static HookMsg m;
+        char d1[16], d2[16], up[24];
+        fmtDiff(a.diff, d1, sizeof(d1));
+        fmtDiff(a.other, d2, sizeof(d2));
+        fmtUptime(a.uptimeS, up, sizeof(up));
+        const char *who = a.worker[0] ? a.worker : "default";
+        if (a.type == ALERT_POSSIBLE_BLOCK)
+            snprintf(m.text, sizeof(m.text), "POSSIBLE BLOCK! %s: share %s >= network %s on %s (worker %s). Check your pool to confirm.",
+                     host, d1, d2, a.pool[0] ? a.pool : "pool", who);
+        else if (a.type == ALERT_TEST)
+            snprintf(m.text, sizeof(m.text), "hcukOS test alert from %s (" HCUKOS_VERSION ")", host);
+        else
+            snprintf(m.text, sizeof(m.text), "NEW BEST (%s) %s: %s (previous %s) on %s, worker %s, uptime %s",
+                     a.type == ALERT_BEST_ALL ? "all time" : "24 hours", host, d1, d2, a.pool[0] ? a.pool : "pool", who, up);
+        xQueueSend(s_hookQueue, &m, 0);
+    }
+}
+
+// ================================================================== memory / NVS budget
+void memToJson(JsonObject obj)
+{
+    obj["internalFree"] = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    obj["internalMinFree"] = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+    obj["internalLargest"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    obj["psramFree"] = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    obj["psramMinFree"] = heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM);
+    obj["psramTotal"] = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
+    obj["historyBytes"] = s_histBytes;
+    nvs_stats_t st;
+    if (nvs_get_stats(NULL, &st) == ESP_OK) {
+        JsonObject n = obj["nvs"].to<JsonObject>();
+        n["used"] = st.used_entries;
+        n["free"] = st.free_entries;
+        n["total"] = st.total_entries;
+    }
+    obj["hourlyPersistSkipped"] = s_hourlySkipped;
+}
+
+// ================================================================== backup
+void backupToJson(JsonDocument &doc)
+{
+    time_t now = 0;
+    time(&now);
+    doc["hcukos"] = "settings-backup";
+    doc["format"] = 1;
+    doc["firmware"] = HCUKOS_NAME " " HCUKOS_VERSION;
+    doc["created"] = timeValidNow(now) ? (uint32_t) now : 0;
+    doc["note"] = "Contains WiFi, pool and alert settings incl. passwords - keep it private.";
+    Config::cfgExport(doc["config"].to<JsonObject>());
+}
+
+int restoreFromJson(JsonObjectConst cfg)
+{
+    int n = Config::cfgImport(cfg);
+    alertLoad();
+    quietLoad();
+    return n;
+}
+
+// ================================================================== init / service
+static bool sha256Impl(void *digest, const void *data, size_t len)
+{
+    mbedtls_sha256((const unsigned char *) data, len, (unsigned char *) digest, 0);
+    return true;
+}
+
+void beta5Init()
+{
+    if (!b58_sha256_impl) b58_sha256_impl = sha256Impl;
+    alertLoad();
+    quietLoad();
+    histInit();
+}
+
+void setChannelSlots(const volatile int *slots)
+{
+    for (int i = 0; i < NUM_SLOTS; i++) s_chanSlot[i] = slots[i] >= 0 && slots[i] < NUM_SLOTS ? slots[i] : i;
+}
+
+void beta5Service(int tick, const int *effPermilleBySlot)
+{
+    quietService();
+    alertService();
+    if (tick % 2 == 0) histSample(effPermilleBySlot); // every 10 s
+    if (s_hourlyDirty) hourlyFlush();
+}
+
+} // namespace hc

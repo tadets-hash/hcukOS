@@ -4,6 +4,9 @@
 
 <ng-container *ngIf="form != null; else loading">
 
+  <!-- hcukOS beta5: POSSIBLE BLOCK! / NEW BEST alerts (LCD, web, webhook) -->
+  <hc-alerts-card></hc-alerts-card>
+
   <form [formGroup]="form">
     <nb-card>
       <nb-card-header>{{ 'DISCORD.TITLE' | translate }}</nb-card-header>

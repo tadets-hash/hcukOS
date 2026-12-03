@@ -1,6 +1,7 @@
 // hcukOS (HashChaser) beta3 - multi-pool manager (percentage split across pools 1-6)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "stratum_manager_hc.h"
+#include "../hashchaser/hc_beta5.h"
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -380,6 +381,35 @@ int StratumManagerHC::slotStatus(int slot, int *effPermille, bool *onBackup)
     return statusLocked(ch);
 }
 
+bool StratumManagerHC::effSnapshot(int *effPermilleBySlot)
+{
+    PThreadTimedGuard lock(m_mutex, 200);
+    if (!lock.ok()) return false;
+    for (int slot = 0; slot < hc::NUM_POOLS; slot++) {
+        int ch = channelForSlotLocked(slot);
+        effPermilleBySlot[slot] = ch >= 0 ? m_eff[ch] : 0;
+    }
+    return true;
+}
+
+void StratumManagerHC::connectedCallback(int index)
+{
+    StratumManagerDualPool::connectedCallback(index);
+    hc::connEvent(index, true);
+}
+
+void StratumManagerHC::disconnectedCallback(int index)
+{
+    hc::connEvent(index, false);
+    StratumManagerDualPool::disconnectedCallback(index);
+}
+
+void StratumManagerHC::rejectedShare(int pool)
+{
+    StratumManagerDualPool::rejectedShare(pool);
+    hc::rejectEvent(pool);
+}
+
 int StratumManagerHC::displayChannels(int *out, int max)
 {
     PThreadGuard lock(m_mutex);
@@ -436,6 +466,9 @@ bool StratumManagerHC::poolsToJson(JsonArray arr)
             o["rejected"] = m_rejected[ch];
             o["poolDifficulty"] = m_poolDifficulty[ch];
             o["bestDiff"] = m_bestSessionDiff[ch];
+            // beta5: connection uptime and the network difficulty of its jobs (block odds)
+            o["uptimeS"] = hc::connUptimeS(ch);
+            o["networkDifficulty"] = m_networkDifficulty[ch];
             int64_t now = esp_timer_get_time();
             if (f.offline) {
                 int64_t next = f.lastProbeUs + m_recheckUs - now;

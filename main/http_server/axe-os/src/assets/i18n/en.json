@@ -327,8 +327,8 @@
   },
   "DISPLAY": {
     "TITLE": "Display",
-    "BLOCK_FOUND_SCREEN": "Show 'Block Found' screen",
-    "BLOCK_FOUND_SCREEN_DESC": "Shows a notification on the miner display when a block is found."
+    "BLOCK_FOUND_SCREEN": "Show stock 'possible block' screen",
+    "BLOCK_FOUND_SCREEN_DESC": "hcukOS: replaced by the POSSIBLE BLOCK! alert on the LCD (Alerts page). A share above the network difficulty is only a possible block - check your pool to confirm."
   },
   "ERRORS": {
     "NETWORK_ERROR": "Network error occurred",
@@ -487,8 +487,8 @@
     "CONFIGURE_DESCRIPTION": "Configure which alerts you want to receive. The selected webhook receives a JSON body with a content field for every enabled alert.",
     "MINER_WATCHDOG": "Miner watchdog triggered",
     "MINER_WATCHDOG_DESC": "triggers when the device reboots after failing to submit a share for 1 hour",
-    "BLOCK_FOUND": "Block found",
-    "BLOCK_FOUND_DESC": "triggers when your miner finds a block",
+    "BLOCK_FOUND": "Possible block",
+    "BLOCK_FOUND_DESC": "triggers when a share reaches the network difficulty (check your pool to confirm)",
     "TEST": "Test",
     "BEST_DIFF_FOUND": "Best difficulty found",
     "BEST_DIFF_FOUND_DESC": "triggers when the device finds a new best difficulty",

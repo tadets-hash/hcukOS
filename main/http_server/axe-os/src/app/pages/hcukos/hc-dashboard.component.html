@@ -1,4 +1,4 @@
-<div class="hcd" *ngIf="active && status">
+<div class="hcd hcd-d2" *ngIf="active && status">
   <div class="hcd-top">
     <div class="hcd-card hcd-total">
       <div class="hcd-label">Total hashrate</div>
@@ -25,59 +25,137 @@
     </div>
   </div>
 
-  <div class="hcd-main">
-    <div class="hcd-pools">
-      <div class="hcd-card hcd-pool" *ngFor="let p of pools; trackBy: trackPool"
-           [class.hcd-pool-down]="p.status === 'offline' || p.status === 'redistributed'"
-           [style.--pc]="color(p.pool)">
-        <div class="hcd-pool-head">
-          <span class="hcd-pool-nr">P{{ p.pool }}</span>
-          <span class="hcd-pool-name" [title]="p.name || p.host">{{ p.name || p.host || 'Pool ' + p.pool }}</span>
-          <span class="hc-status hc-status-{{ p.status }}">{{ label(p.status) }}</span>
+  <!-- D2: every pool in one row (6 columns), stacking on narrow screens -->
+  <div class="hcd-pools6" [style.--n]="pools.length || 1">
+    <div class="hcd-card hcd-pool" *ngFor="let p of pools; trackBy: trackPool"
+         [class.hcd-pool-down]="p.status === 'offline' || p.status === 'redistributed'"
+         [style.--pc]="color(p.pool)">
+      <div class="hcd-pool-head">
+        <span class="hcd-pool-nr">P{{ p.pool }}</span>
+        <span class="hcd-pool-name" [title]="p.name || p.host">{{ p.name || p.host || 'Pool ' + p.pool }}</span>
+        <span class="hc-status hc-status-{{ p.status }}">{{ label(p.status) }}</span>
+      </div>
+      <div class="hcd-pool-body">
+        <div>
+          <div class="hcd-k">Share</div>
+          <div class="hcd-v">{{ (p.effectivePermille / 10) | number:'1.0-1' }}<small>%</small></div>
+          <div class="hcd-k2" *ngIf="p.presetPermille !== p.effectivePermille">set {{ (p.presetPermille / 10) | number:'1.0-1' }}%</div>
         </div>
-        <div class="hcd-pool-body">
-          <div>
-            <div class="hcd-k">Share</div>
-            <div class="hcd-v">{{ (p.effectivePermille / 10) | number:'1.0-1' }}<small>%</small></div>
-            <div class="hcd-k2" *ngIf="p.presetPermille !== p.effectivePermille">set {{ (p.presetPermille / 10) | number:'1.0-1' }}%</div>
-          </div>
-          <div>
-            <div class="hcd-k">Hashrate</div>
-            <div class="hcd-v">{{ formatGh(p.gh) }}</div>
-          </div>
-          <div>
-            <div class="hcd-k">Shares</div>
-            <div class="hcd-v hcd-v-sm">{{ p.accepted ?? 0 }}<span class="hcd-rej" *ngIf="p.rejected"> / {{ p.rejected }}</span></div>
-          </div>
-          <div>
-            <div class="hcd-k">Pool diff</div>
-            <div class="hcd-v hcd-v-sm">{{ diff(p.poolDifficulty) }}</div>
-          </div>
+        <div>
+          <div class="hcd-k">Hashrate</div>
+          <div class="hcd-v">{{ ghValue(p.gh) }}<small>{{ ghUnit(p.gh) }}</small></div>
         </div>
-        <div class="hcd-pool-foot">
-          <span *ngIf="p.host" class="hcd-host" [title]="p.host">{{ p.endpointBackup ? 'backup · ' : '' }}{{ p.host }}</span>
-          <span *ngIf="p.offlineForS != null">offline {{ secs(p.offlineForS) }}</span>
-          <span *ngIf="p.nextRecheckS != null">recheck in {{ secs(p.nextRecheckS) }}</span>
-          <span *ngIf="p.bestDiff">best {{ diff(p.bestDiff) }}</span>
+        <div>
+          <div class="hcd-k">Shares</div>
+          <div class="hcd-v hcd-v-sm" [title]="'accepted ' + (p.accepted ?? 0) + ' / rejected ' + (p.rejected ?? 0)">{{ (p.accepted ?? 0) | number }}<span class="hcd-rej" *ngIf="p.rejected"> / {{ p.rejected }}</span></div>
+        </div>
+        <div>
+          <div class="hcd-k">Pool diff</div>
+          <div class="hcd-v hcd-v-sm">{{ diff(p.poolDifficulty) }}</div>
         </div>
       </div>
+      <div class="hcd-pool-foot">
+        <span *ngIf="p.host" class="hcd-host" [title]="p.host">{{ p.endpointBackup ? 'backup · ' : '' }}{{ p.host }}</span>
+        <span *ngIf="p.uptimeS" title="connected for">up {{ uptime(p.uptimeS) }}</span>
+        <span *ngIf="p.offlineForS != null">offline {{ secs(p.offlineForS) }}</span>
+        <span *ngIf="p.nextRecheckS != null">recheck in {{ secs(p.nextRecheckS) }}</span>
+        <span *ngIf="p.bestDiff">best {{ diff(p.bestDiff) }}</span>
+      </div>
     </div>
+  </div>
 
-    <div class="hcd-card hcd-status">
+  <hc-chart [pools]="poolNrs" [poolNames]="poolNames"></hc-chart>
+
+  <div class="hcd-mid">
+    <div class="hcd-card hcd-status hcd-status-wide">
       <div class="hcd-label">Status</div>
-      <div class="hcd-row"><span>ASIC</span><b>{{ info?.thermal?.asicTemp | number:'1.0-0' }}<small>°C</small></b></div>
-      <div class="hcd-row"><span>VR</span><b>{{ info?.thermal?.vrTemp | number:'1.0-0' }}<small>°C</small></b></div>
-      <div class="hcd-row"><span>Power</span><b>{{ info?.power?.watts | number:'1.1-1' }}<small>W</small></b></div>
-      <div class="hcd-row" *ngIf="info?.thermal?.fans?.length"><span>Fan</span><b>{{ info.thermal.fans[0].speed | number:'1.0-0' }}<small>%</small></b></div>
-      <div class="hcd-row"><span>Efficiency</span><b>{{ efficiency !== null ? (efficiency | number:'1.1-1') : '—' }}<small>J/TH</small></b></div>
-      <div class="hcd-row"><span>Frequency</span><b>{{ status.frequency }}<small>MHz</small></b></div>
-      <div class="hcd-row"><span>Voltage</span><b>{{ status.coreVoltage }}<small>mV</small></b></div>
-      <div class="hcd-label mt-2">Shares</div>
-      <div class="hcd-row"><span>Accepted</span><b>{{ accepted | number }}</b></div>
-      <div class="hcd-row"><span>Rejected</span><b>{{ rejected | number }}</b></div>
+      <div class="hcd-status-grid">
+        <div class="hcd-row"><span>ASIC</span><b>{{ info?.thermal?.asicTemp | number:'1.0-0' }}<small>°C</small></b></div>
+        <div class="hcd-row"><span>VR</span><b>{{ info?.thermal?.vrTemp | number:'1.0-0' }}<small>°C</small></b></div>
+        <div class="hcd-row"><span>Power</span><b>{{ info?.power?.watts | number:'1.1-1' }}<small>W</small></b></div>
+        <div class="hcd-row"><span>Fan</span><b>{{ info?.thermal?.fans?.[0]?.speed | number:'1.0-0' }}<small>%</small></b></div>
+        <div class="hcd-row"><span>Efficiency</span><b>{{ efficiency !== null ? (efficiency | number:'1.1-1') : '—' }}<small>J/TH</small></b></div>
+        <div class="hcd-row"><span>Frequency</span><b>{{ status.frequency }}<small>MHz</small></b></div>
+        <div class="hcd-row"><span>Voltage</span><b>{{ status.coreVoltage }}<small>mV</small></b></div>
+        <div class="hcd-row"><span>Best ever</span><b>{{ diff(info?.performance?.bestDiff) }}</b></div>
+      </div>
+      <div class="hcd-label mt hcd-shares">Shares</div>
+      <div class="hcd-shares-grid">
+        <div class="hcd-row"><span>Accepted</span><b>{{ accepted | number }}</b></div>
+        <div class="hcd-row"><span>Rejected</span><b>{{ rejected | number }}</b></div>
+      </div>
       <div class="hcd-acc"><div [style.width.%]="acceptance"></div></div>
       <div class="hc-hint">Acceptance {{ acceptance | number:'1.2-2' }}% · since last start</div>
-      <div class="hcd-row" *ngIf="info?.performance?.bestDiff"><span>Best ever</span><b>{{ diff(info.performance.bestDiff) }}</b></div>
+    </div>
+
+    <div class="hcd-card hcd-tmpl hcd-tmpl-compact">
+      <div class="hcd-tmpl-head">
+        <div class="hcd-label">Block template</div>
+        <div class="hcd-tabs">
+          <button type="button" class="hcd-tab" *ngFor="let t of tplTabs" [class.on]="t.pool === tplSel" [class.hcd-tab-none]="!t.valid"
+                  [style.--pc]="color(t.pool)" (click)="tplSel = t.pool" [title]="'P' + t.pool + (poolNames[t.pool] ? ' · ' + poolNames[t.pool] : '')"><i></i>P{{ t.pool }}</button>
+        </div>
+      </div>
+      <ng-container *ngIf="tpl as t; else noTpl">
+        <div class="hcd-tmpl-grid">
+          <div>
+            <div class="hcd-tmpl-k">Height</div>
+            <div class="hcd-tmpl-v">{{ t.height | number }}</div>
+          </div>
+          <div>
+            <div class="hcd-tmpl-k">Reward with fees</div>
+            <div class="hcd-tmpl-v" [title]="t.outputs + ' outputs'">{{ btc(t.rewardSat) }}<small>BTC</small></div>
+          </div>
+          <div class="full">
+            <div class="hcd-tmpl-k">Coinbase message</div>
+            <div class="hcd-code" [title]="t.tag || ''">{{ t.tag || '—' }}</div>
+          </div>
+          <div class="full">
+            <div class="hcd-tmpl-k">Payout<span class="hcd-tmpl-kk" *ngIf="t.payoutType"> · {{ t.payoutType }}</span><span class="hcd-tmpl-kk" *ngIf="(t.outputs || 0) > 1"> · largest of {{ t.outputs }} outputs</span></div>
+            <div class="hcd-out">
+              <span class="addr">{{ t.payoutAddr || (t.payoutType === 'p2pk' ? 'bare public key' : '—') }}</span>
+              <span class="amt">{{ btc(t.payoutSat) }}<small>BTC</small></span>
+            </div>
+          </div>
+          <div class="full" *ngIf="t.opReturns">
+            <div class="hcd-tmpl-k">OP_RETURN<span class="hcd-tmpl-kk" *ngIf="(t.opReturns || 0) > 1"> · first of {{ t.opReturns }}</span></div>
+            <div class="hcd-out">
+              <span class="addr" [title]="t.opReturn || ''">{{ opMain(t.opReturn) }}<span class="note" *ngIf="opNote(t.opReturn)">{{ opNote(t.opReturn) }}</span></span>
+              <span class="amt amt-plain">{{ (t.opReturnSat || 0) === 0 ? '0' : btc(t.opReturnSat) }} BTC</span>
+            </div>
+          </div>
+        </div>
+      </ng-container>
+      <ng-template #noTpl><div class="hc-hint mt-2">{{ tplTabs.length ? 'No job from this pool yet.' : 'Waiting for the first job…' }}</div></ng-template>
+    </div>
+
+    <div class="hcd-card hcd-fans">
+      <div class="hcd-label">Fans</div>
+      <div class="pbar-list">
+        <div class="pbar" *ngIf="info?.thermal?.vrTemp > 0" [class.pbar--max]="info.thermal.vrTemp >= vrCrit">
+          <div class="pbar__fill" [style.width.%]="pct(info.thermal.vrTemp, 20, 120)"></div>
+          <div class="pbar__label">Voltage Regulator</div>
+          <div class="pbar__value">
+            <span class="pbar__vr">
+              <span class="pbar__vrmeta" *ngIf="info.thermal.vrTempInt > 0">
+                <span>VRT ext <b>{{ info.thermal.vrTemp | number:'1.1-1' }}</b><span class="unit">°C</span></span>
+                <span>VRT int <b>{{ info.thermal.vrTempInt | number:'1.1-1' }}</b><span class="unit">°C</span></span>
+              </span>
+              <span class="pbar__sep" *ngIf="info.thermal.vrTempInt > 0">/</span>
+              <span class="pbar__main">{{ info.thermal.vrTemp | number:'1.1-1' }}<span class="unit">°C</span></span>
+            </span>
+          </div>
+        </div>
+        <div class="pbar" *ngFor="let f of fans; let i = index" [class.pbar--max]="f.speed >= 100">
+          <div class="pbar__fill" [style.width.%]="pct(f.speed, 0, 100)"></div>
+          <div class="pbar__label">{{ fanLabel(i) }}</div>
+          <div class="pbar__value">
+            <span *ngIf="f.rpm > 0">{{ f.rpm | number:'1.0-0' }}<span class="unit">&nbsp;RPM</span></span>
+            <span class="pbar__sep" *ngIf="f.rpm > 0">/</span>
+            <span class="pbar__main">{{ f.speed | number:'1.0-0' }}<span class="unit">&nbsp;%</span></span>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </div>

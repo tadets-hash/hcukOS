@@ -28,6 +28,7 @@
 #include "utils.h"
 #include "discord.h"
 #include "hashchaser/hc_service.h"
+#include "hashchaser/hc_beta5.h"
 
 // ------------  stratum manager
 StratumManager::StratumManager(PoolMode poolmode) : m_poolmode(poolmode)
@@ -458,7 +459,8 @@ void StratumManager::resetAllTimeStats()
 void StratumManager::checkForBestDiff(int pool, double diff, uint32_t nbits)
 {
     // hcukOS: rolling best-share history (RAM only on this path)
-    hc::bestRecord(pool, diff);
+    // beta5: + network difficulty for the "possible block" alert (only for shares that can matter)
+    hc::bestRecord(pool, diff, diff > 1e9 ? calculateNetworkDifficulty(nbits) : 0);
 
     if ((uint64_t) diff <= m_totalBestDiff) {
         return;
@@ -497,6 +499,9 @@ void StratumManager::processCoinbase(int pool, const mining_notify *notify)
 {
     if (!notify || !notify->coinbase_1 || !notify->coinbase_2) return;
     if (pool < 0 || pool >= STRATUM_MAX_CONN || !m_extranonce1[pool]) return;
+    // hcukOS beta5: dashboard block template (height, reward, tag, payout, OP_RETURN)
+    hc::templateUpdate(pool, notify->coinbase_1, notify->coinbase_2, (int) (strlen(m_extranonce1[pool]) / 2),
+                       m_extranonce2_len[pool]);
     // SV2 pools use the hex-string overload via enqueueExtendedJob — skip V1 path
     if (m_stratumConfig[pool] && m_stratumConfig[pool]->isSV2()) return;
 
@@ -536,6 +541,7 @@ void StratumManager::processCoinbase(int pool, const char *coinbase_1_hex, const
 {
     if (!coinbase_1_hex || !coinbase_2_hex || !extranonce1_hex) return;
     if (pool < 0 || pool >= STRATUM_MAX_CONN) return;
+    hc::templateUpdate(pool, coinbase_1_hex, coinbase_2_hex, (int) (strlen(extranonce1_hex) / 2), extranonce2_len);
 
     char user_address[128] = {};
     const char *user = m_stratumConfig[pool] ? m_stratumConfig[pool]->getUser() : nullptr;

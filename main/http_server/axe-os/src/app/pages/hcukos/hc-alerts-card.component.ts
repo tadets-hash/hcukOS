@@ -1,0 +1,99 @@
+// hcukOS beta5 - Alerts page card: POSSIBLE BLOCK! / NEW BEST alerts on the LCD + web, optional
+// webhook (Telegram bot sendMessage URL or Discord webhook URL). The URL is stored on the device and
+// only shown masked.
+import { Component, OnInit } from '@angular/core';
+import { NbToastrService } from '@nebular/theme';
+import { switchMap } from 'rxjs';
+import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
+import { HcAlertConfig, HcService } from './hc.service';
+
+@Component({
+  selector: 'hc-alerts-card',
+  template: `
+  <nb-card class="hc-card" *ngIf="cfg">
+    <nb-card-header class="hc-title">hcukOS alerts <span class="hc-badge hc-badge-gold">LCD · web · webhook</span></nb-card-header>
+    <nb-card-body>
+      <div class="hc-form-row">
+        <nb-toggle [(ngModel)]="cfg.possibleBlock">POSSIBLE BLOCK! when a share reaches the network difficulty</nb-toggle>
+      </div>
+      <div class="hc-hint">The miner cannot know whether the pool accepted the block, so hcukOS never says "block found" - check your pool to confirm.</div>
+      <div class="hc-form-row mt-2">
+        <label>NEW BEST alert</label>
+        <nb-select [(selected)]="cfg.newBest" size="small">
+          <nb-option [value]="0">Off</nb-option>
+          <nb-option [value]="1">New all-time best</nb-option>
+          <nb-option [value]="2">All-time best + best of the last 24 hours</nb-option>
+        </nb-select>
+      </div>
+      <div class="hc-form-row">
+        <nb-checkbox [(ngModel)]="cfg.lcd">Show on the LCD</nb-checkbox>
+        <nb-checkbox [(ngModel)]="cfg.web">Show in the web interface</nb-checkbox>
+      </div>
+      <div class="hc-form-row mt-2">
+        <nb-toggle [(ngModel)]="cfg.webhook">Webhook (Telegram / Discord)</nb-toggle>
+      </div>
+      <ng-container *ngIf="cfg.webhook">
+        <div class="hc-form-row">
+          <label>Webhook URL</label>
+          <input nbInput class="hc-url" fieldSize="small" [(ngModel)]="url" autocomplete="off"
+                 [placeholder]="cfg.webhookUrlSet ? 'stored: ' + cfg.webhookUrlMasked + ' (leave empty to keep)' : 'https://discord.com/api/webhooks/… or https://api.telegram.org/bot…/sendMessage?chat_id=…'">
+          <button nbButton size="tiny" ghost status="danger" *ngIf="cfg.webhookUrlSet" (click)="clearUrl = true; url = ''">Remove</button>
+        </div>
+        <div class="hc-hint" *ngIf="clearUrl">The stored URL is removed when you save.</div>
+        <div class="hc-form-row">
+          <nb-checkbox [(ngModel)]="cfg.webhookBlock">Send POSSIBLE BLOCK!</nb-checkbox>
+          <nb-checkbox [(ngModel)]="cfg.webhookBest">Send NEW BEST</nb-checkbox>
+        </div>
+        <div class="hc-hint">Telegram: <code>https://api.telegram.org/bot&lt;token&gt;/sendMessage?chat_id=&lt;id&gt;</code> ·
+          Discord: the channel's webhook URL. Messages are sent from the miner (HTTPS), never with your wallet address.</div>
+      </ng-container>
+      <div class="hc-actions">
+        <button nbButton size="small" status="primary" [disabled]="saving" (click)="save()">Save alerts</button>
+        <button nbButton size="small" ghost (click)="test()" [disabled]="saving">Send test alert</button>
+      </div>
+    </nb-card-body>
+  </nb-card>`,
+  styleUrls: ['./hcukos.scss'],
+})
+export class HcAlertsCardComponent implements OnInit {
+  cfg?: HcAlertConfig;
+  url = '';
+  clearUrl = false;
+  saving = false;
+
+  constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService) {}
+
+  ngOnInit(): void { this.load(); }
+  load() {
+    this.hc.getAlerts(1 << 30).subscribe({
+      next: r => { this.cfg = r.config; this.url = ''; this.clearUrl = false; },
+      error: e => this.toastr.danger('Could not load hcukOS alerts: ' + e.message, 'Error'),
+    });
+  }
+  save() {
+    if (!this.cfg) return;
+    const c = this.cfg;
+    const body: any = { possibleBlock: c.possibleBlock, newBest: +c.newBest, lcd: c.lcd, web: c.web, webhook: c.webhook,
+      webhookBlock: c.webhookBlock, webhookBest: c.webhookBest };
+    const u = this.url.trim();
+    if (u) {
+      if (!/^https:\/\/\S+$/i.test(u)) { this.toastr.warning('The webhook URL must start with https://', 'Alerts'); return; }
+      body.webhookUrl = u;
+    } else if (this.clearUrl) body.webhookUrl = '';
+    this.saving = true;
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.saveAlerts(body, totp)),
+    ).subscribe({
+      next: () => { this.saving = false; this.toastr.success('Alert settings saved', 'Alerts'); this.load(); },
+      error: e => { this.saving = false; this.toastr.danger('Save failed: ' + e.message, 'Error'); },
+    });
+  }
+  test() {
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.testAlert(totp)),
+    ).subscribe({
+      next: () => this.toastr.success('Test alert raised (LCD / web / webhook as enabled)', 'Alerts'),
+      error: e => this.toastr.danger('Test failed: ' + e.message, 'Error'),
+    });
+  }
+}

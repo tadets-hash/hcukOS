@@ -6,6 +6,7 @@ import { TranslateModule } from '@ngx-translate/core';
 import { SystemComponent } from './system.component';
 import { PipesModule } from '../../pipes/pipes.module';
 import { ScrollingModule } from '@angular/cdk/scrolling';
+import { HcukosModule } from '../hcukos/hcukos.module';
 
 @NgModule({
   declarations: [
@@ -22,6 +23,7 @@ import { ScrollingModule } from '@angular/cdk/scrolling';
     TranslateModule,
     PipesModule,
     ScrollingModule,
+    HcukosModule,
   ],
   exports: [
     SystemComponent

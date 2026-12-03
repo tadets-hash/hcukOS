@@ -20,8 +20,8 @@
     <div *ngIf="!info.system.shutdown; else shutdown">
       <!-- hcukOS beta4: multi-pool dashboard (all enabled pools); only rendered while the manager runs -->
       <hc-dashboard [info]="info" (activeChange)="hcActive = $event"></hc-dashboard>
-      <!-- Chart (full width, top) -->
-      <div class="row d-flex align-items-stretch">
+      <!-- Chart (full width, top); hcukOS beta5: hidden while the D2 dashboard above shows its own chart -->
+      <div class="row align-items-stretch" [class.d-flex]="!hcActive" [class.d-none]="hcActive">
         <div class="col-12">
           <!-- Note: do NOT force h-100 here; it creates excess whitespace when the chart is collapsed. -->
           <nb-card class="nerd-chart-card">

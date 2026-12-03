@@ -556,3 +556,187 @@ void HcScreens::update(const HcLcdData &d)
         lv_label_set_text(m_bPool[r], d.bestPoolName[i]);
     }
 }
+
+
+// ====================================================================== beta5: alert overlay
+void hcDiffParts(double d, char *num, size_t numLen, char *unit, size_t unitLen)
+{
+    static const char *u[] = {"", "k", "M", "G", "T", "P", "E"};
+    int i = 0;
+    if (!(d > 0)) d = 0;
+    while (d >= 1000.0 && i < 6) {
+        d /= 1000.0;
+        i++;
+    }
+    if (d >= 100.0) snprintf(num, numLen, "%.1f", d);
+    else if (d >= 10.0) snprintf(num, numLen, "%.1f", d); // same precision as the web toast
+    else snprintf(num, numLen, "%.2f", d);
+    // "101.0" -> "101" like the mockup for 3-digit values
+    size_t n = strlen(num);
+    if (d >= 100.0 && n > 2 && num[n - 1] == '0' && num[n - 2] == '.') num[n - 2] = 0;
+    snprintf(unit, unitLen, "%s", u[i]);
+}
+
+// keep long pool / worker names inside the 296 px line (fonts have no ellipsis glyph)
+static const char *shortName(const char *s, const char *dflt, char *out, size_t len, size_t maxc)
+{
+    if (!s || !s[0]) return dflt;
+    size_t n = strlen(s);
+    if (n <= maxc) return s;
+    snprintf(out, len, "%.*s..", (int) (maxc - 2), s);
+    return out;
+}
+
+static void fmtUp(uint32_t s, char *out, size_t len)
+{
+    uint32_t d = s / 86400, h = (s % 86400) / 3600, m = (s % 3600) / 60;
+    if (d) snprintf(out, len, "%lud %luh %lum", (unsigned long) d, (unsigned long) h, (unsigned long) m);
+    else if (h) snprintf(out, len, "%luh %lum", (unsigned long) h, (unsigned long) m);
+    else snprintf(out, len, "%lum", (unsigned long) m);
+}
+
+// big number + small unit, centred on x (relative to parent centre)
+static bool bigValue(lv_obj_t *p, int cx, int y, double v, lv_color_t numCol, lv_color_t unitCol)
+{
+    char num[16], unit[4];
+    hcDiffParts(v, num, sizeof(num), unit, sizeof(unit));
+    lv_obj_t *row = lv_obj_create(p);
+    if (!row) return false;
+    plain(row);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(row, 0, 0);
+    lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_column(row, 3, 0);
+    lv_obj_t *a = label(row, &hc_font_orb36, numCol, 0, 0, num);
+    lv_obj_t *b = label(row, &hc_font_raj16, unitCol, 0, 0, unit);
+    if (!a || !b) return false;
+    lv_obj_set_style_pad_bottom(b, 4, 0);
+    lv_obj_align(row, LV_ALIGN_TOP_MID, cx, y);
+    return true;
+}
+
+static lv_obj_t *centred(lv_obj_t *p, const lv_font_t *f, lv_color_t c, int y, const char *txt, int w = 296)
+{
+    // one line, fixed size: long mode + recolor are set before the text so LVGL measures the
+    // final text against the final box (setting DOT on a not yet laid out label truncated
+    // everything to "..." in the host render)
+    lv_obj_t *l = lv_label_create(p);
+    if (!l) return nullptr;
+    lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_set_style_text_color(l, c, 0);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_recolor(l, true);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+    lv_obj_set_size(l, w, lv_font_get_line_height(f));
+    lv_label_set_text(l, txt);
+    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, y);
+    return l;
+}
+
+void HcScreens::hideAlert()
+{
+    if (m_alert) {
+        lv_obj_del(m_alert);
+        m_alert = nullptr;
+    }
+}
+
+bool HcScreens::showAlert(const hc::AlertLcd &a, const char *headerRight)
+{
+    hideAlert();
+    lv_obj_t *o = lv_obj_create(lv_layer_top());
+    if (!o) return false;
+    m_alert = o;
+    plain(o);
+    lv_obj_set_pos(o, 0, 0);
+    lv_obj_set_size(o, 320, 170);
+    lv_obj_set_style_radius(o, 0, 0);
+    lv_obj_set_style_border_width(o, 0, 0);
+    lv_obj_set_style_bg_color(o, C_NAVY, 0);
+    lv_obj_set_style_bg_grad_color(o, C_NAVY_DEEP, 0);
+    lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+
+    lv_obj_t *brand = label(o, &hc_font_raj13, C_TEXT, 5, 1, "hcuk#f26a1b OS#");
+    if (!brand) { hideAlert(); return false; }
+    lv_label_set_recolor(brand, true);
+    label(o, &hc_font_raj13, C_DIM, 52, 1, "ALERT");
+    lv_obj_t *hr = label(o, &hc_font_raj13, C_GOLD, 0, 1, headerRight ? headerRight : a.clock);
+    if (hr) {
+        lv_obj_set_width(hr, 200);
+        lv_obj_set_style_text_align(hr, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_label_set_long_mode(hr, LV_LABEL_LONG_DOT);
+        lv_obj_set_pos(hr, 320 - 5 - 200, 1);
+    }
+    bool block = a.type == hc::ALERT_POSSIBLE_BLOCK;
+    lv_obj_t *p = panel(o, 4, 18, 312, 148, block ? C_ORANGE : C_GOLD);
+    if (!p) { hideAlert(); return false; }
+
+    char line[160], up[24];
+    bool ok = true;
+    if (block) {
+        ok &= centred(p, &hc_font_orb20, C_ORANGE, 2, "POSSIBLE BLOCK!") != nullptr;
+        ok &= bigValue(p, -76, 34, a.diff, C_TEXT, C_ORANGE);
+        ok &= label(p, &hc_font_orb20, C_GOLD, 146, 42, ">") != nullptr;
+        ok &= bigValue(p, 76, 34, a.other, C_TEXT, C_ORANGE);
+        lv_obj_t *l1 = label(p, &hc_font_raj13, C_ORANGE, 0, 70, "SHARE");
+        lv_obj_t *l2 = label(p, &hc_font_raj13, C_ORANGE, 0, 70, "NETWORK");
+        if (l1) lv_obj_align(l1, LV_ALIGN_TOP_MID, -76, 72);
+        if (l2) lv_obj_align(l2, LV_ALIGN_TOP_MID, 76, 72);
+        char sp[24], sw[24];
+        snprintf(line, sizeof(line), "%s #5a6b8c \xC2\xB7# #d3a049 %s# #5a6b8c \xC2\xB7# %s #5a6b8c \xC2\xB7# %s", a.coin,
+                 shortName(a.pool, "pool", sp, sizeof(sp), 12), shortName(a.worker, "default", sw, sizeof(sw), 12), a.clock);
+        ok &= centred(p, &hc_font_raj16, C_TEXT, 92, line) != nullptr;
+        lv_obj_t *b = lv_obj_create(p);
+        if (b) {
+            plain(b);
+            lv_obj_set_size(b, 296, 26);
+            lv_obj_align(b, LV_ALIGN_TOP_MID, 0, 116);
+            lv_obj_set_style_radius(b, 6, 0);
+            lv_obj_set_style_bg_color(b, C_NAVY_DEEP, 0);
+            lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_color(b, C_LINE, 0);
+            lv_obj_set_style_border_width(b, 1, 0);
+            lv_obj_t *t = label(b, &hc_font_raj16, C_GOLD, 0, 0, "check pool to confirm");
+            if (t) lv_obj_center(t);
+        }
+    } else if (a.type == hc::ALERT_TEST) {
+        ok &= centred(p, &hc_font_orb20, C_GOLD, 8, "TEST ALERT") != nullptr;
+        ok &= centred(p, &hc_font_raj16, C_TEXT, 46, "LCD alerts are working") != nullptr;
+        ok &= centred(p, &hc_font_raj16, C_MUTED, 72, "press a button to close") != nullptr;
+        snprintf(line, sizeof(line), "%s", a.clock);
+        ok &= centred(p, &hc_font_raj16, C_GOLD, 100, line) != nullptr;
+    } else {
+        ok &= centred(p, &hc_font_orb20, C_GOLD, 2, "NEW BEST") != nullptr;
+        lv_obj_t *pill = label(p, &hc_font_raj13, C_ORANGE, 0, 30, a.type == hc::ALERT_BEST_ALL ? "ALL TIME" : "24 HOURS");
+        if (pill) {
+            lv_obj_set_style_bg_color(pill, lv_color_hex(0x3A1F10), 0);
+            lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_color(pill, C_ORANGE, 0);
+            lv_obj_set_style_border_width(pill, 1, 0);
+            lv_obj_set_style_radius(pill, 8, 0);
+            lv_obj_set_style_pad_hor(pill, 8, 0);
+            lv_obj_set_style_pad_ver(pill, 1, 0);
+            lv_obj_align(pill, LV_ALIGN_TOP_MID, 0, 27);
+        }
+        ok &= bigValue(p, 0, 52, a.diff, C_TEXT, C_GOLD);
+        char pn[16], pu[4];
+        hcDiffParts(a.other, pn, sizeof(pn), pu, sizeof(pu));
+        snprintf(line, sizeof(line), "prev  %s %s", pn, pu);
+        ok &= centred(p, &hc_font_raj16, C_MUTED, 88, line) != nullptr;
+        char sp[24], sw[24];
+        snprintf(line, sizeof(line), "%s #5a6b8c \xC2\xB7# #d3a049 %s#", shortName(a.worker, "default", sw, sizeof(sw), 16),
+                 shortName(a.pool, "pool", sp, sizeof(sp), 16));
+        ok &= centred(p, &hc_font_raj16, C_TEXT, 108, line) != nullptr;
+        fmtUp(a.uptimeS, up, sizeof(up));
+        snprintf(line, sizeof(line), "uptime  %s", up);
+        ok &= centred(p, &hc_font_raj16, C_GOLD, 128, line) != nullptr;
+    }
+    if (!ok) {
+        hideAlert();
+        return false;
+    }
+    return true;
+}

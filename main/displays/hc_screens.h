@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include "lvgl.h"
 #include "../hashchaser/hc_service.h"
+#include "../hashchaser/hc_beta5.h"
 #include "../stratum/stratum_limits.h"
 
 LV_FONT_DECLARE(hc_font_orb36);
@@ -59,6 +60,10 @@ class HcScreens {
     void update(const HcLcdData &d);           // LVGL mutex held
     void setLogo(const lv_img_dsc_t *thumb);   // nullptr = HashChaserUK brand logo
     void setSplash(const lv_img_dsc_t *img);   // image shown on the splash screen
+    // beta5: POSSIBLE BLOCK! / NEW BEST alert on the top layer (above every screen); LVGL mutex held
+    bool showAlert(const hc::AlertLcd &a, const char *headerRight);
+    void hideAlert();
+    bool alertShown() const { return m_alert != nullptr; }
 
   private:
     static const int NSCR = 4;
@@ -84,9 +89,14 @@ class HcScreens {
     lv_obj_t *m_bVal[5] = {}, *m_bDate[5] = {}, *m_bPool[5] = {};
     // splash
     lv_obj_t *m_splashImg = nullptr;
+    // beta5 alert overlay (created on demand, deleted on dismiss)
+    lv_obj_t *m_alert = nullptr;
 
     lv_obj_t *screen(int idx, const char *title);
 };
+
+// pure helper (host tested): "162.4" + "T" style split of a difficulty for the big LCD digits
+void hcDiffParts(double d, char *num, size_t numLen, char *unit, size_t unitLen);
 
 // pure helper (host tested): split-bar segment widths for every pool in use. Every pool gets a
 // minimum width so it is always labelled, the rest is shared by the effective percentages.

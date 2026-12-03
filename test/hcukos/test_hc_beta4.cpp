@@ -107,7 +107,7 @@ int main()
         // old (beta3) records: worker field was padding = 0 -> unknown
         ShareRec old{1.0, 1, 0, 0, 0};
         CHECK(wt.get(old.worker)[0] == 0);
-        CHECK(sizeof(ShareRec) == 16);
+        CHECK(sizeof(ShareRec) == 24 && sizeof(ShareRecV1) == 16); // beta5: + uptime (v1 records migrate)
     }
     printf("%d/%d checks passed\n", g_ok, g_ok + g_fail);
     return g_fail ? 1 : 0;

@@ -21,6 +21,8 @@ export interface HcPoolStatus {
   onBackup?: boolean; endpointPool?: number; endpointBackup?: boolean; host?: string; connected?: boolean;
   accepted?: number; rejected?: number; poolDifficulty?: number; bestDiff?: number; offlineForS?: number; nextRecheckS?: number;
   name?: string; // beta4: pool display name
+  uptimeS?: number;            // beta5: seconds connected (current session of this connection)
+  networkDifficulty?: number;  // beta5: network difficulty of the current job
 }
 /** beta4: hcukOS LCD screen set state */
 export interface HcLcdInfo {
@@ -49,12 +51,39 @@ export interface HcStatus {
   lcd?: HcLcdInfo; busy?: boolean;
 }
 /** beta4: worker = only the worker name (part after the last '.'), the firmware never sends the address */
-export interface HcShare { diff: number; ts: number; pool: number; slot: number; worker?: string; workerKnown?: boolean; poolName?: string; }
+export interface HcShare {
+  diff: number; ts: number; pool: number; slot: number; worker?: string; workerKnown?: boolean; poolName?: string;
+  uptimeS?: number; // beta5: miner session uptime when the share was found (0 / missing = recorded before beta5)
+}
 export interface HcBest {
   now: number; timeValid: boolean;
   windows: { day: HcShare; week: HcShare; month: HcShare; year: HcShare; allTime: HcShare; };
   top: HcShare[]; daily: HcShare[];
+  history?: HcShare[]; // beta5: every distinct stored share (newest first) for the CSV export
 }
+/** beta5: block template decoded from the pool's coinbase (coinb1 / coinb2) */
+export interface HcTemplate {
+  connection: number; pool: number; valid: boolean; ageS?: number; height?: number; rewardSat?: number; outputs?: number;
+  tag?: string; payoutAddr?: string; payoutType?: string; payoutSat?: number; opReturns?: number; opReturn?: string; opReturnSat?: number;
+}
+export type HcAlertType = 'possible_block' | 'best_all_time' | 'best_24h' | 'test';
+export interface HcAlert {
+  seq: number; type: HcAlertType; diff: number; other: number; pool: number; poolName: string; worker: string;
+  ts: number; uptimeS: number; coin: string;
+}
+export interface HcAlertConfig {
+  possibleBlock: boolean; newBest: number; lcd: boolean; web: boolean; webhook: boolean; webhookBlock: boolean; webhookBest: boolean;
+  webhookUrlMasked?: string; webhookUrlSet?: boolean;
+}
+export interface HcAlerts { config: HcAlertConfig; seq: number; alerts: HcAlert[]; now: number; }
+/** beta5: chart history (t = unix seconds, or negative seconds-ago before the clock is synced) */
+export interface HcHistory {
+  range: string; timeValid: boolean; now: number; uptime: number; windowS: number; step?: number; error?: string;
+  t: number[]; total: number[]; pools: number[][]; asic: (number | null)[]; vr: (number | null)[];
+  rejects: { t: number; pool: number }[]; hourlyPoints?: number;
+}
+export interface HcUiPrefs { chart: string; range: string; saved: boolean; }
+export interface HcQuiet { enabled: boolean; days: number; start: number; end: number; wakeOnBlock: boolean; active?: boolean; mode?: string; }
 
 @Injectable({ providedIn: 'root' })
 export class HcService {
@@ -112,6 +141,50 @@ export class HcService {
     if (lcdScreens !== undefined) body.lcdScreens = lcdScreens;
     return this.http.post<any>('/api/v2/hc/splash/mode', body, { headers: this.headers(totp) });
   }
+
+  // --- beta5
+  getTemplates(): Observable<{ templates: HcTemplate[] }> { return this.http.get<any>('/api/v2/hc/templates'); }
+  getAlerts(since = 0): Observable<HcAlerts> { return this.http.get<HcAlerts>(`/api/v2/hc/alerts?since=${since}`); }
+  saveAlerts(body: Partial<HcAlertConfig> & { webhookUrl?: string }, totp?: string) {
+    return this.http.post<any>('/api/v2/hc/alerts', body, { headers: this.headers(totp) });
+  }
+  testAlert(totp?: string) { return this.http.post<any>('/api/v2/hc/alerts/test', {}, { headers: this.headers(totp) }); }
+  getHistory(range: string): Observable<HcHistory> { return this.http.get<HcHistory>(`/api/v2/hc/history?range=${range}`); }
+  getUi(): Observable<HcUiPrefs> { return this.http.get<HcUiPrefs>('/api/v2/hc/ui'); }
+  /** chart legend + range, stored on the device (no OTP needed) */
+  saveUi(chart: string, range: string) { return this.http.post<any>('/api/v2/hc/ui', { chart, range }); }
+  getQuiet(): Observable<HcQuiet> { return this.http.get<HcQuiet>('/api/v2/hc/quiet'); }
+  saveQuiet(q: HcQuiet, totp?: string) { return this.http.post<any>('/api/v2/hc/quiet', q, { headers: this.headers(totp) }); }
+  /** settings backup (contains passwords: POST + OTP) */
+  backup(totp?: string): Observable<any> { return this.http.post<any>('/api/v2/hc/backup', {}, { headers: this.headers(totp) }); }
+  restore(doc: any, totp?: string) { return this.http.post<any>('/api/v2/hc/restore', doc, { headers: this.headers(totp) }); }
+  getMem(): Observable<any> { return this.http.get<any>('/api/v2/hc/mem'); }
+}
+
+/** beta5: "3d 4h 12m" / "5h 03m" / "12m" / "—" for unknown (shares recorded before beta5) */
+export function formatUptime(s?: number | null): string {
+  if (!s || s <= 0) return '—';
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  if (d) return `${d}d ${h}h ${m}m`;
+  if (h) return `${h}h ${m.toString().padStart(2, '0')}m`;
+  return m ? `${m}m` : `${Math.floor(s)}s`;
+}
+
+/** beta5: chance of at least one block (Poisson): 1 - exp(-h * t / (D * 2^32)), h in H/s */
+export function blockChance(hashesPerSec: number, netDiff: number, seconds: number): number {
+  if (!(hashesPerSec > 0) || !(netDiff > 0) || !(seconds > 0)) return 0;
+  const lambda = hashesPerSec * seconds / (netDiff * 4294967296);
+  return lambda < 1e-6 ? lambda - lambda * lambda / 2 : 1 - Math.exp(-lambda);
+}
+/** "1 in 1,242,757" style */
+export function oddsLabel(p: number): string {
+  if (!(p > 0)) return '—';
+  if (p >= 0.5) return (p * 100).toFixed(1) + ' %';
+  return '1 in ' + Math.round(1 / p).toLocaleString('en-GB');
+}
+export function satToBtc(sat?: number): string {
+  if (sat === undefined || sat === null) return '—';
+  return (sat / 1e8).toFixed(8);
 }
 
 export const NUM_POOLS = 6;

@@ -2,6 +2,15 @@
 
 [![](https://dcbadge.vercel.app/api/server/3E8ca2dkcC)](https://discord.gg/3E8ca2dkcC)
 
+> [!NOTE]
+> ## hcukOS: a modified fork
+> **hcukOS** is a modified fork of [shufps/ESP-Miner-NerdQAxePlus](https://github.com/shufps/ESP-Miner-NerdQAxePlus) **v1.1.3-rc.1**, licensed under the **GNU GPL v3** (see `LICENSE`; all upstream copyright notices are kept). It targets the NerdQX and is **not** supported by the upstream authors; please don't report hcukOS issues upstream. Beta firmware: flash at your own risk.
+>
+> Changes (see [`docs/hcukos/CHANGES.md`](docs/hcukos/CHANGES.md) for the full list): multi-pool (up to 6 pools with a hashrate split), new web dashboard (chart, per-pool block template, fans), Best Shares history and odds, alerts (LCD / web / Discord / Telegram), schedules and quiet hours, settings backup/restore, hcukOS LCD screens with safe mode and watchdogs, user splash images, **beta6:** per-pool coin ticker with auto-detection and manual override, Best Shares reset that keeps All Time (plus a separate reset-all-time), "apply to running screen" for splash images, user-uploadable LCD home logo and web header logo, and Pools-page worker hints.
+>
+> Credits: **shufps** and the NerdOS / ESP-Miner-NerdQAxePlus contributors (BitAxe devs @skot, @ben, @jhonny; NerdAxe dev @BitMaker), **phil31**, **IxTech** (powered by IxTech), and **plebbase**.
+> Flash files and release notes: [docs/hcukos/FLASHING.md](docs/hcukos/FLASHING.md). Sources are in this repository (branch `hashchaser-beta6`).
+
 # NerdOS (ESP-Miner-NerdQAxePlus)
 
 Firmware for the NerdAxe and NerdQAxe family of Bitcoin miners (ESP32-S3, ESP-IDF 5.3). It started as a fork of the NerdAxe firmware, modified for the [NerdQAxe+](https://github.com/shufps/qaxe).

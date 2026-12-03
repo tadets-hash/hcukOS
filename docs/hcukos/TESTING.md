@@ -1,55 +1,45 @@
-# hcukOS beta4 — hardware test checklist (NerdQX)
+# hcukOS beta6: hardware test checklist (NerdQX)
 
-**Build:**
-- firmware 3,987,488 B, with 206,816 B (4.9 %) of the 4 MB slot free;
-- www.bin 3 MB image (2.53 MB of web content);
-- clean ESP-IDF 5.3.6 build.
+## Verified on the build box (not yet on a real miner)
+See the end of this file for the numbers (sizes, tests, memory). Everything below needs the real miner.
 
-**Host tests:**
-- `test_hc_core` 37/37;
-- `test_hc_beta2` 81/81;
-- `test_hc_beta3` 32/32;
-- `test_hc_beta4` 71/71 (split widths, worker part, worker table);
-- `test_lock_order` deadlock-free.
+## 1. OTA from beta5 (FLASHING.md A)
+- [ ] www.bin, then esp-miner-NerdQX.bin. System shows `hcukOS v1.1.3-hc.beta6`
+- [ ] WiFi, pools, schedules, splash images and Best Shares are kept. Pool coins are all "Auto"
 
-**Previews:**
-- web previews come from a mocked API in headless Chrome;
-- LCD previews come from the real `hc_screens.cpp` and the firmware's LVGL on the host.
+## 2. Coin per pool
+- [ ] Pools page: new Coin column; each row says `now: …`. Pools that mine BTC with a segwit (`bc1…`) address show BTC once the first job has arrived and the clock is synced
+- [ ] A pool with a legacy-only (`1…`/`3…`) payout shows `?` on the Dashboard tab. Set it to BTC by hand: tab, reward and odds switch to BTC
+- [ ] A non-BTC pool (BCH/XEC/DGB…): set the coin by hand, or see it auto-detected by name/host/address. Dashboard tab shows that ticker, the reward in that coin's unit (XEC has 2 decimals), and the odds use its own network difficulty (Best Shares → Odds)
+- [ ] Set a coin by hand, save, reboot: still set. Set back to Auto: detection comes back
+- [ ] Alerts (Test and real ones) say the pool's coin, not BTC
 
-**Not run on a real miner yet.**
+## 3. Best Shares
+- [ ] **Reset history** (confirm): day/week/month/year and Top Shares clear; **All Time stays**. Reboot: still there
+- [ ] **Reset all-time best** (own confirm): All Time clears. Reboot: it stays cleared (it does not come back from the stock value)
+- [ ] The dashboard's stock "reset stats" still clears everything
 
-## 1. OTA update from beta3 (FLASHING.md A)
-- [ ] www.bin then esp-miner-NerdQX.bin via the Legacy card. It restarts by itself, or after a power-cycle
-- [ ] System shows `hcukOS v1.1.3-hc.beta4`. WiFi, pools, multi-pool, schedules, Best Shares and splash images are all still there
+## 4. Splash Images
+- [ ] Upload a new image to a slot, press **Apply to running screen**: within ~5 s the Image screen / logo box shows it, no reboot
+- [ ] Press button 1 on the LCD to reach the Image screen; the applied picture is the one shown
 
-## 2. Start-up with 6 pools (item 7)
-- [ ] Power-cycle with 6 pools enabled. The web UI loads in **≤ 30 s** and stays responsive while pools connect
-- [ ] The serial log has **no** `httpd_accept_conn: error in accept (23)`, which was the beta3 symptom
-- [ ] The pools connect about 1.5 s apart, and the pings start about 9 s apart
+## 5. LCD home logo
+- [ ] Splash Images → LCD Home logo → choose a picture → **Upload & apply**: the Home screen logo box changes within a few seconds, no reboot
+- [ ] Reboot: the logo is still there. OTA a second time (or re-flash app only): still there
+- [ ] Reset → HashChaserUK logo comes back at once
+- [ ] Upload ~10 different images in a row, with the LCD cycling screens: no glitch, no reset. `/api/v2/hc/mem` shows free internal heap and min free steady
+- [ ] Safe mode (3 bad boots) shows the stock theme: the custom logo is not shown there. Expected
 
-## 3. Pools page (items 1–3)
-- [ ] Clear gap between the TH/s number and the MHz/mV/schedule line
-- [ ] The split bar shows a labelled segment for every enabled pool. Break one: it turns hatched "Pn OFF/REDIST"
-- [ ] Toggling the manager checkbox shows "Save & restart now". It saves and restarts
+## 6. Web header logo
+- [ ] Settings → Custom header logo → choose a picture: banner at the top is replaced at once (all pages), survives reload and reboot
+- [ ] Reset → HashChaserUK banner returns. Footer / System page credits (hcukOS, IxTech, NerdOS, phil31) always present
+- [ ] A picture over 30,000 bytes after scaling is refused with a message; a non-image file is refused
 
-## 4. Dashboard and logos (items 4–6)
-- [ ] Multi-pool on: total, split and one card per enabled pool (up to 6) with share %, hashrate and status.
-      The stock pool row is hidden. Multi-pool off: the stock dashboard is back
-- [ ] No NerdQX logo at the top left. Bottom right: hcukOS · forked from NerdOS + Powered by IxTech (with the logo)
-- [ ] System: four even credit columns. The X icons open @IxTechCrypto, @trendkraft and @Pmaxsd; phil31 shows "—"
+## 7. Pools page hints
+- [ ] Name hint: "local label only". Two enabled pools on the same host with identical Worker show the warning; adding `.suffix` to one removes it. Disabled pools and different hosts never trigger it
 
-## 5. LCD (items 8–9)
-- [ ] 15–60 s after boot the LCD switches from the stock screen to the hcukOS home screen. Its numbers match the web
-      (hashrate, temps, split %)
-- [ ] Button 1 cycles Home → Pools → Temps → Best → Image → stock screens → Home
-- [ ] Upload 2 splash images. The Image screen and logo tile rotate every N s. Idle slideshow mode starts after the
-      idle time on Home
-- [ ] Untick "hcukOS LCD screens" → restart → the beta3 stock-recoloured screens. Tick again → hcukOS screens
-- [ ] Serial (`TDisplayS3`): `hcukOS screens built in … ms, LVGL task stack free … bytes`. Splash page LCD status: `active`
-
-## 6. Best Shares (item 10)
-- [ ] New best shares show the worker part only (e.g. `wmu5`), plus `P{slot} · pool name`, on all 5 period cards and both tables
-- [ ] No wallet address anywhere. A username without a dot shows `default`. Shares from before beta4 show "—"
+## 8. Stability
+- [ ] ≥ 1 h with 6 pools and the dashboard open: no resets or TWDT. Note `/api/v2/hc/mem` (PSRAM is about 32 KB lower when a custom logo is loaded)
 
 ## Logs worth sending back
-`hc_lcd`, `TDisplayS3`, `hc_guard`, `hc-stratum`, `hashchaser`, `httpd` lines, plus any backtrace (decode it with the .elf).
+`hc_beta5`, `hc_logo`, `hc_lcd`, `hc_splash`, `TDisplayS3`, `hc_guard`, `hc-stratum`, `httpd` lines, the `/api/v2/hc/mem` JSON, and any backtrace (decode with the .elf).

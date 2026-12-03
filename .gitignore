@@ -44,3 +44,4 @@ config.cvs
 managed_components/*
 release/
 esp-miner-*.bin
+web-build-*.log

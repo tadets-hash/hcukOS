@@ -1,7 +1,15 @@
 # hcukOS beta6: hardware test checklist (NerdQX)
 
 ## Verified on the build box (not yet on a real miner)
-See the end of this file for the numbers (sizes, tests, memory). Everything below needs the real miner.
+- **App:** esp-miner.bin 4,030,272 B in the 4,194,304 B slot, **164,032 B (3.91 %) free** (beta5 had 4.1 %).
+- **www.bin:** 3 MB partition image; web content 2,616,733 B = **83 % of the partition used, 17 % free**. Angular production build has no errors.
+- **Static RAM:** DIRAM 154,915 B (45.3 %), +152 B vs beta5. IRAM 16,383/16,384 (as before).
+- **PSRAM (runtime):** unchanged from beta5, plus 2 × 15,808 B (home logo double buffer, allocated only when a custom logo exists), plus a temporary buffer of up to 30 KB during a header-logo upload (freed straight after).
+- **Flash:** home logo 0xFB7000 (20 KB), header logo 0xFBC000 (32 KB), ending 0xFC4000. 16 MB flash, so the area is free. Each logo has a header with magic and CRC, written last, so a half-written or garbage area counts as "no logo".
+- **Host tests:** core 37, beta2 81, beta3 32, beta4 71, lock order OK, beta5 212, **beta6 151**: all pass. The beta6 tests include the real mainnet coinbases (OCEAN, Foundry, SpiderPool, AntPool).
+- **LCD (real `hc_screens.cpp` + the firmware's LVGL on the host):** home screen with default, custom and reset logo (previews/compare-lcd-home-logo.png); 200 logo swaps showed **0 bytes** of LVGL heap growth.
+- **Web:** headless Chrome against a mocked API: previews/web-*.png (pools with Coin column and duplicate-worker warning, dashboard P5 `?` and P6 XEC, best shares with both reset buttons, splash with Apply and Home logo, settings with header logo).
+- Not testable here: the real device (OTA, flash areas, live LCD update, real pools). Everything below needs the miner.
 
 ## 1. OTA from beta5 (FLASHING.md A)
 - [ ] www.bin, then esp-miner-NerdQX.bin. System shows `hcukOS v1.1.3-hc.beta6`

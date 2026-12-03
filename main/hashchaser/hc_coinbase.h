@@ -31,6 +31,7 @@ struct TplInfo {
     int nPayoutLike = 0;        // outputs that are not OP_RETURN
     // first OP_RETURN output
     int nOpReturn = 0;
+    bool witnessCommit = false; // beta6: some OP_RETURN output is the segwit commitment (6a 24 aa21a9ed ...)
     uint64_t opSat = 0;
     uint8_t opData[TPL_OPRET_MAX] = {0}; // pushed data (without OP_RETURN / push opcode)
     int opLen = 0;                       // bytes in opData
@@ -161,6 +162,9 @@ inline bool decodeTemplate(const char *cb1, const char *cb2, int en1Len, int en2
         out.totalSat += sat;
         out.nOut++;
         if (spkLen >= 1 && r.byteAt(spk) == 0x6a) {
+            if (spkLen >= 6 && r.byteAt(spk + 2) == 0xaa && r.byteAt(spk + 3) == 0x21 && r.byteAt(spk + 4) == 0xa9 &&
+                r.byteAt(spk + 5) == 0xed)
+                out.witnessCommit = true;
             if (out.nOpReturn++ == 0) {
                 out.opSat = sat;
                 out.opScriptLen = (int) spkLen;

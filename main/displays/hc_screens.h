@@ -58,6 +58,7 @@ class HcScreens {
     // returns false when an object could not be created (caller falls back to the stock screens)
     bool init();
     void update(const HcLcdData &d);           // LVGL mutex held
+    void setDefaultLogo(const lv_img_dsc_t *custom); // beta6: user home logo (nullptr = HashChaserUK)
     void setLogo(const lv_img_dsc_t *thumb);   // nullptr = HashChaserUK brand logo
     void setSplash(const lv_img_dsc_t *img);   // image shown on the splash screen
     // beta5: POSSIBLE BLOCK! / NEW BEST alert on the top layer (above every screen); LVGL mutex held
@@ -72,6 +73,7 @@ class HcScreens {
     lv_obj_t *m_hash = nullptr, *m_hashUnit = nullptr, *m_homeSub = nullptr, *m_splitTxt = nullptr;
     lv_obj_t *m_logo = nullptr;
     const lv_img_dsc_t *m_logoSrc = nullptr;
+    const lv_img_dsc_t *m_defLogo = nullptr;
     lv_obj_t *m_splitBar = nullptr;
     lv_obj_t *m_seg[STRATUM_MAX_CONN] = {}, *m_segLbl[STRATUM_MAX_CONN] = {};
     lv_obj_t *m_chip[4] = {};

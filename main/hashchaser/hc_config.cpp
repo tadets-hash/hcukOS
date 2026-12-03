@@ -1,6 +1,7 @@
 // hcukOS (HashChaser) beta3 - pool slots, dedicated backups, pool profiles and schedules
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hc_config.h"
+#include "hc_coin.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +19,15 @@ namespace hc {
 static void key(char *buf, size_t len, int slot, const char *field)
 {
     snprintf(buf, len, "hc_s%d_%s", slot + 1, field);
+}
+
+int slotCoin(int slot)
+{
+    if (slot < 0 || slot >= NUM_SLOTS) return COIN_AUTO;
+    char k[24];
+    key(k, sizeof(k), slot, "coin");
+    int v = Config::cfgGetU16(k, COIN_AUTO);
+    return v > COIN_AUTO && v < COIN_COUNT ? v : COIN_AUTO;
 }
 
 void freeSlot(SlotCfg &s)
@@ -154,6 +164,13 @@ void saveSlot(int slot, JsonObjectConst o)
         key(k, sizeof(k), slot, "name");
         Config::cfgSetStr(k, name);
     }
+    if (o["coin"].is<const char *>()) {
+        int cid = coinFromTicker(o["coin"].as<const char *>());
+        if (cid >= 0) {
+            key(k, sizeof(k), slot, "coin");
+            if ((int) Config::cfgGetU16(k, 0) != cid) Config::cfgSetU16(k, (uint16_t) cid);
+        }
+    }
     if (o["enabled"].is<bool>()) {
         key(k, sizeof(k), slot, "en");
         Config::cfgSetU16(k, o["enabled"].as<bool>() ? 1 : 0);
@@ -233,6 +250,7 @@ void slotToJson(int slot, JsonObject obj, bool includePassword)
     char *name = Config::cfgGetStrAlloc(k, "");
     obj["name"] = name ? name : "";
     free(name);
+    obj["coin"] = coinTicker(slotCoin(slot)); // "Auto" or a ticker
     obj["url"] = s.host;
     obj["port"] = s.port;
     obj["user"] = s.user;

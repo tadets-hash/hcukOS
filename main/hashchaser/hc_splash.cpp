@@ -383,6 +383,24 @@ uint32_t splashRuntimeGen()
     return s_rtGen;
 }
 
+static volatile uint32_t s_applySeq = 0;
+static volatile int s_applySlot = -1;
+
+void splashApply(int slot)
+{
+    s_applySlot = (slot >= 0 && slot < SPLASH_MAX) ? slot : -1;
+    s_rtDirty = true;
+    s_applySeq++;
+}
+uint32_t splashApplySeq() { return s_applySeq; }
+int splashApplyIndex()
+{
+    int target = s_applySlot, idx = 0;
+    if (target < 0) return 0;
+    for (int i = 0; i < target && i < SPLASH_MAX; i++) idx += splashValid(i) ? 1 : 0;
+    return idx;
+}
+
 void splashToJson(JsonObject o)
 {
     o["supported"] = splashSupported();

@@ -378,6 +378,15 @@ struct BestStore {
 
     bool valid() const { return magic == BEST_MAGIC && version == BEST_VERSION; }
 
+    // beta6: "Reset best-share history" clears windows + top table but keeps the all-time best
+    // (only "Reset all-time best" clears that)
+    void resetKeepAllTime(bool keep)
+    {
+        ShareRec at = allTime;
+        reset();
+        if (keep) allTime = at;
+    }
+
     static bool bucketUpdate(ShareRec *ring, int n, uint32_t period, const ShareRec &r)
     {
         uint32_t key = r.ts / period;

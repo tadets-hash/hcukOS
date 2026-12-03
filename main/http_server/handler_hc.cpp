@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "esp_http_server.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 
 #include "ArduinoJson.h"
@@ -12,6 +13,7 @@
 #include "nvs_config.h"
 #include "psram_allocator.h"
 #include "../hashchaser/hc_config.h"
+#include "../hashchaser/hc_logo.h"
 #include "../hashchaser/hc_service.h"
 #include "../hashchaser/hc_splash.h"
 #include "../hashchaser/hc_lcd.h"
@@ -109,6 +111,68 @@ static esp_err_t receiveSplash(httpd_req_t *req, int slot)
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+
+// beta6: user logos (LCD home box raw RGB565, web header image)
+static esp_err_t sendLogo(httpd_req_t *req, int kind)
+{
+    size_t len = hc::logoLen(kind);
+    if (!len) return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no custom logo");
+    char mime[16] = "application/octet-stream";
+    if (kind == hc::LOGO_HEADER) hc::logoMime(kind, mime, sizeof(mime));
+    httpd_resp_set_type(req, mime);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+    httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
+    uint8_t *buf = (uint8_t *) malloc(2048);
+    if (!buf) return httpd_resp_send_500(req);
+    esp_err_t err = ESP_OK;
+    for (size_t off = 0; off < len && err == ESP_OK; off += 2048) {
+        size_t n = len - off < 2048 ? len - off : 2048;
+        if (!hc::logoRead(kind, off, buf, n)) { err = ESP_FAIL; break; }
+        err = httpd_resp_send_chunk(req, (const char *) buf, n);
+    }
+    free(buf);
+    if (err == ESP_OK) err = httpd_resp_send_chunk(req, NULL, 0);
+    return err;
+}
+
+static esp_err_t receiveLogo(httpd_req_t *req, int kind)
+{
+    if (!hc::splashSupported()) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "not supported on this flash");
+    size_t len = req->content_len;
+    char mime[16] = "";
+    if (kind == hc::LOGO_HOME) {
+        if (len != hc::LOGO_HOME_BYTES) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "expected 104x76 RGB565 (15808 bytes)");
+    } else {
+        if (len == 0 || len > hc::LOGO_HEADER_MAX) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "image must be 1..30000 bytes");
+        char ct[48] = "";
+        httpd_req_get_hdr_value_str(req, "Content-Type", ct, sizeof(ct));
+        static const char *ok[] = {"image/png", "image/jpeg", "image/webp", "image/gif"};
+        bool good = false;
+        for (const char *m : ok) if (!strncmp(ct, m, strlen(m))) { snprintf(mime, sizeof(mime), "%s", m); good = true; }
+        if (!good) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "PNG, JPEG, WebP or GIF only");
+    }
+    uint8_t *buf = (uint8_t *) heap_caps_malloc(len, MALLOC_CAP_SPIRAM);
+    if (!buf) return httpd_resp_send_500(req);
+    size_t got = 0;
+    while (got < len) {
+        int r = httpd_req_recv(req, (char *) buf + got, len - got > 2048 ? 2048 : len - got);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (r <= 0) { heap_caps_free(buf); return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "upload interrupted"); }
+        got += (size_t) r;
+    }
+    // a header logo must really be an image: check the magic bytes
+    if (kind == hc::LOGO_HEADER) {
+        bool png = len > 8 && !memcmp(buf, "\x89PNG", 4), jpg = len > 3 && buf[0] == 0xff && buf[1] == 0xd8,
+             webp = len > 12 && !memcmp(buf, "RIFF", 4) && !memcmp(buf + 8, "WEBP", 4), gif = len > 6 && !memcmp(buf, "GIF8", 4);
+        if (!png && !jpg && !webp && !gif) { heap_caps_free(buf); return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "not an image file"); }
+    }
+    bool ok = hc::logoSave(kind, buf, len, mime);
+    heap_caps_free(buf);
+    if (!ok) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "save failed");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
 esp_err_t GET_hc(httpd_req_t *req)
 {
     ConGuard g(http_server, req);
@@ -132,11 +196,15 @@ esp_err_t GET_hc(httpd_req_t *req)
         return sendSplashRaw(req, spl);
     }
 
+    if (pathIs(p, "logo/header")) return sendLogo(req, hc::LOGO_HEADER);
+    if (pathIs(p, "logo/home.raw")) return sendLogo(req, hc::LOGO_HOME);
+
     if (pathIs(p, "status")) {
         hc::statusToJson(doc["status"].to<JsonObject>());
     } else if (pathIs(p, "splash")) {
         hc::splashToJson(doc.to<JsonObject>());
         hc::lcdToJson(doc["lcd"].to<JsonObject>());
+        hc::logoToJson(doc["logos"].to<JsonObject>());
     } else if (pathIs(p, "pools")) {
         hc::HcState st;
         hc::loadState(st);
@@ -222,6 +290,24 @@ esp_err_t POST_hc(httpd_req_t *req)
             httpd_resp_set_type(req, "application/json");
             return sendJsonResponse(req, resp);
         }
+        if (pathIs(p, "logo/home")) return receiveLogo(req, hc::LOGO_HOME);
+        if (pathIs(p, "logo/header")) return receiveLogo(req, hc::LOGO_HEADER);
+        if (pathIs(p, "logo/home/reset") || pathIs(p, "logo/header/reset")) {
+            hc::logoDelete(pathIs(p, "logo/home/reset") ? hc::LOGO_HOME : hc::LOGO_HEADER);
+            resp["ok"] = true;
+            httpd_resp_set_type(req, "application/json");
+            return sendJsonResponse(req, resp);
+        }
+        if (pathIs(p, "splash/apply")) {
+            char q[24] = "", v[8] = "";
+            int slot = -1;
+            if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK && httpd_query_key_value(q, "slot", v, sizeof(v)) == ESP_OK)
+                slot = atoi(v) - 1;
+            hc::splashApply(slot);
+            resp["ok"] = true;
+            httpd_resp_set_type(req, "application/json");
+            return sendJsonResponse(req, resp);
+        }
         if (pathIs(p, "splash/reset")) {
             hc::splashResetAll();
             Config::flush();
@@ -240,8 +326,14 @@ esp_err_t POST_hc(httpd_req_t *req)
         return sendJsonResponse(req, resp);
     }
 
+    if (pathIs(p, "best/reset-alltime")) {
+        hc::bestReset(true);
+        resp["ok"] = true;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
+    }
     if (pathIs(p, "best/reset")) {
-        hc::bestReset();
+        hc::bestReset(false); // beta6: keeps the all-time best
         resp["ok"] = true;
         httpd_resp_set_type(req, "application/json");
         return sendJsonResponse(req, resp);

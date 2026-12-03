@@ -15,7 +15,7 @@ void serviceStart();                      // starts the background task (interna
 void serviceReload();                     // re-read schedules/base profile from the config
 
 void bestRecord(int pool, double diff, double netDiff = 0); // hot path, RAM only (beta5: + alerts)
-void bestReset();                         // explicit reset (all windows incl. all-time)
+void bestReset(bool includeAllTime = false); // beta6: windows + top table; the all-time best is kept unless asked
 void bestToJson(JsonObject obj);
 // LCD: best share of the last day, week, month, year and all time (index 0..4)
 struct BestLcd { double diff[5]; uint32_t ts[5]; uint8_t pool[5]; uint8_t slot[5]; bool timeValid; };

@@ -69,6 +69,7 @@ SRCS
     "./hashchaser/hc_config.cpp"
     "./hashchaser/hc_service.cpp"
     "./hashchaser/hc_splash.cpp"
+    "./hashchaser/hc_logo.cpp"
     "./hashchaser/hc_guard.cpp"
     "./hashchaser/hc_lcd.cpp"
     "./hashchaser/hc_beta5.cpp"

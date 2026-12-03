@@ -1,0 +1,187 @@
+// hcukOS beta6 - per-pool coin ticker: manual override, else auto-detected from the pool's
+// host / name / user string (address prefix) and from the decoded coinbase (witness commitment,
+// block subsidy vs height, height range). Ambiguous = "?" (BTC vs BCH vs XEC vs NMC with legacy
+// addresses only). Pure C++ (no ESP-IDF), host unit-tested in test/hcukos/test_hc_beta6.cpp.
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <stdint.h>
+#include <string.h>
+#include <ctype.h>
+#include <strings.h>
+#include "hc_coinbase.h"
+
+namespace hc {
+
+// ids are stored in NVS (hc_s<n>_coin): never renumber
+enum CoinId : uint8_t {
+    COIN_AUTO = 0, // setting only: detect
+    COIN_BTC = 1, COIN_BCH = 2, COIN_XEC = 3, COIN_DGB = 4, COIN_LCC = 5, COIN_PPC = 6, COIN_NMC = 7, COIN_AUR = 8,
+    COIN_COUNT = 9,
+    COIN_UNKNOWN = 255 // result only: ambiguous ("?")
+};
+enum CoinSrc : uint8_t { CSRC_NONE = 0, CSRC_MANUAL, CSRC_NAME, CSRC_ADDR, CSRC_CHAIN, CSRC_WITNESS };
+
+inline const char *coinTicker(int id)
+{
+    switch (id) {
+    case COIN_BTC: return "BTC";
+    case COIN_BCH: return "BCH";
+    case COIN_XEC: return "XEC";
+    case COIN_DGB: return "DGB";
+    case COIN_LCC: return "LCC";
+    case COIN_PPC: return "PPC";
+    case COIN_NMC: return "NMC";
+    case COIN_AUR: return "AUR";
+    case COIN_AUTO: return "Auto";
+    default: return "?";
+    }
+}
+// ticker (any case) or "auto" -> id; -1 = not a known value
+inline int coinFromTicker(const char *s)
+{
+    if (!s) return -1;
+    if (!strcasecmp(s, "auto") || !s[0]) return COIN_AUTO;
+    for (int i = COIN_BTC; i < COIN_COUNT; i++)
+        if (!strcasecmp(s, coinTicker(i))) return i;
+    return -1;
+}
+// smallest unit per coin (the coinbase values are in these units)
+inline uint64_t coinUnitsPerCoin(int id)
+{
+    if (id == COIN_XEC) return 100;     // eCash: 1 XEC = 100 satoshis
+    if (id == COIN_PPC) return 1000000; // Peercoin: 6 decimals
+    return 100000000ULL;
+}
+inline const char *coinSrcName(int s)
+{
+    switch (s) {
+    case CSRC_MANUAL: return "manual";
+    case CSRC_NAME: return "pool name/host";
+    case CSRC_ADDR: return "address format";
+    case CSRC_CHAIN: return "chain data";
+    case CSRC_WITNESS: return "witness commitment + subsidy";
+    default: return "ambiguous";
+    }
+}
+
+struct CoinSignals {
+    const char *host = "";
+    const char *name = "";
+    const char *user = "";
+    int override_ = COIN_AUTO;
+    // decoded coinbase of the pool's current job (tplValid = false: none yet)
+    bool tplValid = false;
+    uint32_t height = 0;
+    uint64_t totalSat = 0;
+    int payoutSpkType = SPK_UNKNOWN;
+    bool witnessCommit = false; // an OP_RETURN output starting aa21a9ed
+    uint32_t nowUnix = 0;       // 0 = clock not synced
+};
+struct CoinResult { uint8_t id = COIN_UNKNOWN; uint8_t src = CSRC_NONE; };
+
+// does `hay` (lower-cased by us) contain `word` as a whole alphanumeric token (short tickers) ...
+inline bool coinHasToken(const char *hay, const char *word)
+{
+    if (!hay || !hay[0]) return false;
+    size_t wl = strlen(word);
+    const char *p = hay;
+    while (*p) {
+        while (*p && !isalnum((unsigned char) *p)) p++;
+        const char *s = p;
+        while (*p && isalnum((unsigned char) *p)) p++;
+        if ((size_t) (p - s) == wl && !strncasecmp(s, word, wl)) return true;
+    }
+    return false;
+}
+// ... or as a substring (long names only)
+inline bool coinHasSub(const char *hay, const char *word)
+{
+    if (!hay) return false;
+    size_t wl = strlen(word);
+    for (const char *p = hay; *p; p++)
+        if (!strncasecmp(p, word, wl)) return true;
+    return false;
+}
+
+// hint from a pool label (host or name)
+inline int coinFromLabel(const char *s)
+{
+    if (!s || !s[0]) return COIN_AUTO;
+    if (coinHasSub(s, "bitcoincash") || coinHasSub(s, "bitcoin-cash") || coinHasSub(s, "bitcoin cash") || coinHasToken(s, "bch")) return COIN_BCH;
+    if (coinHasSub(s, "litecoincash") || coinHasSub(s, "litecoin-cash") || coinHasToken(s, "lcc")) return COIN_LCC;
+    if (coinHasSub(s, "ecash") || coinHasToken(s, "xec")) return COIN_XEC;
+    if (coinHasSub(s, "digibyte") || coinHasToken(s, "dgb")) return COIN_DGB;
+    if (coinHasSub(s, "peercoin") || coinHasToken(s, "ppc")) return COIN_PPC;
+    if (coinHasSub(s, "namecoin") || coinHasToken(s, "nmc")) return COIN_NMC;
+    if (coinHasSub(s, "auroracoin") || coinHasToken(s, "aur")) return COIN_AUR;
+    if (coinHasSub(s, "bitcoin") || coinHasToken(s, "btc")) return COIN_BTC;
+    return COIN_AUTO;
+}
+
+inline bool isB58Char(char c) { return isalnum((unsigned char) c) && c != '0' && c != 'O' && c != 'I' && c != 'l'; }
+
+// hint from the stratum user ("<address>.<worker>"): cashaddr / bech32 prefix or a base58 first character
+inline int coinFromUser(const char *u)
+{
+    if (!u || !u[0]) return COIN_AUTO;
+    if (!strncasecmp(u, "bitcoincash:", 12)) return COIN_BCH;
+    if (!strncasecmp(u, "ecash:", 6)) return COIN_XEC;
+    if (!strncasecmp(u, "bc1", 3)) return COIN_BTC;
+    if (!strncasecmp(u, "dgb1", 4)) return COIN_DGB;
+    if (!strncasecmp(u, "lcc1", 4)) return COIN_LCC;
+    if (!strncasecmp(u, "pc1", 3)) return COIN_PPC;
+    if (!strncasecmp(u, "nc1", 3)) return COIN_NMC;
+    // base58check address (26..35 chars before the worker suffix)
+    size_t n = 0;
+    while (u[n] && u[n] != '.' && u[n] != '_' && isB58Char(u[n])) n++;
+    if (n >= 26 && n <= 35 && (u[n] == 0 || u[n] == '.' || u[n] == '_')) {
+        switch (u[0]) {
+        case 'D': return COIN_DGB; // version 0x1e
+        case 'C': return COIN_LCC; // 0x1c
+        case 'P': return COIN_PPC; // 0x37
+        case 'M': case 'N': return COIN_NMC; // 0x34
+        case 'A': return COIN_AUR; // 0x17
+        default: break;
+        }
+    }
+    return COIN_AUTO;
+}
+
+// BTC subsidy at a height, in satoshi (0 after 64 halvings)
+inline uint64_t btcSubsidy(uint32_t h)
+{
+    uint32_t halv = h / 210000;
+    return halv >= 64 ? 0 : (5000000000ULL >> halv);
+}
+// is `height` in the range Bitcoin has at this time (block 840000 = 2024-04-20 17:09 UTC, ~10 min blocks)?
+inline bool btcHeightPlausible(uint32_t height, uint32_t nowUnix)
+{
+    if (!nowUnix) return true; // no clock: cannot check
+    double exp = 840000.0 + ((double) nowUnix - 1713571767.0) / 600.0;
+    double d = (double) height - exp;
+    if (d < 0) d = -d;
+    return d <= exp * 0.04;
+}
+
+inline CoinResult detectCoin(const CoinSignals &s)
+{
+    CoinResult r;
+    if (s.override_ > COIN_AUTO && s.override_ < COIN_COUNT) { r.id = (uint8_t) s.override_; r.src = CSRC_MANUAL; return r; }
+    int c = coinFromLabel(s.name);
+    if (c == COIN_AUTO) c = coinFromLabel(s.host);
+    if (c != COIN_AUTO) { r.id = (uint8_t) c; r.src = CSRC_NAME; return r; }
+    c = coinFromUser(s.user);
+    if (c != COIN_AUTO) { r.id = (uint8_t) c; r.src = CSRC_ADDR; return r; }
+    if (!s.tplValid) return r;
+    if (s.height >= 3000000) { r.id = COIN_DGB; r.src = CSRC_CHAIN; return r; } // only DGB is that tall
+    bool segwit = s.payoutSpkType == SPK_P2WPKH || s.payoutSpkType == SPK_P2WSH || s.payoutSpkType == SPK_P2TR;
+    uint64_t sub = btcSubsidy(s.height);
+    bool subFits = sub > 0 && s.totalSat >= sub && s.totalSat <= sub + 1000000000ULL; // + up to 10 BTC of fees
+    if ((segwit || s.witnessCommit) && subFits && btcHeightPlausible(s.height, s.nowUnix)) {
+        r.id = COIN_BTC; r.src = CSRC_WITNESS;
+    }
+    return r; // legacy-only coinbase: BTC / BCH / XEC / NMC look the same -> "?"
+}
+
+} // namespace hc

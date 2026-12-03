@@ -370,9 +370,15 @@ bool HcScreens::init()
     return true;
 }
 
+void HcScreens::setDefaultLogo(const lv_img_dsc_t *custom)
+{
+    m_defLogo = custom;
+    setLogo(nullptr);
+}
+
 void HcScreens::setLogo(const lv_img_dsc_t *thumb)
 {
-    const lv_img_dsc_t *src = thumb ? thumb : &hc_img_logo;
+    const lv_img_dsc_t *src = thumb ? thumb : (m_defLogo ? m_defLogo : &hc_img_logo);
     if (!m_logo) return;
     if (src != m_logoSrc) {
         lv_img_set_src(m_logo, src);

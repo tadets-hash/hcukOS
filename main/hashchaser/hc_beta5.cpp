@@ -24,6 +24,7 @@
 #include "global_state.h"
 #include "hc_addr.h"
 #include "hc_coinbase.h"
+#include "hc_coin.h"
 #include "hc_config.h"
 #include "hc_version.h"
 #include "macros.h"
@@ -57,6 +58,7 @@ struct TplView {
     uint16_t nOut;
     uint16_t nOpRet;
     uint8_t spkType;
+    bool witnessCommit;
     char tag[TPL_TAG_LEN];
     char addr[24];    // shortened payout address (never the full address in the API)
     char opLabel[64];
@@ -94,6 +96,7 @@ void templateUpdate(int ch, const char *coinb1, const char *coinb2, int en1Len, 
     v.nOut = (uint16_t) t.nOut;
     v.nOpRet = (uint16_t) t.nOpReturn;
     v.spkType = (uint8_t) spkType(t.payoutSpk, t.payoutSpkLen);
+    v.witnessCommit = t.witnessCommit;
     memcpy(v.tag, t.tag, sizeof(v.tag));
     v.tag[sizeof(v.tag) - 1] = 0;
     char full[100];
@@ -104,6 +107,58 @@ void templateUpdate(int ch, const char *coinb1, const char *coinb2, int en1Len, 
     }
     if (t.nOpReturn) opReturnLabel(t.opData, t.opLen, v.opLabel, sizeof(v.opLabel));
     else v.opLabel[0] = 0;
+}
+
+// ================================================================== coin (beta6)
+// per connection: manual override / auto-detection, refreshed by the service task (every 5 s) so
+// the HTTP / LCD paths only read two bytes and never touch NVS or the manager lock
+static volatile uint8_t s_coinId[NUM_SLOTS] = {COIN_UNKNOWN, COIN_UNKNOWN, COIN_UNKNOWN, COIN_UNKNOWN, COIN_UNKNOWN, COIN_UNKNOWN};
+static volatile uint8_t s_coinSrc[NUM_SLOTS] = {0};
+static volatile uint8_t s_coinOvr[NUM_SLOTS] = {0};
+
+static void coinRefresh()
+{
+    time_t now = 0;
+    time(&now);
+    for (int ch = 0; ch < NUM_SLOTS; ch++) {
+        int slot = s_chanSlot[ch];
+        if (slot < 0 || slot >= NUM_SLOTS) continue;
+        SlotCfg sc;
+        loadSlot(slot, sc);
+        char name[25];
+        char k[24];
+        snprintf(k, sizeof(k), "hc_s%d_name", slot + 1);
+        char *nm = Config::cfgGetStrAlloc(k, "");
+        snprintf(name, sizeof(name), "%s", nm ? nm : "");
+        free(nm);
+        CoinSignals sg;
+        sg.host = sc.host ? sc.host : "";
+        sg.name = name;
+        sg.user = sc.user ? sc.user : "";
+        sg.override_ = slotCoin(slot);
+        sg.nowUnix = timeValidNow(now) ? (uint32_t) now : 0;
+        {
+            PThreadGuard g(s_tplMutex);
+            const TplView &v = s_tpl[ch];
+            sg.tplValid = v.valid;
+            sg.height = v.height;
+            sg.totalSat = v.totalSat;
+            sg.payoutSpkType = v.spkType;
+            sg.witnessCommit = v.witnessCommit;
+        }
+        CoinResult r = detectCoin(sg);
+        s_coinId[ch] = r.id;
+        s_coinSrc[ch] = r.src;
+        s_coinOvr[ch] = (uint8_t) sg.override_;
+        freeSlot(sc);
+    }
+}
+
+const char *coinTickerForChannel(int ch) { return ch >= 0 && ch < NUM_SLOTS ? coinTicker(s_coinId[ch]) : "?"; }
+uint64_t coinUnitsForChannel(int ch)
+{
+    int id = ch >= 0 && ch < NUM_SLOTS ? s_coinId[ch] : COIN_BTC;
+    return coinUnitsPerCoin(id == COIN_UNKNOWN ? COIN_BTC : id);
 }
 
 void templatesToJson(JsonObject obj)
@@ -122,6 +177,10 @@ void templatesToJson(JsonObject obj)
         o["connection"] = ch + 1;
         o["pool"] = s_chanSlot[ch] + 1;
         o["valid"] = copy[ch].valid;
+        o["coin"] = coinTickerForChannel(ch);
+        o["coinSource"] = coinSrcName(s_coinSrc[ch]);
+        o["coinManual"] = s_coinOvr[ch] != COIN_AUTO;
+        o["unitsPerCoin"] = coinUnitsForChannel(ch);
         if (!copy[ch].valid) continue;
         const TplView &v = copy[ch];
         o["ageS"] = up - v.up;
@@ -518,6 +577,7 @@ struct AlertRec {
     uint32_t ts, uptimeS;
     char worker[24];
     char pool[24];
+    char coin[8];
 };
 static const int ALERT_N = 8;
 static pthread_mutex_t s_alertMutex = PTHREAD_MUTEX_INITIALIZER;
@@ -656,7 +716,7 @@ void alertsToJson(JsonObject obj, uint32_t sinceSeq)
             o["worker"] = a->worker;
             o["ts"] = a->ts;
             o["uptimeS"] = a->uptimeS;
-            o["coin"] = "BTC";
+            o["coin"] = a->coin[0] ? a->coin : "?";
         }
         obj["seq"] = upto;
     }
@@ -700,7 +760,7 @@ bool alertLcdLatest(uint32_t afterSeq, AlertLcd &out)
     out.other = a->other;
     snprintf(out.pool, sizeof(out.pool), "%s", a->pool);
     snprintf(out.worker, sizeof(out.worker), "%s", a->worker);
-    snprintf(out.coin, sizeof(out.coin), "BTC");
+    snprintf(out.coin, sizeof(out.coin), "%s", a->coin[0] ? a->coin : "?");
     fmtClock(a->ts, out.clock, sizeof(out.clock));
     out.uptimeS = a->uptimeS;
     return true;
@@ -786,10 +846,11 @@ static void alertService()
             a = *p;
         }
         if (a.slot != 0xff && a.slot < NUM_SLOTS) slotName(a.slot, a.pool, sizeof(a.pool));
+        snprintf(a.coin, sizeof(a.coin), "%s", coinTickerForChannel(a.ch));
         {
             PThreadGuard g(s_alertMutex);
             AlertRec *p = alertBySeqLocked(a.seq);
-            if (p) { snprintf(p->pool, sizeof(p->pool), "%s", a.pool); p->named = true; }
+            if (p) { snprintf(p->pool, sizeof(p->pool), "%s", a.pool); snprintf(p->coin, sizeof(p->coin), "%s", a.coin); p->named = true; }
             s_lcdSeq = a.seq;
         }
         bool hook = s_acfg.hook && (a.type == ALERT_TEST || (a.type == ALERT_POSSIBLE_BLOCK ? s_acfg.hookBlock : s_acfg.hookBest));
@@ -888,6 +949,7 @@ void setChannelSlots(const volatile int *slots)
 void beta5Service(int tick, const int *effPermilleBySlot)
 {
     quietService();
+    coinRefresh();
     alertService();
     if (tick % 2 == 0) histSample(effPermilleBySlot); // every 10 s
     if (s_hourlyDirty) hourlyFlush();

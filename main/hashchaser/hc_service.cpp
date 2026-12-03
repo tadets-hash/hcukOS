@@ -25,6 +25,7 @@
 #include "hc_beta5.h"
 #include "hc_lcd.h"
 #include "hc_splash.h"
+#include "hc_logo.h"
 #include "macros.h"
 #include "nvs_config.h"
 #include "stratum/stratum_manager_hc.h"
@@ -172,10 +173,11 @@ void bestRecord(int pool, double diff, double netDiff)
     }
 }
 
-void bestReset()
+void bestReset(bool includeAllTime)
 {
     PThreadGuard g(s_mutex);
-    s_best.reset();
+    s_best.resetKeepAllTime(!includeAllTime);
+    if (includeAllTime) Config::setBestDiff(0); // else the stock best difficulty would re-seed it at the next boot
     // keep the names the connections currently use
     WorkerTable keep;
     keep.reset();
@@ -500,7 +502,10 @@ static void task(void *)
 
         // beta4: uploaded images for the running LCD (flash reads on this internal-RAM stack),
         // only once WiFi / web / mining are up
-        if (lcdAppReady()) splashRuntimeService();
+        if (lcdAppReady()) {
+            splashRuntimeService();
+            logoRuntimeService();
+        }
         if (tick % 6 == 0) refreshChannelWorkers();
 
         int64_t nowUs = esp_timer_get_time();

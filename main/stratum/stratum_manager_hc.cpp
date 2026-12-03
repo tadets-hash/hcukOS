@@ -469,6 +469,7 @@ bool StratumManagerHC::poolsToJson(JsonArray arr)
             // beta5: connection uptime and the network difficulty of its jobs (block odds)
             o["uptimeS"] = hc::connUptimeS(ch);
             o["networkDifficulty"] = m_networkDifficulty[ch];
+            o["coin"] = hc::coinTickerForChannel(ch); // beta6: auto-detected / manual ticker ("?" = ambiguous)
             int64_t now = esp_timer_get_time();
             if (f.offline) {
                 int64_t next = f.lastProbeUs + m_recheckUs - now;

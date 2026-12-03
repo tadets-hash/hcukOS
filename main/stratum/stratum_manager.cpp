@@ -451,7 +451,7 @@ void StratumManager::resetAllTimeStats()
     Config::setBestDiff(0);
     Config::setTotalFoundBlocks(0);
     // hcukOS: an explicit all-time reset also clears the best-share history
-    hc::bestReset();
+    hc::bestReset(true);
 }
 
 // ---

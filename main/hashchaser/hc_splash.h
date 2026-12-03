@@ -67,5 +67,10 @@ int splashRuntimeCount();               // images ready for the running LCD
 const lv_img_dsc_t *splashRuntimeImage(int idx);
 const lv_img_dsc_t *splashRuntimeThumb(int idx);
 uint32_t splashRuntimeGen();            // changes whenever the set above changes
+// beta6: "Apply to running screen": reload now and show image `slot` (0..4, -1 = first) on the Image
+// screen and in the logo tile immediately (no reboot, no screen switch)
+void splashApply(int slot);
+uint32_t splashApplySeq();
+int splashApplyIndex();                 // runtime index of the requested image (0 when unknown)
 
 } // namespace hc

@@ -21,6 +21,9 @@ void setChannelSlots(const volatile int *slots); // configured pool (slot) of ev
 void templateUpdate(int ch, const char *coinb1, const char *coinb2, int en1Len, int en2Len);
 void templateClear(int ch);
 void templatesToJson(JsonObject obj);
+// beta6: coin of a connection ("BTC", ..., "?" = ambiguous) and the smallest units per coin
+const char *coinTickerForChannel(int ch);
+uint64_t coinUnitsForChannel(int ch);
 
 // ------------------------------------------------------------- connections
 void connEvent(int ch, bool connected);

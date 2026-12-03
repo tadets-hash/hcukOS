@@ -2,6 +2,7 @@
 #include "../hashchaser/hc_guard.h"
 #include "../hashchaser/hc_lcd.h"
 #include "../hashchaser/hc_splash.h"
+#include "../hashchaser/hc_logo.h"
 #include "../hashchaser/hc_config.h"
 #include "../hashchaser/hc_core.h"
 #include "../stratum/stratum_manager_fallback.h"
@@ -1488,12 +1489,28 @@ void DisplayDriver::hcLvglService(int64_t now)
     int nImg = hc::splashRuntimeCount();
     uint32_t gen = hc::splashRuntimeGen();
     bool genChanged = gen != m_hcSplGen;
-    bool logoDue = now >= m_hcLogoNextUs;
+    // beta6: "Apply to running screen" and a changed / removed custom home logo
+    uint32_t applySeq = hc::splashApplySeq();
+    bool applyNow = applySeq != m_hcApplySeq;
+    uint32_t lgen = hc::logoRuntimeGen();
+    bool logoGenChanged = lgen != m_hcLogoGen;
+    bool logoDue = now >= m_hcLogoNextUs || logoGenChanged;
     bool splashDue = m_state == UiState::HcSplash && now >= m_hcSplNextUs;
+    bool applyDo = applyNow && genChanged && nImg > 0; // the reload (service task) has finished
     if (!newData && !genChanged && !logoDue && !splashDue) return;
 
     PThreadGuard lock(m_lvglMutex);
     if (newData) m_hc->update(m_hcApplied);
+    if (logoGenChanged) {
+        m_hcLogoGen = lgen;
+        m_hc->setDefaultLogo(hc::logoHomeImage()); // nullptr = HashChaserUK
+    }
+    if (applyDo) {
+        m_hcApplySeq = applySeq;
+        m_hcLogoIdx = hc::splashApplyIndex() % nImg;
+        m_hcSplIdx = m_hcLogoIdx;
+        m_hc->setSplash(hc::splashRuntimeImage(m_hcSplIdx)); // the Image screen shows it from now on
+    }
     if (genChanged || logoDue) {
         m_hcSplGen = gen;
         m_hcLogoNextUs = now + (int64_t) m_hcRunSec * 1000000LL;
@@ -1504,7 +1521,7 @@ void DisplayDriver::hcLvglService(int64_t now)
             m_hc->setLogo(nullptr);
         }
     }
-    if (splashDue || (genChanged && m_state == UiState::HcSplash)) {
+    if (!applyDo && (splashDue || (genChanged && m_state == UiState::HcSplash))) {
         m_hcSplNextUs = now + (int64_t) m_hcRunSec * 1000000LL;
         if (nImg > 0) {
             m_hcSplIdx = (m_hcSplIdx + 1) % nImg;

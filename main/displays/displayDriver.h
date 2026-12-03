@@ -151,6 +151,8 @@ class DisplayDriver {
     bool m_hcSplAuto = false;        // idle slideshow (returns to home)
     int m_hcSplShown = 0;
     int m_hcLogoIdx = 0;
+    uint32_t m_hcApplySeq = 0;    // beta6: splashApply requests seen
+    uint32_t m_hcLogoGen = 0xffffffff; // beta6: custom home logo changes
     int64_t m_hcLogoNextUs = 0;
     int m_hcRunMode = 1, m_hcRunSec = 10, m_hcIdleSec = 60;
     bool m_hcLogoTile = true;

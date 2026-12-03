@@ -119,7 +119,11 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
           this.restart();
           return;
         }
-        this.toastr.success(this.restartRequired ? 'Saved — restart required to switch the pool manager' : 'Saved', 'Pools');
+        if (r && r.persisted === false) {
+          this.toastr.danger(r.error || 'The names were not written to flash. Try again, or report the log.', 'Pools');
+        } else {
+          this.toastr.success(this.restartRequired ? 'Saved — restart required to switch the pool manager' : 'Saved', 'Pools');
+        }
         this.load();
       },
       error: e => { this.saving = false; this.toastr.danger('Save failed: ' + e.message, 'Error'); },

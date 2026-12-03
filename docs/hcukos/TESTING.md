@@ -1,3 +1,19 @@
+# hcukOS beta6.1: hardware test checklist (NerdQX)
+
+OTA from beta6 the usual way (`www.bin` then `esp-miner-NerdQX.bin`). System should show `hcukOS v1.1.3-hc.beta6.1`.
+
+## Pool names (the bug)
+- [ ] Pools page: set Name on at least two pools (e.g. Sharon, Joshua), Save, confirm they are still there after the page reloads.
+- [ ] Restart from the System page (or power-cycle after ~5 s). Names are still there on the Pools page, the dashboard tabs and the LCD.
+- [ ] Change a Coin dropdown from Auto to BTC (or another coin), Save, restart: the dropdown is still set, and "now:" matches.
+- [ ] Change a host or worker as well, Save, restart: host/worker and the names all stay. This checks that other pool settings still persist.
+- [ ] After Save, no red toast about flash / NVS.
+
+Also re-check the beta6 items if you have time (coin `?`, reset history vs all-time, apply splash, logos, worker warning).
+
+
+---
+
 # hcukOS beta6: hardware test checklist (NerdQX)
 
 ## Verified on the build box (not yet on a real miner)

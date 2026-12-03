@@ -79,9 +79,9 @@
             <tr class="hc-primary-row">
               <td rowspan="2" class="hc-pool-nr">{{ s.slot }}<small *ngIf="s.stock" class="hc-hint"><br />{{ s.slot === 1 ? 'stock primary' : 'stock fallback' }}</small></td>
               <td class="hc-hint">pool</td>
-              <td><input nbInput fieldSize="small" [(ngModel)]="s.name" maxlength="24" placeholder="name" /></td>
+              <td><input nbInput fieldSize="small" [(ngModel)]="s.name" [ngModelOptions]="{standalone: true}" [name]="'poolName'+s.slot" maxlength="24" placeholder="name" /></td>
               <td>
-                <select class="hc-select" [(ngModel)]="s.coin" [title]="'Auto = detected from the pool name / address / coinbase. Currently: ' + coinNow(s.slot)">
+                <select class="hc-select" [(ngModel)]="s.coin" [ngModelOptions]="{standalone: true}" [name]="'poolCoin'+s.slot" [title]="'Auto = detected from the pool name / address / coinbase. Currently: ' + coinNow(s.slot)">
                   <option *ngFor="let c of coinChoices" [value]="c">{{ c }}</option>
                 </select>
                 <div class="hc-hint">now: <b>{{ coinNow(s.slot) }}</b></div>

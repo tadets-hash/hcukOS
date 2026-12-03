@@ -1,3 +1,15 @@
+# hcukOS v1.1.3-hc.beta6.1 (NerdQX): changes
+
+Fix: **pool Name labels** (and the new Coin setting) now survive a restart.
+
+- Root cause: settings live in one `json_cfg` blob in the 24 KB NVS partition. After the move to that blob, the old per-key copies in the `main` namespace were never deleted. That leftover data, plus Best Shares / history / splash bookkeeping, could leave too little room for a larger blob. A failed `nvs_set_blob` is only logged; the values stay in RAM, so the Pools page looks saved until the miner reboots and reloads the last successful blob (without the new names).
+- Also: `Config::flush()` only woke a background task (100 ms batch). A restart could theoretically happen before the write finished. Saves on the Pools page now wait until the flash write completes, and a restart waits for a pending flush. If the write fails, Save shows an error instead of "Saved".
+- On boot, leftover individual keys in `main` are erased once `json_cfg` is known to be present, freeing space. Key names such as `hc_s1_name` are 10 characters (under the 15-character NVS limit). The Coin dropdown is saved in `hc_s<n>_coin` and is included in the same fix.
+
+Base: hcukOS v1.1.3-hc.beta6. Version string: `hcukOS v1.1.3-hc.beta6.1`. Branch `hashchaser-beta6.1`.
+
+---
+
 # hcukOS v1.1.3-hc.beta6 (NerdQX): changes
 
 hcukOS is a modified build of **NerdOS** (ESP-Miner-NerdQAxePlus) by **shufps** and contributors

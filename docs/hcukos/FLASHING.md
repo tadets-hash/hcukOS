@@ -1,10 +1,10 @@
-# Flashing hcukOS v1.1.3-hc.beta6 on a NerdQX
+# Flashing hcukOS v1.1.3-hc.beta6.1 on a NerdQX
 
 | File | Use |
 |---|---|
 | `www.bin` | Web UI. Web update (upload this first), or USB at `0x410000` |
 | `esp-miner-NerdQX.bin` | Firmware (app). Web update (the stock uploader needs this exact name), or USB at `0x10000` |
-| `hcukOS-v1.1.3-hc.beta6-NERDQX-factory.bin` | Full image for USB at `0x0` only (bootloader + partition table + app + web + blank otadata). **Wipes settings** |
+| `hcukOS-v1.1.3-hc.beta6.1-NERDQX-factory.bin` | Full image for USB at `0x0` only (bootloader + partition table + app + web + blank otadata). **Wipes settings** |
 | `otadata-blank.bin` | 8 KB of 0xFF, for USB at `0xF10000` (only with the keep-settings USB method) |
 | `SHA256SUMS` | Check the files first: `sha256sum -c SHA256SUMS` |
 
@@ -20,7 +20,7 @@ This also tests the OTA path. If it goes wrong, USB (B) always recovers it.
 3. Same card → *Manual firmware update* → **Browse** → `esp-miner-NerdQX.bin` → **Flash**. The miner writes the next OTA slot,
    switches to it and restarts.
 4. **If it reports success but doesn't restart within about 30 s, power-cycle it.** The new firmware is already selected.
-5. Open the web UI again (allow about 30–60 s). **System** should show `hcukOS v1.1.3-hc.beta6`.
+5. Open the web UI again (allow about 30–60 s). **System** should show `hcukOS v1.1.3-hc.beta6.1`.
 
 What's kept: WiFi, pools, multi-pool settings, schedules, stats, Best Shares history and uploaded splash images.
 OTA only writes the www partition and the inactive app slot. NVS (0x9000) and the splash area are never touched.
@@ -31,10 +31,10 @@ Use Chrome or Edge on a PC (Web Serial).
 1. Connect the miner by USB-C and open https://espressif.github.io/esptool-js/
 2. **Program**: baud **921600** (115200 if it fails) → **Connect** → pick the ESP32-S3 port.
    If it doesn't connect: unplug, hold **BOOT**, plug in, release, then Connect again.
-3. Add **one** row only: `0x0` → `hcukOS-v1.1.3-hc.beta6-NERDQX-factory.bin` → **Program**. Do not press "Erase Flash".
+3. Add **one** row only: `0x0` → `hcukOS-v1.1.3-hc.beta6.1-NERDQX-factory.bin` → **Program**. Do not press "Erase Flash".
 4. Power-cycle. The miner starts in AP mode for WiFi setup (settings were wiped).
 
-Command line: `esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 921600 write_flash 0x0 hcukOS-v1.1.3-hc.beta6-NERDQX-factory.bin`
+Command line: `esptool.py --chip esp32s3 -p /dev/ttyACM0 -b 921600 write_flash 0x0 hcukOS-v1.1.3-hc.beta6.1-NERDQX-factory.bin`
 
 USB that keeps settings (three rows instead of one): `0x10000` → `esp-miner-NerdQX.bin`, `0xF10000` → `otadata-blank.bin`,
 `0x410000` → `www.bin`.
@@ -63,3 +63,7 @@ Beta firmware: stay near the miner for the first run of any schedule that raises
 - Per-pool coin is **Auto** after the update. Check each pool's tab in Dashboard → Block template: a pool showing `?` needs the coin set by hand on the Pools page.
 - Uploaded logos (LCD home logo, web header logo) are stored in flash areas after the splash images. They survive OTA, and the factory image does not overwrite them either (it ends before 0xF30000). Use the Reset buttons to remove them.
 - Take a Settings backup after flashing (System → Settings backup). The per-pool coin is included; the logos are not.
+
+## New in beta6.1 that matters for flashing
+- This is a small fix on top of beta6 (pool Name and Coin now survive a restart). Flash the same way: `www.bin` then `esp-miner-NerdQX.bin`. Settings are kept.
+- On the first boot, leftover pre-migration NVS keys in the `main` namespace are deleted (the live settings stay in the `json_cfg` blob). That only frees space; your pools and WiFi are not cleared.

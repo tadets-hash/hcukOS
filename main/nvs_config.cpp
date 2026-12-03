@@ -284,6 +284,67 @@ void flush()
     }
 }
 
+bool flushAndWait(int timeout_ms)
+{
+    flush();
+    if (!s_flush_eg) return true;
+    if (timeout_ms < 50) timeout_ms = 50;
+    int waited = 0;
+    while (waited < timeout_ms) {
+        {
+            PThreadGuard guard(s_mutex);
+            if (!s_dirty) return true;
+        }
+        int step = timeout_ms - waited < 20 ? timeout_ms - waited : 20;
+        vTaskDelay(pdMS_TO_TICKS(step));
+        waited += step;
+    }
+    PThreadGuard guard(s_mutex);
+    if (!s_dirty) return true;
+    ESP_LOGE(TAG, "flushAndWait: still dirty after %d ms (NVS write failed or queued)", timeout_ms);
+    return false;
+}
+
+
+// After the config lives in the json_cfg blob, the old per-key copies in the
+// "main" namespace are wasted space. The NVS partition is only 24 KB and is
+// shared with hcbest, hchist, hcguard, hcsplash and the LCD namespace, so those
+// leftovers can make a later nvs_set_blob fail. New keys (pool names, coin, …)
+// then exist only in RAM and vanish on restart. Safe: only run when json_cfg
+// is already stored.
+static void erase_legacy_individual_keys(nvs_handle h)
+{
+    size_t blob = 0;
+    if (nvs_get_blob(h, NVS_JSON_KEY, NULL, &blob) != ESP_OK || blob == 0) return;
+
+    char keys[96][NVS_KEY_NAME_MAX_SIZE];
+    int n = 0, passes = 0, erased = 0;
+    do {
+        n = 0;
+        nvs_iterator_t it = NULL;
+        esp_err_t err = nvs_entry_find(NVS_DEFAULT_PART_NAME, NVS_CONFIG_NAMESPACE, NVS_TYPE_ANY, &it);
+        while (err == ESP_OK && n < 96) {
+            nvs_entry_info_t info;
+            if (nvs_entry_info(it, &info) == ESP_OK && strcmp(info.key, NVS_JSON_KEY) != 0) {
+                snprintf(keys[n], sizeof(keys[0]), "%s", info.key);
+                n++;
+            }
+            err = nvs_entry_next(&it);
+        }
+        nvs_release_iterator(it);
+        for (int i = 0; i < n; i++) {
+            if (nvs_erase_key(h, keys[i]) == ESP_OK) erased++;
+        }
+        passes++;
+    } while (n == 96 && passes < 8);
+
+    if (erased) {
+        nvs_commit(h);
+        ESP_LOGI(TAG, "erased %d leftover individual NVS keys (config is in json_cfg, %u bytes)",
+                 erased, (unsigned) blob);
+    }
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // Init
 // ═══════════════════════════════════════════════════════════════════════════
@@ -333,6 +394,15 @@ void init()
 
     // Sync flush during boot, before the non-PSRAM flush task is running.
     if (s_dirty) flush_sync();
+
+    // Free space taken by pre-migration per-key copies (same partition as hcbest/hchist).
+    {
+        nvs_handle h2;
+        if (nvs_open(NVS_CONFIG_NAMESPACE, NVS_READWRITE, &h2) == ESP_OK) {
+            erase_legacy_individual_keys(h2);
+            nvs_close(h2);
+        }
+    }
 
     s_initialized = true;
 

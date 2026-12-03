@@ -4,6 +4,7 @@
 #include "global_state.h"
 #include "http_cors.h"
 #include "http_utils.h"
+#include "nvs_config.h"
 
 static const char *TAG = "http_restart";
 
@@ -24,6 +25,12 @@ esp_err_t POST_restart(httpd_req_t *req)
     }
 */
     ESP_LOGI(TAG, "Restarting System because of API Request");
+
+    // Make sure in-memory settings (pool names, coin, …) have actually hit NVS
+    // before we reboot. Config::flush() only signals a task with a 100 ms batch delay.
+    if (!Config::flushAndWait(2000)) {
+        ESP_LOGW(TAG, "restarting anyway: config flush did not finish");
+    }
 
     // Send HTTP response before restarting
     const char *resp_str = "System will restart shortly.";

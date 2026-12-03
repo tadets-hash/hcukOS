@@ -127,6 +127,9 @@ namespace Config {
     // ---- Lifecycle ----
     void init();     // Load flat JSON blob or migrate legacy keys. Call once at boot.
     void flush();    // Signal the non-PSRAM flush task to persist batched changes.
+    // Wait until a pending flush has actually been written to NVS (or timeout_ms).
+    // Returns false if the write failed or did not finish in time (NVS may be full).
+    bool flushAndWait(int timeout_ms = 2000);
 
     // ---- Direct document access (for API handlers — include ArduinoJson.h first) ----
     // JsonDocument& getDoc();

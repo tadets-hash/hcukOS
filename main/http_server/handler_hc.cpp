@@ -449,7 +449,14 @@ esp_err_t POST_hc(httpd_req_t *req)
         return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not found");
     }
 
-    Config::flush();
+    if (!Config::flushAndWait(2000)) {
+        ESP_LOGE(TAG, "settings flushed in RAM but not to NVS");
+        httpd_resp_set_type(req, "application/json");
+        resp["ok"] = false;
+        resp["persisted"] = false;
+        resp["error"] = "could not write settings to flash (NVS may be full)";
+        return sendJsonResponse(req, resp);
+    }
     hc::safeClear(); // the user saved hcukOS settings again: leave safe mode
     if (STRATUM_MANAGER && pathIs(p, "pools")) {
         STRATUM_MANAGER->loadSettings();

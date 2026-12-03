@@ -157,12 +157,15 @@ void saveSlot(int slot, JsonObjectConst o)
     if (o["backup"].is<JsonObjectConst>()) {
         saveBackup(slot, o["backup"].as<JsonObjectConst>());
     }
-    if (o["name"].is<const char *>()) {
+    // name is a string in the POST body; accept any string-like JSON value
+    if (!o["name"].isNull()) {
+        const char *src = o["name"].as<const char *>();
         char name[25];
-        snprintf(name, sizeof(name), "%s", o["name"].as<const char *>());
+        snprintf(name, sizeof(name), "%s", src ? src : "");
         for (char *c = name; *c; c++) if ((unsigned char) *c < 0x20) *c = ' ';
         key(k, sizeof(k), slot, "name");
         Config::cfgSetStr(k, name);
+        ESP_LOGI(TAG, "slot %d name '%s'", slot + 1, name);
     }
     if (o["coin"].is<const char *>()) {
         int cid = coinFromTicker(o["coin"].as<const char *>());

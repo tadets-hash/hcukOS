@@ -8,7 +8,6 @@
 > [!NOTE]
 > ## hcukOS: a modified fork
 > **hcukOS** is a modified fork of [shufps/ESP-Miner-NerdQAxePlus](https://github.com/shufps/ESP-Miner-NerdQAxePlus) **v1.1.3-rc.1**, licensed under the **GNU GPL v3** (see `LICENSE`; all upstream copyright notices are kept). It is **not** supported by the upstream authors; please don't report hcukOS issues upstream. Beta firmware: flash at your own risk.
-
 >
 > Changes (see [`docs/hcukos/CHANGES.md`](docs/hcukos/CHANGES.md) for the full list): multi-pool (up to 6 pools with a hashrate split), new web dashboard (chart, per-pool block template, fans), Best Shares history and odds, alerts (LCD / web / Discord / Telegram), schedules and quiet hours, settings backup/restore, hcukOS LCD screens with safe mode and watchdogs, user splash images, **beta6:** per-pool coin ticker with auto-detection and manual override, Best Shares reset that keeps All Time (plus a separate reset-all-time), "apply to running screen" for splash images, user-uploadable LCD home logo and web header logo, and Pools-page worker hints.
 >

@@ -2,9 +2,13 @@
 
 [![](https://dcbadge.vercel.app/api/server/3E8ca2dkcC)](https://discord.gg/3E8ca2dkcC)
 
+> [!WARNING]
+> **NerdQX only.** hcukOS releases are built and tested **only for the NerdQX** (`BOARD=NERDQX`). Do **not** flash them on a NerdQAxe+, NerdQAxe++ (including rev5.1, Hydro 5.1 or rev6.1) or any other board in the table below: the power and voltage settings are specific to the NerdQX. Other boards would each need their own build and testing first.
+
 > [!NOTE]
 > ## hcukOS: a modified fork
-> **hcukOS** is a modified fork of [shufps/ESP-Miner-NerdQAxePlus](https://github.com/shufps/ESP-Miner-NerdQAxePlus) **v1.1.3-rc.1**, licensed under the **GNU GPL v3** (see `LICENSE`; all upstream copyright notices are kept). It targets the NerdQX and is **not** supported by the upstream authors; please don't report hcukOS issues upstream. Beta firmware: flash at your own risk.
+> **hcukOS** is a modified fork of [shufps/ESP-Miner-NerdQAxePlus](https://github.com/shufps/ESP-Miner-NerdQAxePlus) **v1.1.3-rc.1**, licensed under the **GNU GPL v3** (see `LICENSE`; all upstream copyright notices are kept). It is **not** supported by the upstream authors; please don't report hcukOS issues upstream. Beta firmware: flash at your own risk.
+
 >
 > Changes (see [`docs/hcukos/CHANGES.md`](docs/hcukos/CHANGES.md) for the full list): multi-pool (up to 6 pools with a hashrate split), new web dashboard (chart, per-pool block template, fans), Best Shares history and odds, alerts (LCD / web / Discord / Telegram), schedules and quiet hours, settings backup/restore, hcukOS LCD screens with safe mode and watchdogs, user splash images, **beta6:** per-pool coin ticker with auto-detection and manual override, Best Shares reset that keeps All Time (plus a separate reset-all-time), "apply to running screen" for splash images, user-uploadable LCD home logo and web header logo, and Pools-page worker hints.
 >
@@ -26,28 +30,32 @@ Credits to the devs:
 - BitAxe devs on OSMU: @skot/ESP-Miner, @ben and @jhonny
 - NerdAxe dev @BitMaker
 
-## Supported boards
+## Supported boards (upstream NerdOS)
 
-| Device | `BOARD` | ASIC |
-| --- | --- | --- |
-| NerdAxe | `NERDAXE` | 1× BM1366 |
-| NerdAxe Gamma | `NERDAXEGAMMA` | 1× BM1370 |
-| NerdAxe Gaia | `NERDAXEGAIA` | 1× BM1373 |
-| NerdQAxe+ | `NERDQAXEPLUS` | 4× BM1368 |
-| NerdQAxe++ | `NERDQAXEPLUS2` | 4× BM1370 |
-| NerdQX | `NERDQX` | 4× BM1370 |
-| NerdHaxe-γ | `NERDHAXEGAMMA` | 6× BM1370 |
-| NerdOCTAXE+ | `NERDOCTAXEPLUS` | 8× BM1368 |
-| NerdOCTAXE-γ | `NERDOCTAXEGAMMA` | 8× BM1370 |
-| NerdEKO | `NERDEKO` | 12× BM1370 |
-| Q1370 | `Q1370` | 4× BM1370 |
-| Q1373 | `Q1373` | 4× BM1373 |
+> This table lists the boards supported by **upstream** NerdOS. **hcukOS supports only the NerdQX.**
+
+| Device | `BOARD` | ASIC | hcukOS |
+| --- | --- | --- | --- |
+| NerdAxe | `NERDAXE` | 1× BM1366 | ❌ not supported |
+| NerdAxe Gamma | `NERDAXEGAMMA` | 1× BM1370 | ❌ not supported |
+| NerdAxe Gaia | `NERDAXEGAIA` | 1× BM1373 | ❌ not supported |
+| NerdQAxe+ | `NERDQAXEPLUS` | 4× BM1368 | ❌ not supported |
+| NerdQAxe++ | `NERDQAXEPLUS2` | 4× BM1370 | ❌ not supported |
+| NerdQX | `NERDQX` | 4× BM1370 | ✅ supported |
+| NerdHaxe-γ | `NERDHAXEGAMMA` | 6× BM1370 | ❌ not supported |
+| NerdOCTAXE+ | `NERDOCTAXEPLUS` | 8× BM1368 | ❌ not supported |
+| NerdOCTAXE-γ | `NERDOCTAXEGAMMA` | 8× BM1370 | ❌ not supported |
+| NerdEKO | `NERDEKO` | 12× BM1370 | ❌ not supported |
+| Q1370 | `Q1370` | 4× BM1370 | ❌ not supported |
+| Q1373 | `Q1373` | 4× BM1373 | ❌ not supported |
 
 ## Installing and updating
 
 For new installations, use [nerd-os-rs](https://github.com/shufps/nerd-os-rs). The releases of this firmware stay available here: https://github.com/shufps/ESP-Miner-NerdQAxePlus/releases
 
 ### Web flasher (recommended)
+
+> The web flasher installs **upstream** NerdOS releases, not hcukOS. For hcukOS (NerdQX only), use [docs/hcukos/FLASHING.md](docs/hcukos/FLASHING.md).
 
 The [web flasher](https://shufps.github.io/nerdqaxe-web-flasher/) (a modified fork of the great [Bitaxe web flasher](https://github.com/bitaxeorg/bitaxe-web-flasher) by [Wantclue](https://github.com/WantClue)) is the easiest way to install or update the firmware on all Nerd*Axe variants. It uses the official releases of this repository and is always up to date.
 

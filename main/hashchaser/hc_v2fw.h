@@ -50,18 +50,23 @@ bool v2Paused();                  // ASICs are stopped by a pause schedule
 const char *v2PauseInfo();        // "" or "until 07:00"
 void v2PauseEvaluate(bool pauseActive, const char *name, int endMin); // service task, every 15 s
 
-// LCD: price + height of the coin of the main connection
+// LCD price screen (v2.0.0-alpha.2): one row per distinct coin that is being mined
 struct V2Coin {
     char ticker[8];
-    char currency[4];
-    double price;     // 0 = unknown
-    uint32_t ageS;    // since the last successful fetch
-    bool supported;   // false = the price source has no such coin
-    uint32_t height;  // 0 = unknown
-    int ch;           // connection
+    char currency[4];   // the currency of `price` (the chosen one, or USD when the source has no price in it)
+    char source[12];    // "Coinbase" / "CoinGecko"
+    double price;       // 0 = unknown
+    uint32_t ageS;      // since the last successful fetch
+    uint8_t state;      // PriceState: 0 loading, 1 ok, 2 no price anywhere, 3 sources unreachable
+    uint32_t height;    // block height of the pool's job, 0 = unknown
+    int sharePermille;  // share of the hashrate on this coin
+    int ch;             // main connection of the coin
 };
-void v2CoinInfo(V2Coin &out);
-void v2SetMainChannel(int ch);
+static const int V2_COINS_MAX = 6;
+// the LCD driver tells which connections are live and how the hashrate is split (once per LCD update)
+void v2SetCoinChannels(const int *ch, const int *effPermille, int n);
+// current rows (largest share first); returns the number of rows (0 = no coin detected yet)
+int v2CoinRows(V2Coin *out, int max);
 
 // per-pool coinbase verification (pools 3-6 and every backup; pools 1/2 use the stock keys)
 uint16_t v2VerifyMode(int slot, bool backup);

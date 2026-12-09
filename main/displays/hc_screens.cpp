@@ -1,6 +1,7 @@
 // hcukOS beta4 - branded LCD screens (320x170), see hc_screens.h
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hc_screens.h"
+#include "../hashchaser/hc_price.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -477,7 +478,7 @@ void HcScreens::update(const HcLcdData &d)
     lv_label_set_text(m_chip[0], buf);
     snprintf(buf, sizeof(buf), "#d3a049 VR# %.0f\xC2\xB0", d.vrT);
     lv_label_set_text(m_chip[1], buf);
-    snprintf(buf, sizeof(buf), "#d3a049 BD# %s", d.bestSession[0] ? d.bestSession : "-");
+    snprintf(buf, sizeof(buf), "#d3a049 BD# %s", d.bestAll[0] ? d.bestAll : "-");
     lv_label_set_text(m_chip[2], buf);
     snprintf(buf, sizeof(buf), "#f26a1b IP# %s", d.ip[0] ? d.ip : "-");
     lv_label_set_text(m_chip[3], buf);
@@ -812,6 +813,7 @@ bool HcScreens::initV2()
     NN(price = screen(5, "PRICE"));
     lv_obj_t *p1 = panel(price, 4, 18, 312, 82, C_ORANGE);
     NN(p1);
+    m_pP1 = p1;
     NN(m_pTitle = label(p1, &hc_font_raj13, C_GOLD, 8, 3, "PRICE"));
     NN(m_pVal = label(p1, &hc_font_orb36, C_TEXT, 8, 20, "--"));
     NN(m_pUnit = label(p1, &hc_font_raj16, C_GOLD, 0, 36, ""));
@@ -820,12 +822,35 @@ bool HcScreens::initV2()
     lv_label_set_long_mode(m_pSub, LV_LABEL_LONG_DOT);
     lv_obj_t *p2 = titled(price, 4, 104, 312, 62, C_GOLD, "BLOCK HEIGHT", false);
     NN(p2);
+    m_pP2 = p2;
     NN(m_pHeight = label(p2, &hc_font_orb36, C_TEXT, 8, 17, "--"));
     NN(m_pHSub = label(p2, &hc_font_raj13, C_MUTED, 0, 3, ""));
     lv_obj_set_width(m_pHSub, 190);
     lv_obj_set_style_text_align(m_pHSub, LV_TEXT_ALIGN_RIGHT, 0);
     lv_label_set_long_mode(m_pHSub, LV_LABEL_LONG_DOT);
     lv_obj_set_pos(m_pHSub, 312 - 8 - 190, 3);
+    // multi-coin rows (hidden unless two or more coins are being mined)
+    NN(m_pPage = label(price, &hc_font_raj13, C_MUTED, 98, 1, ""));
+    for (int k = 0; k < 3; k++) {
+        lv_obj_t *r = panel(price, 4, 18 + k * 50, 312, 47, k == 0 ? C_ORANGE : C_GOLD);
+        NN(r);
+        m_pRow[k] = r;
+        NN(m_pRTick[k] = label(r, &hc_font_orb20, C_ORANGE, 8, 3, "--"));
+        NN(m_pRPrice[k] = label(r, &hc_font_orb20, C_TEXT, 66, 3, "--"));
+        NN(m_pRCur[k] = label(r, &hc_font_raj13, C_GOLD, 0, 9, ""));
+        NN(m_pRShare[k] = label(r, &hc_font_raj16, C_GOLD, 0, 2, ""));
+        lv_obj_set_width(m_pRShare[k], 90);
+        lv_obj_set_style_text_align(m_pRShare[k], LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_pos(m_pRShare[k], 312 - 8 - 90, 2);
+        NN(m_pRSub[k] = label(r, &hc_font_raj13, C_MUTED, 8, 27, ""));
+        lv_obj_set_width(m_pRSub[k], 190);
+        lv_label_set_long_mode(m_pRSub[k], LV_LABEL_LONG_DOT);
+        NN(m_pRH[k] = label(r, &hc_font_raj13, C_MUTED, 0, 27, ""));
+        lv_obj_set_width(m_pRH[k], 112);
+        lv_obj_set_style_text_align(m_pRH[k], LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_pos(m_pRH[k], 312 - 8 - 112, 27);
+        lv_obj_add_flag(r, LV_OBJ_FLAG_HIDDEN);
+    }
 
     // ------------------------------------------------------------------ big logo + hashrate
     logoHr = lv_obj_create(NULL);
@@ -950,32 +975,88 @@ void HcScreens::updateV2(const HcLcdData &d)
     snprintf(v, sizeof(v), "%d rpm", d.fanRpm);
     lv_label_set_text(m_sRpm, v);
 
-    // price + height
-    const hc::V2Coin &c = d.coin;
-    bool known = c.ticker[0] && strcmp(c.ticker, "?") && strcmp(c.ticker, "Auto");
-    snprintf(buf, sizeof(buf), "%s PRICE", known ? c.ticker : "COIN");
-    lv_label_set_text(m_pTitle, buf);
-    hcPriceText(known && c.supported ? c.price : 0, v, sizeof(v));
-    lv_label_set_text(m_pVal, v);
-    lv_obj_update_layout(m_pVal);
-    lv_obj_set_pos(m_pUnit, 8 + lv_obj_get_width(m_pVal) + 6, 36);
-    lv_label_set_text(m_pUnit, c.price > 0 && c.supported ? c.currency : "");
-    if (!known) snprintf(buf, sizeof(buf), "coin not detected yet");
-    else if (!c.supported) snprintf(buf, sizeof(buf), "no %s-%s spot price on Coinbase", c.ticker, c.currency);
-    else if (!(c.price > 0)) snprintf(buf, sizeof(buf), "fetching the Coinbase spot price ...");
-    else if (c.ageS < 120) snprintf(buf, sizeof(buf), "Coinbase spot \xC2\xB7 just now");
-    else snprintf(buf, sizeof(buf), "Coinbase spot \xC2\xB7 %u min ago", (unsigned) (c.ageS / 60));
-    lv_label_set_text(m_pSub, buf);
-    if (c.height) snprintf(v, sizeof(v), "%u", (unsigned) c.height);
-    else snprintf(v, sizeof(v), "--");
-    lv_label_set_text(m_pHeight, v);
-    snprintf(buf, sizeof(buf), "%s%sfrom the pool job", known ? c.ticker : "", known ? " \xC2\xB7 " : "");
-    lv_label_set_text(m_pHSub, buf);
+    // price + height: one coin = the big single layout, two or more = rows (3 per page)
+    {
+        int n = d.nCoins < 0 ? 0 : (d.nCoins > hc::V2_COINS_MAX ? hc::V2_COINS_MAX : d.nCoins);
+        m_pricePages = hc::coinPageCount(n);
+        if (m_pricePage >= m_pricePages) m_pricePage = m_pricePages - 1;
+        if (m_pricePage < 0) m_pricePage = 0;
+        bool multi = n >= 2;
+        for (lv_obj_t *o : {m_pP1, m_pP2}) {
+            if (multi) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (!multi) {
+            for (int k = 0; k < 3; k++) lv_obj_add_flag(m_pRow[k], LV_OBJ_FLAG_HIDDEN);
+            lv_label_set_text(m_pPage, "");
+            hc::V2Coin c{};
+            if (n >= 1) c = d.coins[0];
+            bool known = c.ticker[0] && strcmp(c.ticker, "?") && strcmp(c.ticker, "Auto");
+            bool ok = known && c.state == hc::PS_OK && c.price > 0;
+            snprintf(buf, sizeof(buf), "%s PRICE", known ? c.ticker : "COIN");
+            lv_label_set_text(m_pTitle, buf);
+            hcPriceText(ok ? c.price : 0, v, sizeof(v));
+            lv_label_set_text(m_pVal, v);
+            lv_obj_update_layout(m_pVal);
+            lv_obj_set_pos(m_pUnit, 8 + lv_obj_get_width(m_pVal) + 6, 36);
+            lv_label_set_text(m_pUnit, ok ? c.currency : "");
+            if (!known) snprintf(buf, sizeof(buf), "coin not detected yet");
+            else if (ok) {
+                if (c.ageS < 120) snprintf(buf, sizeof(buf), "%s spot \xC2\xB7 just now", c.source);
+                else snprintf(buf, sizeof(buf), "%s spot \xC2\xB7 %u min ago", c.source, (unsigned) (c.ageS / 60));
+            } else {
+                hc::priceStateText(c.state, c.ticker, c.source, buf, sizeof(buf));
+            }
+            lv_label_set_text(m_pSub, buf);
+            if (c.height) snprintf(v, sizeof(v), "%u", (unsigned) c.height);
+            else snprintf(v, sizeof(v), "--");
+            lv_label_set_text(m_pHeight, v);
+            snprintf(buf, sizeof(buf), "%s%sfrom the pool job", known ? c.ticker : "", known ? " \xC2\xB7 " : "");
+            lv_label_set_text(m_pHSub, buf);
+        } else {
+            int first = 0, cnt = 0;
+            hc::coinPageRange(n, m_pricePage, &first, &cnt);
+            if (m_pricePages > 1) snprintf(buf, sizeof(buf), "%d/%d", m_pricePage + 1, m_pricePages);
+            else snprintf(buf, sizeof(buf), "%d coins", n);
+            lv_label_set_text(m_pPage, buf);
+            for (int k = 0; k < 3; k++) {
+                if (k >= cnt) { lv_obj_add_flag(m_pRow[k], LV_OBJ_FLAG_HIDDEN); continue; }
+                const hc::V2Coin &c = d.coins[first + k];
+                lv_obj_clear_flag(m_pRow[k], LV_OBJ_FLAG_HIDDEN);
+                bool ok = c.state == hc::PS_OK && c.price > 0;
+                lv_label_set_text(m_pRTick[k], c.ticker);
+                hcPriceText(ok ? c.price : 0, v, sizeof(v));
+                lv_label_set_text(m_pRPrice[k], v);
+                lv_obj_update_layout(m_pRPrice[k]);
+                lv_obj_set_pos(m_pRCur[k], 66 + lv_obj_get_width(m_pRPrice[k]) + 5, 9);
+                lv_label_set_text(m_pRCur[k], ok ? c.currency : "");
+                snprintf(buf, sizeof(buf), "%.1f%%", c.sharePermille / 10.0);
+                lv_label_set_text(m_pRShare[k], buf);
+                if (ok) {
+                    if (c.ageS < 120) snprintf(buf, sizeof(buf), "%s \xC2\xB7 just now", c.source);
+                    else snprintf(buf, sizeof(buf), "%s \xC2\xB7 %u min ago", c.source, (unsigned) (c.ageS / 60));
+                } else if (c.state == hc::PS_NONE) {
+                    snprintf(buf, sizeof(buf), "no price (Coinbase, CoinGecko)"); // short: shares the row with the height
+                } else {
+                    hc::priceStateText(c.state, c.ticker, c.source, buf, sizeof(buf));
+                }
+                lv_label_set_text(m_pRSub[k], buf);
+                if (c.height) snprintf(buf, sizeof(buf), "height %u", (unsigned) c.height);
+                else snprintf(buf, sizeof(buf), "height --");
+                lv_label_set_text(m_pRH[k], buf);
+            }
+        }
+    }
 
     // logo + hashrate
     fmtGh(v, sizeof(v), d.hashGh, &unit);
     lv_label_set_text(m_lHash, v);
     lv_label_set_text(m_lUnit, unit);
+}
+
+void HcScreens::setPricePage(int page, const HcLcdData &d)
+{
+    m_pricePage = page;
+    updateV2(d);
 }
 
 void HcScreens::setPaused(bool paused, const char *info)

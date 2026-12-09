@@ -164,17 +164,33 @@ inline bool btcHeightPlausible(uint32_t height, uint32_t nowUnix)
     return d <= exp * 0.04;
 }
 
+// v2.0.0-alpha.2: Auroracoin (AUR) is ~5.98 M blocks high (Dec 2026, 1 block/min = ~1430/day). Before alpha.2 every
+// chain above 3 M blocks was taken for DigiByte, so an AUR pool with no label / address hint showed "DGB".
+inline bool aurHeightPlausible(uint32_t height, uint32_t nowUnix)
+{
+    if (!nowUnix) return height >= 4500000 && height <= 9000000;
+    double exp = 5977500.0 + ((double) nowUnix - 1796774400.0) / 60.5;
+    double d = (double) height - exp;
+    if (d < 0) d = -d;
+    return d <= exp * 0.04;
+}
+
 inline CoinResult detectCoin(const CoinSignals &s)
 {
     CoinResult r;
     if (s.override_ > COIN_AUTO && s.override_ < COIN_COUNT) { r.id = (uint8_t) s.override_; r.src = CSRC_MANUAL; return r; }
     int c = coinFromLabel(s.name);
     if (c == COIN_AUTO) c = coinFromLabel(s.host);
-    if (c != COIN_AUTO) { r.id = (uint8_t) c; r.src = CSRC_NAME; return r; }
-    c = coinFromUser(s.user);
-    if (c != COIN_AUTO) { r.id = (uint8_t) c; r.src = CSRC_ADDR; return r; }
+    int a = coinFromUser(s.user);
+    // v2.0.0-alpha.2: a payout-address format is the truth about the chain: when a pool name / host label says
+    // something else (e.g. the name was left at "DGB solo" after the pool was changed to AUR), the address wins
+    if (c != COIN_AUTO && (a == COIN_AUTO || a == c)) { r.id = (uint8_t) c; r.src = CSRC_NAME; return r; }
+    if (a != COIN_AUTO) { r.id = (uint8_t) a; r.src = CSRC_ADDR; return r; }
     if (!s.tplValid) return r;
-    if (s.height >= 3000000) { r.id = COIN_DGB; r.src = CSRC_CHAIN; return r; } // only DGB is that tall
+    if (s.height >= 15000000) { r.id = COIN_DGB; r.src = CSRC_CHAIN; return r; } // only DGB is that tall (~25 M in 2026)
+    if (aurHeightPlausible(s.height, s.nowUnix) && s.totalSat >= 50000000ULL && s.totalSat <= 100000000000ULL) {
+        r.id = COIN_AUR; r.src = CSRC_CHAIN; return r;
+    }
     bool segwit = s.payoutSpkType == SPK_P2WPKH || s.payoutSpkType == SPK_P2WSH || s.payoutSpkType == SPK_P2TR;
     uint64_t sub = btcSubsidy(s.height);
     bool subFits = sub > 0 && s.totalSat >= sub && s.totalSat <= sub + 1000000000ULL; // + up to 10 BTC of fees
@@ -182,6 +198,19 @@ inline CoinResult detectCoin(const CoinSignals &s)
         r.id = COIN_BTC; r.src = CSRC_WITNESS;
     }
     return r; // legacy-only coinbase: BTC / BCH / XEC / NMC look the same -> "?"
+}
+
+// v2.0.0-alpha.2: the ticker follows the LIVE connection (host / user it is connected with now, backup included).
+// Returns true when the connection changed since the last call (pool switch, backup failover, edited pool): the caller
+// then drops the old job template so a stale height / payout cannot decide the coin of the new pool.
+inline bool coinConnChanged(char *lastHost, size_t hn, char *lastUser, size_t un, const char *host, const char *user)
+{
+    host = host ? host : "";
+    user = user ? user : "";
+    if (!strncmp(lastHost, host, hn - 1) && !strncmp(lastUser, user, un - 1)) return false;
+    strncpy(lastHost, host, hn - 1); lastHost[hn - 1] = 0;
+    strncpy(lastUser, user, un - 1); lastUser[un - 1] = 0;
+    return true;
 }
 
 } // namespace hc

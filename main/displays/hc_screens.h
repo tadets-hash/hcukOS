@@ -46,8 +46,10 @@ struct HcLcdData {
     char uptime[20] = "";
     hc::BestLcd best{};
     char bestPoolName[5][16] = {};
-    // v2: coin price + block height of the main connection (LCD price screen)
-    hc::V2Coin coin{};
+    // v2.0.0-alpha.2: one row per distinct coin that is being mined (LCD price screen)
+    hc::V2Coin coins[hc::V2_COINS_MAX]{};
+    int nCoins = 0;
+    char bestAll[16] = "";  // all-time best (NVS), the "BD" chip on the home screen
 };
 
 class HcScreens {
@@ -62,6 +64,10 @@ class HcScreens {
     lv_obj_t *price = nullptr;
     lv_obj_t *logoHr = nullptr;
     lv_obj_t *qr = nullptr;      // v2: pool QR link (only in the cycle when a link is set)
+
+    // v2.0.0-alpha.2: price screen with 4..6 coins has two pages; the driver steps through them
+    int pricePages() const { return m_pricePages; }
+    void setPricePage(int page, const HcLcdData &d); // LVGL mutex held
 
     // returns false when an object could not be created (caller falls back to the stock screens)
     bool init();
@@ -111,6 +117,11 @@ class HcScreens {
     lv_obj_t *m_sAsic = nullptr, *m_sVr = nullptr, *m_sFan = nullptr, *m_sRpm = nullptr;
     lv_obj_t *m_pTitle = nullptr, *m_pVal = nullptr, *m_pUnit = nullptr, *m_pSub = nullptr;
     lv_obj_t *m_pHeight = nullptr, *m_pHSub = nullptr;
+    // v2.0.0-alpha.2: multi-coin price rows (3 per page)
+    lv_obj_t *m_pP1 = nullptr, *m_pP2 = nullptr, *m_pPage = nullptr;
+    lv_obj_t *m_pRow[3] = {}, *m_pRTick[3] = {}, *m_pRPrice[3] = {}, *m_pRCur[3] = {}, *m_pRShare[3] = {}, *m_pRSub[3] = {}, *m_pRH[3] = {};
+    int m_pricePage = 0;
+    int m_pricePages = 1;
     lv_obj_t *m_lImg = nullptr, *m_lHash = nullptr, *m_lUnit = nullptr;
     lv_obj_t *m_paused = nullptr, *m_pausedTxt = nullptr;
     lv_obj_t *m_qrCanvas = nullptr, *m_qrTxt = nullptr;

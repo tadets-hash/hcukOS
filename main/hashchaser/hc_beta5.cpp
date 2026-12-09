@@ -122,22 +122,45 @@ static void coinRefresh()
 {
     time_t now = 0;
     time(&now);
+    // v2.0.0-alpha.2: the coin follows the LIVE connection (the host / user a connection really uses now: current
+    // pool, backup after a failover, a pool just edited, the stock pool 1/2 in the other manager modes), not the
+    // saved slot of the multi-pool page. A changed connection drops its old job template (stale height / payout).
+    static char lastHost[NUM_SLOTS][64];
+    static char lastUser[NUM_SLOTS][64];
+    bool hcMgr = STRATUM_MANAGER && STRATUM_MANAGER->isHcManager();
     for (int ch = 0; ch < NUM_SLOTS; ch++) {
         int slot = s_chanSlot[ch];
         if (slot < 0 || slot >= NUM_SLOTS) continue;
-        SlotCfg sc;
-        loadSlot(slot, sc);
-        char name[25];
-        char k[24];
-        snprintf(k, sizeof(k), "hc_s%d_name", slot + 1);
-        char *nm = Config::cfgGetStrAlloc(k, "");
-        snprintf(name, sizeof(name), "%s", nm ? nm : "");
-        free(nm);
+        char host[64] = "", user[64] = "";
+        if (STRATUM_MANAGER) {
+            STRATUM_MANAGER->copyHost(ch, host, sizeof(host));
+            STRATUM_MANAGER->copyUser(ch, user, sizeof(user));
+        }
+        if (coinConnChanged(lastHost[ch], sizeof(lastHost[ch]), lastUser[ch], sizeof(lastUser[ch]), host, user)) {
+            templateClear(ch);
+        }
+        char name[25] = "";
+        int ovr = COIN_AUTO;
+        if (hcMgr) {
+            // pool name / manual coin belong to the multi-pool slot; the name only counts while the connection is on
+            // that slot's primary host (not on its backup)
+            SlotCfg sc;
+            loadSlot(slot, sc);
+            if (sc.host && !strncasecmp(sc.host, host, sizeof(host) - 1)) {
+                char k[24];
+                snprintf(k, sizeof(k), "hc_s%d_name", slot + 1);
+                char *nm = Config::cfgGetStrAlloc(k, "");
+                snprintf(name, sizeof(name), "%s", nm ? nm : "");
+                free(nm);
+            }
+            freeSlot(sc);
+            ovr = slotCoin(slot);
+        }
         CoinSignals sg;
-        sg.host = sc.host ? sc.host : "";
+        sg.host = host;
         sg.name = name;
-        sg.user = sc.user ? sc.user : "";
-        sg.override_ = slotCoin(slot);
+        sg.user = user;
+        sg.override_ = ovr;
         sg.nowUnix = timeValidNow(now) ? (uint32_t) now : 0;
         {
             PThreadGuard g(s_tplMutex);
@@ -152,7 +175,6 @@ static void coinRefresh()
         s_coinId[ch] = r.id;
         s_coinSrc[ch] = r.src;
         s_coinOvr[ch] = (uint8_t) sg.override_;
-        freeSlot(sc);
     }
 }
 
@@ -695,6 +717,8 @@ static void pushAlertLocked(uint8_t type, int ch, int slot, const char *worker, 
     a.ts = ts;
     a.uptimeS = uptimeS;
     snprintf(a.worker, sizeof(a.worker), "%s", worker ? worker : "");
+    // v2.0.0-alpha.2: the coin is the live ticker of the connection at the moment of the alert
+    snprintf(a.coin, sizeof(a.coin), "%s", coinTickerForChannel(a.ch));
 }
 
 void alertCheckNamed(int ch, int slot, const char *worker, double diff, double netDiff, double prevAll, double prev24,
@@ -914,7 +938,7 @@ static void alertService()
             a = *p;
         }
         if (a.slot != 0xff && a.slot < NUM_SLOTS) slotName(a.slot, a.pool, sizeof(a.pool));
-        snprintf(a.coin, sizeof(a.coin), "%s", coinTickerForChannel(a.ch));
+        if (!a.coin[0] || a.coin[0] == '?') snprintf(a.coin, sizeof(a.coin), "%s", coinTickerForChannel(a.ch)); // keep the coin of the moment
         {
             PThreadGuard g(s_alertMutex);
             AlertRec *p = alertBySeqLocked(a.seq);

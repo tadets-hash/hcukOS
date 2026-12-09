@@ -1,11 +1,11 @@
-# Flashing hcukOS v2.0.0-alpha.1 (NerdQX / NerdQAxe++)
+# Flashing hcukOS v2.0.0-alpha.2 (NerdQX / NerdQAxe++)
 
 | File | Use |
 |---|---|
 | `www.bin` | Web UI. Web update (upload this first), or USB at `0x410000` |
 | `esp-miner-NerdQX.bin` / `esp-miner-NerdQAxe++.bin` | Firmware (app). Web update (the stock uploader needs this exact name), or USB at `0x10000` |
-| `esp-miner-factory-<Model>-v2.0.0-alpha.1.bin` | Full image (0x0 – 0xF12000). USB at `0x0` **wipes settings**, keeps splash images, logos and best-share history. Also the file the web updater reads (only its app + web parts) |
-| `hcukOS-v2.0.0-alpha.1-<BOARD>-factory-reset.bin` | Clean install (0x0 – 0xFCC000): also blanks splash images, both logos and the long best-share history |
+| `esp-miner-factory-<Model>-v2.0.0-alpha.2.bin` | Full image (0x0 – 0xF12000). USB at `0x0` **wipes settings**, keeps splash images, logos and best-share history. Also the file the web updater reads (only its app + web parts) |
+| `hcukOS-v2.0.0-alpha.2-<BOARD>-factory-reset.bin` | Clean install (0x0 – 0xFCC000): also blanks splash images, both logos and the long best-share history |
 | `otadata-blank.bin` | 8 KB of 0xFF, for USB at `0xF10000` (keep-settings USB method only) |
 | `SHA256SUMS` | `sha256sum -c SHA256SUMS` |
 
@@ -14,19 +14,19 @@ Only flash the files for **your** model. NerdQAxe++ files are untested on hardwa
 ## A) Web update (keeps all settings) — recommended
 1. Settings → **Legacy Update** (Danger Zone / Advanced if hidden) → *Manual WWW update* → `www.bin` → Flash.
 2. Same card → *Manual firmware update* → `esp-miner-<Model>.bin` → Flash. The miner restarts (power-cycle if it hasn't after 30 s).
-3. **System** shows `hcukOS v2.0.0-alpha.1`. On the first boot the existing best shares are copied into the new flash history.
+3. **System** shows `hcukOS v2.0.0-alpha.2`. Coming from alpha.1 nothing is migrated or lost (the flash history is the same).
 
 Kept: WiFi, pools, multi-pool, schedules, stats, best shares, splash images and logos.
 
 ## B) USB (esptool-js, Chrome/Edge)
 https://espressif.github.io/esptool-js/ → baud 921600 → Connect (hold BOOT while plugging in if needed).
 - Keep settings: `0x10000` → `esp-miner-<Model>.bin`, `0xF10000` → `otadata-blank.bin`, `0x410000` → `www.bin`.
-- Wipe settings: one row `0x0` → `esp-miner-factory-<Model>-v2.0.0-alpha.1.bin`.
-- Clean install: clear every row, one row `0x0` → `hcukOS-v2.0.0-alpha.1-<BOARD>-factory-reset.bin`. Do not "Erase Flash".
+- Wipe settings: one row `0x0` → `esp-miner-factory-<Model>-v2.0.0-alpha.2.bin`.
+- Clean install: clear every row, one row `0x0` → `hcukOS-v2.0.0-alpha.2-<BOARD>-factory-reset.bin`. Do not "Erase Flash".
 Power-cycle afterwards. After a wipe the miner starts in AP mode for WiFi setup.
 
 ## Going back
-- To v1.0.0-alpha.1: its `www.bin` then `esp-miner-NerdQX.bin`. v1 ignores the `hc_hist` area (harmless) and the new settings keys.
+- To v2.0.0-alpha.1 or v1.0.0-alpha.1: its `www.bin` then `esp-miner-NerdQX.bin`. v1 ignores the `hc_hist` area (harmless) and the new settings keys.
 - To official NerdOS: Settings → Release & Update → "Show official NerdQAxe releases" (overwrites hcukOS), or the upstream files.
 
 ## Recovery

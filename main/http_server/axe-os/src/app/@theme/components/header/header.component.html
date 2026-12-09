@@ -23,6 +23,9 @@
   <span class="header-series__line"></span>
 </div>
 
+<!-- hcukOS v2: miner name, centred in the space between the logo/banner and the theme menu -->
+<div class="header-miner-wrap"><span class="header-miner" *ngIf="minerName" [title]="'Miner name: ' + minerName">{{ minerName }}</span></div>
+
 <div class="header-container">
   <nb-actions size="small">
     <!--
@@ -50,8 +53,6 @@
           (click)="openResetStats(resetStatsDialog)">
     <nb-icon icon="trash-2-outline"></nb-icon>
   </button>
-  <!-- hcukOS v2: miner name between the banner and the theme menu -->
-  <span class="header-miner" *ngIf="minerName" [title]="'Miner name: ' + minerName">{{ minerName }}</span>
   <nb-select [selected]="currentTheme" (selectedChange)="changeTheme($event)" status="primary">
     <nb-option *ngFor="let theme of themes" [value]="theme.value"> {{ theme.name }}</nb-option>
   </nb-select>

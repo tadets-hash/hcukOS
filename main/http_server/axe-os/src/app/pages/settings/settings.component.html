@@ -66,8 +66,8 @@ Web-UI: {{ currentWebVersion }}<br/>
 
       <!-- hcukOS v2: no releases (e.g. the hcukOS repo is still private) -->
       <div class="hc-hint" *ngIf="releasesLoaded && !((releases$ | async)?.length)" style="margin-top: .5rem">
-        <ng-container *ngIf="!officialReleasesCtrl.value">No hcukOS releases found{{ includePrereleasesCtrl.value ? '' : ' (try "show pre-releases")' }}.
-          While the hcukOS repository is private, releases can't be listed here — update with a .bin file below.</ng-container>
+        <ng-container *ngIf="!officialReleasesCtrl.value">No hcukOS releases found yet{{ includePrereleasesCtrl.value ? '' : ' (try "Show pre-releases")' }}.
+          You can always update with a .bin file below.</ng-container>
         <ng-container *ngIf="officialReleasesCtrl.value">No official NerdQAxe releases found for this device.</ng-container>
       </div>
 

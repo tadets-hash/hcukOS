@@ -32,6 +32,7 @@
          [style.--pc]="color(p.pool)">
       <div class="hcd-pool-head">
         <span class="hcd-pool-nr">P{{ p.pool }}</span>
+        <span class="hcd-pool-coin" [class.hcd-pool-coin-unk]="!p.coin || p.coin === '?'" [title]="'Coin detected for this pool: ' + (p.coin || '?')">{{ p.coin || '?' }}</span>
         <span class="hcd-pool-name" [title]="p.name || p.host">{{ p.name || p.host || 'Pool ' + p.pool }}</span>
         <span class="hc-status hc-status-{{ p.status }}">{{ label(p.status) }}</span>
       </div>

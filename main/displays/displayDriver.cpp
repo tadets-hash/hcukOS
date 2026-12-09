@@ -455,6 +455,7 @@ bool DisplayDriver::enterState(UiState s, int64_t now)
         }
         if (m_ui->ui_Splash2) { lv_obj_clean(m_ui->ui_Splash2); m_ui->ui_Splash2 = NULL; }
         ESP_LOGI(TAG, "enter hcukOS screen %d", (int) s);
+        if (s == UiState::HcPrice) { m_hcPricePage = 0; m_hc->setPricePage(0, m_hcApplied); }
         enableLvglAnimations(true);
         if (s == UiState::HcSplash) {
             m_hcSplShown = 0;
@@ -564,10 +565,18 @@ void DisplayDriver::updateState(int64_t now, bool btn1Press, bool btn2Press, boo
         UiState next = m_state == UiState::HcStats ? UiState::HcPrice
                      : m_state == UiState::HcPrice ? UiState::HcLogo
                      : (m_state == UiState::HcLogo && qr) ? UiState::HcQr : UiState::HcHome;
+        bool rotDue = m_hcRotSec > 0 && !m_isActiveOverlay && !m_foundBlockOverlay && ms >= m_hcRotSec * 1000 &&
+                      (now - m_lastKeypressTime) >= (int64_t) m_hcRotSec * 1000000LL;
+        // v2.0.0-alpha.2: the price screen has a second page when 4..6 coins are mined (button and auto-rotate step through it)
+        if (m_state == UiState::HcPrice && m_hc && (btn1Press || rotDue) && m_hcPricePage + 1 < m_hc->pricePages()) {
+            m_hcPricePage++;
+            m_hc->setPricePage(m_hcPricePage, m_hcApplied);
+            m_stateStart_us = now;
+            break;
+        }
         if (btn1Press) {
             enterState(next, now);
-        } else if (m_hcRotSec > 0 && !m_isActiveOverlay && !m_foundBlockOverlay && ms >= m_hcRotSec * 1000 &&
-                   (now - m_lastKeypressTime) >= (int64_t) m_hcRotSec * 1000000LL) {
+        } else if (rotDue) {
             enterState(next == UiState::HcHome ? UiState::HcStats : next, now);
         }
         break;
@@ -1606,7 +1615,10 @@ void DisplayDriver::updateHcScreens()
     d.mv = board->getAsicVoltageMillis();
     d.safeMode = hc::safeMode();
     snprintf(d.ip, sizeof(d.ip), "%s", SYSTEM_MODULE.getIPAddress());
-    snprintf(d.bestSession, sizeof(d.bestSession), "%s", STRATUM_MANAGER->getBestDiffString());
+    // v2.0.0-alpha.2: the real SESSION best (0 after every boot); alpha.1 showed the all-time string here
+    if (STRATUM_MANAGER->getBestSessionDiff() > 0) suffixString(STRATUM_MANAGER->getBestSessionDiff(), d.bestSession, sizeof(d.bestSession), 3);
+    else d.bestSession[0] = 0;
+    snprintf(d.bestAll, sizeof(d.bestAll), "%s", STRATUM_MANAGER->getBestDiffString());
 
     double up = (now - SYSTEM_MODULE.getStartTime()) / 1000000.0;
     int days = (int) (up / 86400), hours = ((int) up % 86400) / 3600, mins = ((int) up % 3600) / 60;
@@ -1673,16 +1685,31 @@ void DisplayDriver::updateHcScreens()
         d.nPools = 1;
     }
 
-    // v2: coin price + block height of the main connection (largest share; stock: pool 1)
-    int mainCh = 0;
-    if (STRATUM_MANAGER->isHcManager()) {
-        int bestEff = -1;
-        for (int i = 0; i < d.nPools; i++)
-            if (d.pools[i].effPermille > bestEff && d.pools[i].status != hc::ST_OFFLINE &&
-                d.pools[i].status != hc::ST_REDISTRIBUTED) { bestEff = d.pools[i].effPermille; mainCh = m_hcCh[i]; }
+    // v2.0.0-alpha.2: coin rows (price, height, share) for every distinct coin that is being mined: the live
+    // connections and the share of the hashrate each one gets
+    {
+        int cch[STRATUM_MAX_CONN], ceff[STRATUM_MAX_CONN], cn = 0;
+        if (STRATUM_MANAGER->isHcManager()) {
+            for (int i = 0; i < d.nPools && cn < STRATUM_MAX_CONN; i++) {
+                if (d.pools[i].status == hc::ST_OFFLINE || d.pools[i].status == hc::ST_REDISTRIBUTED) continue;
+                cch[cn] = m_hcCh[i];
+                ceff[cn++] = d.pools[i].effPermille;
+            }
+        } else if (STRATUM_MANAGER->isFallback()) {
+            cch[0] = static_cast<StratumManagerFallback *>(STRATUM_MANAGER)->isUsingFallback() ? 1 : 0;
+            ceff[0] = 1000;
+            cn = 1;
+        } else {
+            for (int i = 0; i < d.nPools && i < 2; i++) {
+                if (!(d.pools[i].gh > 0)) continue;
+                cch[cn] = i;
+                ceff[cn++] = d.pools[i].effPermille;
+            }
+            if (cn == 0) { cch[0] = 0; ceff[0] = 1000; cn = 1; }
+        }
+        hc::v2SetCoinChannels(cch, ceff, cn);
+        d.nCoins = hc::v2CoinRows(d.coins, hc::V2_COINS_MAX);
     }
-    hc::v2SetMainChannel(mainCh);
-    hc::v2CoinInfo(d.coin);
 
     hc::bestSnapshot(d.best);
     for (int i = 0; i < 5; i++) {

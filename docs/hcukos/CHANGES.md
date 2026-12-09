@@ -1,68 +1,55 @@
-# hcukOS v2.0.0-alpha.1: changes
+# hcukOS v2.0.0-alpha.2: changes
 
-Branch `hashchaser-v2.0.0-alpha.1` (from 333d582 = v1.0.0-alpha.1 + README fix). Version string `hcukOS v2.0.0-alpha.1`.
-Targets: **NerdQX** (main test device "Tabit") and **NerdQAxe++** (`BOARD=NERDQAXEPLUS2`, rev 5.x / 6.x, rev 7 TPS546 detected at run time).
-Pre-release: test it on one miner first.
+Branch `hashchaser-v2.0.0-alpha.1` on top of v2.0.0-alpha.1 (the alpha.1 notes are in `CHANGES-v2.0.0-alpha.1.md`).
+Version string `hcukOS v2.0.0-alpha.2`. Targets: NerdQX and NerdQAxe++ (`BOARD=NERDQAXEPLUS2`, still untested on hardware).
+Flash layout is unchanged from alpha.1: a web update from alpha.1 keeps every setting and all best-share history.
 
-## Fixes
-1. **Block-found alert.** Until now the network difficulty was only passed to the alert check for shares above 1e9, so a block on a
-   coin whose network difficulty is below 1e9 (AUR, PPC, NMC, LCC … solo) never raised **POSSIBLE BLOCK!** (the Test button used
-   another path and still worked). It is now always passed (`hc::alertNetDiff`). Unit test with a fake AUR-like block
-   (nbits 0x1b00ffff → network difficulty 65 536): old logic = no alert, new logic = POSSIBLE BLOCK.
-   **Alerts → Simulate block alert** pushes a fake block through the real alert path (LCD, web toast, webhook); nothing is
-   submitted and no history is written.
-2. **Rejected-shares chart** checked with a burst of fake rejects (stacked stems, per-pool tooltips) in 1H…30D.
+Reported on alpha.1 after switching Tabit from DGB to AUR: the ticker stayed DGB (LCD, coinbase card, best shares), the LCD
+"session best" equalled the all-time best after a reboot, pool cards P1–P6 had no ticker, the simulated block alert said DGB.
 
-## Best shares (persisted in flash)
-3. Cards: 24 h, 7 d, 30 d, 60 – 330 d (every 30 d), one year and all time, each with **ticker** and **pool host**. A daily
-   record is kept in a new flash area `hc_hist` (0xFC4000, 2 × 16 KB A/B copies with CRC; written at most every 5 min, at
-   once for a new all-time best, and before restart / auto reboot / OTA restart). It survives reboots and OTA updates.
-   Cards beyond the recorded days say "filling · N of D days recorded". On the first v2 boot the existing NVS best records
-   are copied in, so nothing starts at zero.
-4. Uptime wording: "Found 44m after the miner last rebooted" with an ⓘ note.
-5. **Ticker** column in Top shares and in the 31-day table.
-6. **Top 100** shares: 10 shown, **Show more** adds 10.
-7. **Blocks Found** table, and block rows in the CSV export (type column; the CSV also has the top 100).
+## Root causes and fixes
+1. **Ticker did not follow the connected pool.**
+   - `coinRefresh()` read the *saved slot configuration* instead of the live connection, so after a pool/backup/failover switch it
+     kept using the old host. It now reads the live host and user of every connection each ~5 s and clears the stored block
+     template as soon as the connection changes (`coinConnChanged`).
+   - A stale pool *name* ("DGB solo") beat the wallet address. Order is now: manual override > name/host label (only while the
+     live host is the slot's own host) > **wallet address prefix wins over a conflicting label** > chain data.
+   - The chain heuristic treated any height ≥ 3 000 000 as DGB; AUR is at ≈ 5.98 M. DGB now needs ≥ 15 M (it is ≈ 25 M) and a new
+     AUR rule (height within ±4 % of the expected AUR height for today's date, reward 50 M – 100 G units) is checked first.
+   - Best-share records, top shares, blocks found, CSV rows and alerts read the coin **live when the share is found**
+     (alpha.1 used a copy refreshed every ~10 s). Records already saved as DGB while you were mining AUR keep that tag
+     (there is no re-tag feature; they are only labels). A share found within ~5 s of a pool switch can still carry the old tag.
+2. **Block alert / Simulate block alert showed the wrong coin.** The simulation was hard-wired to connection 1 and the real
+   alert took the coin when the alert was displayed. The simulation now runs on the connection that carries the most hashrate
+   (the coin you are mining), and every alert stores the live ticker at the moment it is raised.
+3. **Session best equalled all-time after a reboot.** The LCD's SESSION BEST showed the all-time string from flash. It now shows
+   the real session value (empty / 0 until the first share after boot); the all-time value is only used for the BD chip.
+4. **Dashboard pool cards P1–P6** show a ticker badge (BTC, AUR, …; "?" = not detected yet).
 
-## Charts, dashboard, pools
-8. Temperature/hashrate chart: **30D** range (hourly averages; total + temperatures, no per-pool split — that is not kept for 30 days).
-9. Pool cards: name in its P-colour, bigger/bolder bottom row, pool difficulty and best in the pool colour.
-10. Every extra pool **and backup** now has the full field set: protocol (SV1), host, port, user, password, TLS, enonce
-    subscribe and **coinbase verification** (mode, max fee %, force). Pools 1/2 keep using the stock verification settings;
-    the others use their own keys. Backups default to verification off.
-    *Behaviour change:* with the multi-pool manager on, verification follows the **slot/backup** that is connected, not the
-    raw connection numbers 1/2.
-16. Percentages with **2 decimals**; the last enabled pool takes the remainder so the total is exactly 100.00 % ("Normalise to 100.00 %").
-17. **Pause hashing** schedule slots: in the slot, the ASICs are switched off (same as the stock shutdown); the LCD shows
-    "HASHING PAUSED · <slot> until hh:mm". Mining restarts when the slot ends (at least 60 s after it began).
+## Price screen (LCD)
+5. **CoinGecko fallback.** If Coinbase has no spot pair for the coin (AUR; DGB-GBP …), one batched CoinGecko `simple-price` call
+   (no key) is used: your currency (GBP/USD/EUR) if CoinGecko has it, else USD, and the screen shows the currency it really is.
+   The source name ("Coinbase" / "CoinGecko") and age are on the screen. If neither has a price you get
+   "no AUR price on Coinbase or CoinGecko". Gentle: Coinbase "no pair" answers are remembered for 6 h, CoinGecko is called at most
+   every 10 min (60 s minimum gap), 429 backs off 15 min, network errors retry after 2 min.
+6. **Several coins.** With one coin the layout is unchanged. With 2 – 6 coins (e.g. 6 pools on different coins) each coin gets a
+   row: ticker, price, currency, its share of the hashrate, source/age and the block height of that pool's job. 3 rows per page;
+   4 – 6 coins use 2 pages ("1/2", "2/2") that rotate with the auto-rotate / button 1.
 
-## Miner
-11. **Miner name** (Settings → hcukOS · miner): appended to every pool user as `wallet.name`, used as the network hostname
-    (letters, digits, "-") and shown in the web banner between the logo and the theme menu. A pool user that already
-    contains a `.` (`wallet.workername`) is used **exactly as typed**. Needs a restart.
-12. **Auto reboot** every 1 – 5000 h of uptime, off by default (best shares and history are saved first).
-14. **Updater**: lists **hcukOS** releases (`tadets-hash/hcukOS`) by default. "Show official NerdQAxe releases" switches to
-    the upstream list with an overwrite warning and a confirm dialog. While the hcukOS repo is private (GitHub answers 404),
-    it says "No hcukOS releases found" — update with the .bin files instead.
-15. **Buy me a coffee ☕** card (System page): Lightning address QR for `chasingtheblocks@mannabitcoin.com` (drawn offline as SVG,
-    verified with zbarimg), copy button and the disclaimer. No payment or network calls.
-18. **LCD**: three new screens — **Stats** (hashrate, session/all-time best, ASIC/VR °C, fan), **Price** (Coinbase public spot price
-    of the main pool's coin in GBP/USD/EUR + block height from the pool job; "no X-GBP spot price on Coinbase" otherwise) and
-    **Logo + hashrate**. Auto-rotate toggle + seconds next to "Automatic Screen Shutdown" on the Settings page. Button 1 still
-    cycles all screens; rotation pauses while you use the button. The price fetch only runs while the hcukOS LCD screens are on.
-22. **Pool QR link**: paste any link (e.g. your pool's stats page) and the LCD gets a POOL LINK screen with its QR code. Empty by default.
+## Web / updater
+7. Updater wording: "No hcukOS releases found yet (try "Show pre-releases")…" instead of the "while the repo is private" text.
+8. **Hashrate split bar**: solid colour segments again (no diagonal stripes). A pool running on its backup gets a small **B** badge
+   (and the "On backup" text in the legend). Offline/redistributed segments are a solid dark red.
+9. **Miner name** in the top banner is centred between the logo and the theme menu (ellipsis when long, hidden below 520 px).
 
-## Targets
-19. **NerdQAxe++** (rev 5.1 / 6.1, same 320×170 ST7789 LCD and the same display driver as the NerdQX): everything fits and is built
-    in full (app 0x3665F0, 15 % free). The hcukOS screens and features are not NerdQX-specific; only the NerdQX colour theme is.
-    Not tested on ++ hardware yet.
+## About "6 pools on backup"
+The status is computed in `StratumManagerHC::statusLocked`: *on backup* = the connection has valid work **and** is using backup
+endpoint #2 because the primary gave no valid work for 90 s. That code did not change in v2 (the item-10 per-slot changes only
+affect the coinbase-verify settings, which are off for pools 3–6 and backups by default). Backups are only used if you enabled them.
+The primary is re-tested every "recheck" interval and the pool returns to it as soon as it is reachable. If all six show it, the
+primaries really were failing on that device (wrong URL/port, pool rejecting the user, no network at boot). Check the log lines
+`connection N: no valid work, failing over` and the pool's host on the Pools page.
 
-## Stratum V2
-21. Not added to the multi-pool manager: there it would need a second job/share path per slot and could not be verified here
-    against a real SV2 pool. The protocol column shows **SV1** (fixed). The stock experimental SV2 option (Settings → Stratum,
-    pools 1/2, multi-pool manager off) is untouched and off by default. The V1 code (`stratum_task`, `stratum_api`) is unchanged
-    apart from the hcukOS user-agent version string.
-
-## Flash layout
-New `hc_hist` partition entry (data 0x41, 0xFC4000, 0x8000). Accessed by raw address like the splash/logo areas, so an OTA
-update from v1 (which keeps the old partition table) works the same. The factory-reset image now blanks up to 0xFCC000.
+## Tests
+New `test_hc_alpha2` (53 checks): DGB→AUR switch (stale template, stale name), AUR/DGB chain rules, failover, manual override,
+live tags, simulated block channel, session-vs-all-time best after a "reboot", multi-coin rows and paging, CoinGecko parsing.

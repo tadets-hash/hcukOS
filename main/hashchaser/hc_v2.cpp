@@ -23,6 +23,8 @@
 #include "hc_coin.h"
 #include "hc_config.h"
 #include "hc_lcd.h"
+#include "hc_price.h"
+#include "hc_version.h"
 #include "macros.h"
 #include "nvs_config.h"
 #include "utils.h"
@@ -359,13 +361,18 @@ void v2Seed(const BestStore &b)
     }
 }
 
-uint32_t v2Tag(int ch) { return ch >= 0 && ch < NUM_SLOTS ? s_chTag[ch] : 0; }
+static uint32_t liveTag(int ch)
+{
+    uint8_t host = (uint8_t) ((s_chTag[ch] >> 8) & 0xff);
+    return liveShareTag(coinIdForChannel(ch), host);
+}
+uint32_t v2Tag(int ch) { return ch >= 0 && ch < NUM_SLOTS ? liveTag(ch) : 0; }
 
 void v2Share(int ch, int slot, double diff, double netDiff, uint32_t ts, uint16_t worker, uint32_t up)
 {
     if (!s_h || !(diff > 0)) return;
     int c = ch >= 0 && ch < NUM_SLOTS ? ch : 0;
-    uint32_t tag = s_chTag[c];
+    uint32_t tag = liveTag(c); // v2.0.0-alpha.2: coin read live at the moment the share is found
     bool block = isPossibleBlock(diff, netDiff);
     // cheap reject without the lock
     if (!block && diff <= s_h->top[TOP_N - 1].diff && ts && ts / 3600 == s_dayHour && diff <= s_dayBest) return;
@@ -563,104 +570,224 @@ void v2PauseEvaluate(bool pauseActive, const char *name, int endMin)
 }
 
 // ================================================================== coin price (LCD screen 2)
-static volatile int s_mainCh = 0;
-static char s_priceTicker[8] = "";
-static char s_priceCur[4] = "";
-static double s_price = 0;
-static int64_t s_priceUs = 0;
-static bool s_priceUnsupported = false;
+// ---- price (v2.0.0-alpha.2): one entry per coin; Coinbase spot per pair, CoinGecko (simple price, no key) when
+// Coinbase has no such pair; the chosen currency (GBP) first, USD when the source has no price in it.
+struct PriceEnt {
+    double price;
+    char cur[4];          // currency of `price`
+    uint8_t src;          // PriceSrc
+    uint8_t state;        // PriceState
+    int64_t okUs;         // last good fetch
+    int64_t cbNoUntilUs;  // Coinbase said "no such pair" (404/400): do not ask again before this
+    int64_t retryUs;      // network trouble: earliest next try
+    char key[4];          // currency the entry was fetched for
+};
+static PriceEnt s_pe[COIN_COUNT];
 static bool s_priceTask = false;
+static int s_chIn[NUM_SLOTS], s_effIn[NUM_SLOTS], s_nIn = 0;
 
-void v2SetMainChannel(int ch) { if (ch >= 0 && ch < NUM_SLOTS) s_mainCh = ch; }
-
-void v2CoinInfo(V2Coin &out)
+void v2SetCoinChannels(const int *ch, const int *effPermille, int n)
 {
-    memset(&out, 0, sizeof(out));
-    int ch = s_mainCh;
-    out.ch = ch;
-    snprintf(out.ticker, sizeof(out.ticker), "%s", coinTickerForChannel(ch));
-    uint32_t h = 0;
-    if (templateBlockInfo(ch, &h, nullptr)) out.height = h;
     PThreadGuard g(s_priceMutex);
-    snprintf(out.currency, sizeof(out.currency), "%s", s_currency);
-    out.supported = true;
-    if (!strcmp(s_priceTicker, out.ticker) && !strcmp(s_priceCur, s_currency)) {
-        out.supported = !s_priceUnsupported;
-        out.price = s_priceUnsupported ? 0 : s_price;
-        out.ageS = s_priceUs ? (uint32_t) ((esp_timer_get_time() - s_priceUs) / 1000000LL) : 0;
+    s_nIn = n > NUM_SLOTS ? NUM_SLOTS : (n < 0 ? 0 : n);
+    for (int i = 0; i < s_nIn; i++) { s_chIn[i] = ch[i]; s_effIn[i] = effPermille[i]; }
+}
+
+static int coinRows(CoinRowOut *rows, int *mainCh)
+{
+    CoinChanIn in[NUM_SLOTS];
+    int chs[NUM_SLOTS], n;
+    {
+        PThreadGuard g(s_priceMutex);
+        n = s_nIn;
+        for (int i = 0; i < n; i++) { chs[i] = s_chIn[i]; in[i].effPermille = s_effIn[i]; }
     }
+    for (int i = 0; i < n; i++) {
+        in[i].coin = coinIdForChannel(chs[i]);
+        uint32_t h = 0;
+        in[i].height = templateBlockInfo(chs[i], &h, nullptr) ? h : 0;
+    }
+    int r = buildCoinRows(in, n, rows, COIN_ROWS_MAX);
+    if (mainCh) {
+        for (int k = 0; k < r; k++) { // connection with the largest share on each coin
+            int best = -1, bch = 0;
+            for (int i = 0; i < n; i++)
+                if (in[i].coin == rows[k].coin && in[i].effPermille > best) { best = in[i].effPermille; bch = chs[i]; }
+            mainCh[k] = bch;
+        }
+    }
+    return r;
+}
+
+int v2CoinRows(V2Coin *out, int max)
+{
+    CoinRowOut rows[COIN_ROWS_MAX];
+    int mch[COIN_ROWS_MAX] = {0};
+    int n = coinRows(rows, mch);
+    if (n > max) n = max;
+    int64_t now = esp_timer_get_time();
+    PThreadGuard g(s_priceMutex);
+    for (int k = 0; k < n; k++) {
+        V2Coin &o = out[k];
+        memset(&o, 0, sizeof(o));
+        const PriceEnt &e = s_pe[rows[k].coin];
+        snprintf(o.ticker, sizeof(o.ticker), "%s", coinTicker(rows[k].coin));
+        snprintf(o.currency, sizeof(o.currency), "%s", s_currency);
+        o.height = rows[k].height;
+        o.sharePermille = rows[k].sharePermille;
+        o.ch = mch[k];
+        if (!strcmp(e.key, s_currency)) {
+            o.state = e.state;
+            if (e.state == PS_OK) {
+                o.price = e.price;
+                snprintf(o.currency, sizeof(o.currency), "%s", e.cur);
+                snprintf(o.source, sizeof(o.source), "%s", priceSrcName(e.src));
+                o.ageS = e.okUs ? (uint32_t) ((now - e.okUs) / 1000000LL) : 0;
+            }
+        }
+    }
+    return n;
 }
 
 // Coinbase public spot price (no account, no key): https://api.coinbase.com/v2/prices/BTC-GBP/spot
-static int fetchPrice(const char *ticker, const char *cur, double &price)
+static int httpGet(const char *url, char *body, int cap)
 {
-    char url[96];
-    snprintf(url, sizeof(url), "https://api.coinbase.com/v2/prices/%s-%s/spot", ticker, cur);
     esp_http_client_config_t cfg = {};
     cfg.url = url;
     cfg.method = HTTP_METHOD_GET;
     cfg.timeout_ms = 8000;
     cfg.crt_bundle_attach = crt_bundle_attach;
     cfg.buffer_size = 1024;
+    cfg.user_agent = "hcukOS/" HCUKOS_VERSION;
     esp_http_client_handle_t cl = esp_http_client_init(&cfg);
     if (!cl) return -1;
     int status = -1;
     if (esp_http_client_open(cl, 0) == ESP_OK) {
         esp_http_client_fetch_headers(cl);
         status = esp_http_client_get_status_code(cl);
-        char body[384];
         int n = 0, r;
-        while (n < (int) sizeof(body) - 1 && (r = esp_http_client_read(cl, body + n, sizeof(body) - 1 - n)) > 0) n += r;
+        while (n < cap - 1 && (r = esp_http_client_read(cl, body + n, cap - 1 - n)) > 0) n += r;
         body[n] = 0;
-        if (status == 200) {
-            JsonDocument doc;
-            if (deserializeJson(doc, body) == DeserializationError::Ok) {
-                const char *a = doc["data"]["amount"] | (const char *) nullptr;
-                price = a ? strtod(a, nullptr) : 0;
-                if (!(price > 0)) status = -2;
-            } else {
-                status = -2;
-            }
-        }
     }
     esp_http_client_cleanup(cl);
     return status;
 }
 
+static int fetchCoinbase(const char *ticker, const char *cur, double &price)
+{
+    char url[96], body[384];
+    snprintf(url, sizeof(url), "https://api.coinbase.com/v2/prices/%s-%s/spot", ticker, cur);
+    int status = httpGet(url, body, sizeof(body));
+    if (status == 200) {
+        JsonDocument doc;
+        const char *a = nullptr;
+        if (deserializeJson(doc, body) == DeserializationError::Ok) a = doc["data"]["amount"] | (const char *) nullptr;
+        price = a ? strtod(a, nullptr) : 0;
+        if (!(price > 0)) status = -2;
+    }
+    return status;
+}
+
+static void setEnt(int coin, double p, const char *cur, uint8_t src)
+{
+    PriceEnt &e = s_pe[coin];
+    e.price = p; e.src = src; e.state = PS_OK; e.okUs = esp_timer_get_time(); e.retryUs = 0;
+    snprintf(e.cur, sizeof(e.cur), "%s", cur);
+}
+
 static void priceTask(void *)
 {
+    int64_t lastGeckoUs = 0, geckoBackoffUs = 0;
+    uint32_t lastSig = 0;
     for (;;) {
-        char ticker[8], cur[4];
-        snprintf(ticker, sizeof(ticker), "%s", coinTickerForChannel(s_mainCh));
+        CoinRowOut rows[COIN_ROWS_MAX];
+        int n = coinRows(rows, nullptr);
+        char cur[4];
         {
             PThreadGuard g(s_priceMutex);
             snprintf(cur, sizeof(cur), "%s", s_currency);
         }
-        int waitS = 300;
-        if (ticker[0] == '?' || !ticker[0]) {
-            waitS = 30; // coin not detected yet
-        } else {
-            double p = 0;
-            int st = fetchPrice(ticker, cur, p);
-            PThreadGuard g(s_priceMutex);
-            bool same = !strcmp(s_priceTicker, ticker) && !strcmp(s_priceCur, cur);
-            snprintf(s_priceTicker, sizeof(s_priceTicker), "%s", ticker);
-            snprintf(s_priceCur, sizeof(s_priceCur), "%s", cur);
-            if (st == 200) {
-                s_price = p; s_priceUs = esp_timer_get_time(); s_priceUnsupported = false;
-            } else if (st == 404 || st == 400) {
-                s_price = 0; s_priceUnsupported = true; waitS = 6 * 3600; // Coinbase does not list it
-            } else {
-                if (!same) { s_price = 0; s_priceUs = 0; }
-                s_priceUnsupported = false;
-                waitS = 120; // offline / timeout: keep the last price, retry gently
+        uint32_t sig = 0;
+        for (int k = 0; k < n; k++) sig |= 1u << rows[k].coin;
+        lastSig = sig;
+        int64_t now = esp_timer_get_time();
+        uint32_t needGecko = 0;
+        for (int k = 0; k < n; k++) {
+            int coin = rows[k].coin;
+            {
+                PThreadGuard g(s_priceMutex);
+                PriceEnt &e = s_pe[coin];
+                if (strcmp(e.key, cur)) { // new currency: forget this coin's old state
+                    memset(&e, 0, sizeof(e));
+                    snprintf(e.key, sizeof(e.key), "%s", cur);
+                }
+                if (e.state == PS_OK && now - e.okUs < 280LL * 1000000LL) continue; // fresh
+                if (e.retryUs && now < e.retryUs) continue;
             }
-            ESP_LOGI(TAG, "price %s-%s: HTTP %d", ticker, cur, st);
+            bool cbSkip;
+            {
+                PThreadGuard g(s_priceMutex);
+                cbSkip = s_pe[coin].cbNoUntilUs && now < s_pe[coin].cbNoUntilUs;
+            }
+            if (!cbSkip) {
+                double p = 0;
+                int st = fetchCoinbase(coinTicker(coin), cur, p);
+                ESP_LOGI(TAG, "price Coinbase %s-%s: HTTP %d", coinTicker(coin), cur, st);
+                PThreadGuard g(s_priceMutex);
+                if (st == 200) { setEnt(coin, p, cur, PSRC_COINBASE); continue; }
+                if (st == 404 || st == 400) s_pe[coin].cbNoUntilUs = now + 6LL * 3600 * 1000000LL; // not listed
+                else { s_pe[coin].retryUs = now + 120LL * 1000000LL; if (s_pe[coin].state != PS_OK) s_pe[coin].state = PS_ERROR; continue; }
+            }
+            needGecko |= 1u << coin;
         }
-        // wake early when the coin of the main connection changes
-        for (int t = 0; t < waitS; t += 5) {
+        // CoinGecko (one request for every coin Coinbase does not list; at most one every 10 min, 60 s after a change)
+        if (needGecko && now >= geckoBackoffUs && now - lastGeckoUs >= 60LL * 1000000LL) {
+            bool anyStale = false;
+            {
+                PThreadGuard g(s_priceMutex);
+                for (int c = 1; c < COIN_COUNT; c++)
+                    if ((needGecko >> c) & 1 && !(s_pe[c].state == PS_OK && now - s_pe[c].okUs < 590LL * 1000000LL)) anyStale = true;
+            }
+            if (anyStale) {
+                char url[256], ids[128] = "";
+                for (int c = 1; c < COIN_COUNT; c++)
+                    if ((needGecko >> c) & 1) { if (ids[0]) strlcat(ids, ",", sizeof(ids)); strlcat(ids, geckoId(c), sizeof(ids)); }
+                snprintf(url, sizeof(url), "https://api.coingecko.com/api/v3/simple/price?ids=%s&vs_currencies=gbp,usd,eur", ids);
+                static char body[1024];
+                int st = httpGet(url, body, sizeof(body));
+                lastGeckoUs = esp_timer_get_time();
+                ESP_LOGI(TAG, "price CoinGecko (%s): HTTP %d", ids, st);
+                PThreadGuard g(s_priceMutex);
+                char want[4] = {0};
+                for (int i = 0; cur[i] && i < 3; i++) want[i] = (char) tolower((unsigned char) cur[i]);
+                for (int c = 1; c < COIN_COUNT; c++) {
+                    if (!((needGecko >> c) & 1)) continue;
+                    PriceEnt &e = s_pe[c];
+                    if (st == 200) {
+                        bool usd = false;
+                        double p = parseGeckoPrice(body, c, want, &usd);
+                        if (p > 0) setEnt(c, p, usd ? "USD" : cur, PSRC_GECKO);
+                        else { e.state = PS_NONE; e.price = 0; e.retryUs = esp_timer_get_time() + 3600LL * 1000000LL; }
+                    } else if (st == 429) {
+                        geckoBackoffUs = lastGeckoUs + 15LL * 60 * 1000000LL; // rate limited: back off
+                        if (e.state != PS_OK) e.state = PS_ERROR;
+                    } else {
+                        e.retryUs = lastGeckoUs + 120LL * 1000000LL;
+                        if (e.state != PS_OK) e.state = PS_ERROR;
+                    }
+                }
+            }
+        }
+        // sleep up to 5 min, wake early when the set of coins (or the currency) changes
+        for (int t = 0; t < 300; t += 5) {
             vTaskDelay(pdMS_TO_TICKS(5000));
-            if (strcmp(ticker, coinTickerForChannel(s_mainCh))) break;
+            CoinRowOut r2[COIN_ROWS_MAX];
+            int n2 = coinRows(r2, nullptr);
+            uint32_t s2 = 0;
+            for (int k = 0; k < n2; k++) s2 |= 1u << r2[k].coin;
+            char c2[4];
+            { PThreadGuard g(s_priceMutex); snprintf(c2, sizeof(c2), "%s", s_currency); }
+            if (s2 != lastSig || strcmp(c2, cur)) break;
         }
     }
 }
@@ -670,9 +797,14 @@ void v2SimulateBlock()
 {
     // same call as a real share at the network difficulty (bestRecord -> alertCheckNamed): only the
     // history / block log is skipped, so the LCD, web and webhook paths are the real ones
+    // v2.0.0-alpha.2: on the connection that carries the most hashrate, so the alert names the coin being mined now
+    CoinRowOut rows[COIN_ROWS_MAX];
+    int mch[COIN_ROWS_MAX] = {0};
+    int n = coinRows(rows, mch);
+    int ch = simBlockChannel(mch, n);
     double net = 1e6;
     uint32_t ts = nowUnix();
-    alertCheckNamed(0, -1, "simulated", net * 1.01, net, net * 100, net * 100, ts, upSec());
+    alertCheckNamed(ch, -1, "simulated", net * 1.01, net, net * 100, net * 100, ts, upSec());
 }
 
 // ================================================================== service

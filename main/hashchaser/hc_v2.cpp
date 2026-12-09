@@ -422,6 +422,15 @@ void v2Reset(bool includeAllTime)
     s_forceFlush = true;
 }
 
+void v2ResetTop()
+{
+    if (!s_h) return;
+    PThreadGuard g(s_mutex);
+    s_h->resetTop();
+    s_dirty = true;
+    s_forceFlush = true;
+}
+
 const char *v2HostName(uint8_t idx, char *buf, size_t len)
 {
     if (!buf || !len) return "";

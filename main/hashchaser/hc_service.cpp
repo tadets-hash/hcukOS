@@ -187,8 +187,22 @@ void bestRecord(int pool, double diff, double netDiff)
     v2Share(p, slot == 0xff ? -1 : slot, diff, netDiff, ts, worker, up);
 }
 
+void bestResetTop()
+{
+    v2ResetTop();
+    {
+        PThreadGuard g(s_mutex);
+        s_best.resetTop();
+        s_bestDirty = true;
+        s_bestForceFlush = true;
+    }
+    if (s_mgr) s_mgr->resetSessionBest();
+}
+
 void bestReset(bool includeAllTime)
 {
+    // (the all-time path already runs inside StratumManager::resetAllTimeStats, which resets the session itself)
+    if (!includeAllTime && s_mgr) s_mgr->resetSessionBest();
     v2Reset(includeAllTime);
     PThreadGuard g(s_mutex);
     s_best.resetKeepAllTime(!includeAllTime);

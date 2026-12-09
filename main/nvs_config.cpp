@@ -8,12 +8,17 @@
 #include "psram_allocator.h"
 
 #include <pthread.h>
+#include "esp_flash.h"
+#include "esp_random.h"
+#include "hashchaser/hc_cfgstore.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
 
 #define NVS_CONFIG_NAMESPACE "main"
 #define NVS_JSON_KEY         "json_cfg"
+#define NVS_TOKEN_KEY        "cfgtok"   // v2.0.0-alpha.3: binds the raw-flash settings store to this NVS
+#define SLIM_TOKEN_KEY       "_cfgtok"  // same token, inside the small NVS copy (survives an older firmware erasing NVS_TOKEN_KEY)
 
 namespace Config
 {
@@ -39,17 +44,122 @@ static bool s_initialized = false;
 #define FLUSH_BIT BIT0
 static EventGroupHandle_t s_flush_eg = nullptr;
 
-// Serialize s_doc and write to NVS. Caller must hold s_mutex.
+// ---------------------------------------------------------------------------
+// v2.0.0-alpha.3: settings document in raw flash (two 32 KB slots), small copy in NVS
+// ---------------------------------------------------------------------------
+struct EspRawFlash : hc::FlashIf {
+    bool read(uint32_t a, void *d, size_t n) override { return esp_flash_read(esp_flash_default_chip, d, a, n) == ESP_OK; }
+    bool erase(uint32_t a, size_t n) override { return esp_flash_erase_region(esp_flash_default_chip, a, n) == ESP_OK; }
+    bool write(uint32_t a, const void *src, size_t n) override { return esp_flash_write(esp_flash_default_chip, src, a, n) == ESP_OK; }
+};
+static EspRawFlash s_rawFlash;
+static hc::CfgStore s_store(s_rawFlash);
+static bool     s_rawEnabled = false;   // flash big enough for the store
+static bool     s_usingRaw = false;     // the document was loaded from / is written to the raw store
+static uint32_t s_token = 0;
+static bool     s_tokenInNvs = false;
+static uint32_t s_slimCrc = 0;
+static struct {
+    bool lastOk = true;
+    char lastError[48] = "";
+    bool slimOk = true;
+    uint32_t slimBytes = 0;
+    uint32_t writes = 0, failures = 0;
+} s_stat;
+
+static void statErr(const char *m) { snprintf(s_stat.lastError, sizeof(s_stat.lastError), "%s", m); }
+
+// small NVS copy: every key that is not an hcukOS key (Wi-Fi, stock pools 1/2, fan, ...) + the token
+static bool slim_sync(uint32_t token)
+{
+    JsonDocument slim(&s_allocator);
+    for (JsonPairConst kv : s_doc.as<JsonObjectConst>())
+        if (hc::cfgSlimKeep(kv.key().c_str())) slim[kv.key()] = kv.value();
+    slim[SLIM_TOKEN_KEY] = token;
+    size_t len = measureJson(slim);
+    char *buf = (char *) MALLOC(len + 1);
+    if (!buf) return false;
+    serializeJson(slim, buf, len + 1);
+    uint32_t crc = hc::cfgCrcUpdate(0, buf, len);
+    bool ok = true;
+    if (crc != s_slimCrc) {
+        nvs_handle h;
+        ok = false;
+        if (nvs_open(NVS_CONFIG_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
+            esp_err_t err = nvs_set_blob(h, NVS_JSON_KEY, buf, len);
+            if (err == ESP_ERR_NVS_NOT_ENOUGH_SPACE || err == ESP_ERR_NVS_VALUE_TOO_LONG) {
+                // the old big copy still fills the partition (first boot after the update): the raw store is verified, drop it
+                nvs_erase_key(h, NVS_JSON_KEY);
+                nvs_commit(h);
+                err = nvs_set_blob(h, NVS_JSON_KEY, buf, len);
+            }
+            if (err == ESP_OK) err = nvs_commit(h);
+            ok = err == ESP_OK;
+            if (!ok) ESP_LOGW(TAG, "small NVS copy not written: %s", esp_err_to_name(err));
+            nvs_close(h);
+        }
+        if (ok) { s_slimCrc = crc; s_stat.slimBytes = (uint32_t) len; }
+    }
+    s_stat.slimOk = ok;
+    free(buf);
+    return ok;
+}
+
+static bool nvs_set_token(uint32_t token)
+{
+    nvs_handle h;
+    if (nvs_open(NVS_CONFIG_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) return false;
+    esp_err_t err = nvs_set_u32(h, NVS_TOKEN_KEY, token);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    return err == ESP_OK;
+}
+
+static void nvs_drop_token()
+{
+    nvs_handle h;
+    if (nvs_open(NVS_CONFIG_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_erase_key(h, NVS_TOKEN_KEY);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+// Serialize s_doc and persist it. Caller must hold s_mutex.
 static bool write_to_nvs()
 {
     size_t len = measureJson(s_doc) + 1;
     char *buf = (char *) MALLOC(len);
     if (!buf) {
         ESP_LOGE(TAG, "flush: MALLOC failed (%u bytes)", (unsigned) len);
+        statErr("out of memory");
         return false;
     }
     serializeJson(s_doc, buf, len);
+    s_stat.writes++;
 
+    // 1) raw flash store (authoritative)
+    if (s_rawEnabled) {
+        if (!s_tokenInNvs) {
+            if (!s_token) s_token = esp_random() | 1u;
+            s_tokenInNvs = nvs_set_token(s_token);
+            if (!s_tokenInNvs) ESP_LOGW(TAG, "token not written to NVS: using the NVS document this time");
+        }
+        if (s_tokenInNvs) {
+            if (s_store.save(buf, len - 1, s_token)) {
+                s_usingRaw = true;
+                s_stat.lastOk = true;
+                s_stat.lastError[0] = 0;
+                ESP_LOGI(TAG, "Config flushed to raw flash (%u bytes, slot %c, seq %u)", (unsigned) (len - 1),
+                         s_store.activeSlot() ? 'B' : 'A', (unsigned) s_store.seq());
+                free(buf);
+                slim_sync(s_token); // best effort; a failure here never fails the save
+                return true;
+            }
+            ESP_LOGE(TAG, "raw flash settings write failed (%u bytes)", (unsigned) (len - 1));
+        }
+    }
+
+    // 2) fallback (flash too small / raw write failed): the whole document as one NVS blob, as before
     bool ok = false;
     nvs_handle h;
     esp_err_t err = nvs_open(NVS_CONFIG_NAMESPACE, NVS_READWRITE, &h);
@@ -59,18 +169,28 @@ static bool write_to_nvs()
             err = nvs_commit(h);
             if (err == ESP_OK) {
                 ok = true;
-                ESP_LOGI(TAG, "Config flushed (%u bytes)", (unsigned)(len - 1));
+                ESP_LOGI(TAG, "Config flushed to NVS (%u bytes)", (unsigned)(len - 1));
             } else {
                 ESP_LOGE(TAG, "nvs_commit failed: %s", esp_err_to_name(err));
             }
         } else {
             ESP_LOGE(TAG, "nvs_set_blob failed: %s", esp_err_to_name(err));
         }
+        if (ok && s_tokenInNvs) {
+            // the NVS copy is now the newest one: stop trusting the older raw copy
+            nvs_erase_key(h, NVS_TOKEN_KEY);
+            nvs_commit(h);
+            s_tokenInNvs = false;
+            s_usingRaw = false;
+            s_slimCrc = 0;
+        }
         nvs_close(h);
     } else {
         ESP_LOGE(TAG, "nvs_open failed: %s", esp_err_to_name(err));
     }
-
+    s_stat.lastOk = ok;
+    if (!ok) { s_stat.failures++; statErr(err == ESP_ERR_NVS_NOT_ENOUGH_SPACE ? "NVS full" : esp_err_to_name(err)); }
+    else s_stat.lastError[0] = 0;
     free(buf);
     return ok;
 }
@@ -78,6 +198,7 @@ static bool write_to_nvs()
 static void flush_task(void *)
 {
     ESP_LOGI(TAG, "Flush task started");
+    int retries = 0;
     for (;;) {
         xEventGroupWaitBits(s_flush_eg, FLUSH_BIT, pdTRUE, pdFALSE, portMAX_DELAY);
         // Small delay to batch rapid successive sets
@@ -85,12 +206,22 @@ static void flush_task(void *)
         // Clear any bits that arrived during the delay
         xEventGroupClearBits(s_flush_eg, FLUSH_BIT);
 
-        PThreadGuard guard(s_mutex);
-
-        if (!s_dirty) continue;
-
-        if (write_to_nvs()) {
-            s_dirty = false;
+        bool failed = false;
+        {
+            PThreadGuard guard(s_mutex);
+            if (!s_dirty) continue;
+            if (write_to_nvs()) {
+                s_dirty = false;
+                retries = 0;
+            } else {
+                failed = true;
+            }
+        }
+        if (failed && retries < 3) {
+            // v2.0.0-alpha.3: a failed write is retried (the change is only in RAM until it succeeds)
+            retries++;
+            vTaskDelay(pdMS_TO_TICKS(4000));
+            xEventGroupSetBits(s_flush_eg, FLUSH_BIT);
         }
     }
 }
@@ -325,7 +456,7 @@ static void erase_legacy_individual_keys(nvs_handle h)
         esp_err_t err = nvs_entry_find(NVS_DEFAULT_PART_NAME, NVS_CONFIG_NAMESPACE, NVS_TYPE_ANY, &it);
         while (err == ESP_OK && n < 96) {
             nvs_entry_info_t info;
-            if (nvs_entry_info(it, &info) == ESP_OK && strcmp(info.key, NVS_JSON_KEY) != 0) {
+            if (nvs_entry_info(it, &info) == ESP_OK && strcmp(info.key, NVS_JSON_KEY) != 0 && strcmp(info.key, NVS_TOKEN_KEY) != 0) {
                 snprintf(keys[n], sizeof(keys[0]), "%s", info.key);
                 n++;
             }
@@ -390,7 +521,45 @@ void init()
         s_dirty = true;
     }
 
+    // ---- v2.0.0-alpha.3: raw-flash settings store -------------------------------------------------
+    uint32_t nvsTok = 0;
+    bool nvsTokSet = nvs_get_u32(h, NVS_TOKEN_KEY, &nvsTok) == ESP_OK;
     nvs_close(h);
+    {
+        // the token also rides in the small NVS copy (an older firmware may have erased the separate key)
+        if (s_doc[SLIM_TOKEN_KEY].is<uint32_t>()) {
+            if (!nvsTokSet) { nvsTok = s_doc[SLIM_TOKEN_KEY].as<uint32_t>(); nvsTokSet = true; }
+            s_doc.remove(SLIM_TOKEN_KEY);
+        }
+        uint32_t flashSize = 0;
+        esp_flash_get_size(esp_flash_default_chip, &flashSize);
+        s_rawEnabled = flashSize >= hc::CFG_FLASH_END;
+        long rawLen = s_rawEnabled ? s_store.load(nullptr, 0) : -1;
+        bool nvsHasDoc = blob_size > 0 || s_doc.size() > 0;
+        hc::CfgBoot plan = hc::cfgBootPlan(rawLen >= 0, s_store.token(), nvsTokSet, nvsTok, nvsHasDoc);
+        ESP_LOGI(TAG, "settings store: raw %s (%ld bytes), NVS token %s, plan %s", s_rawEnabled ? "on" : "off (flash too small)",
+                 rawLen, nvsTokSet ? "set" : "none", plan == hc::CB_USE_RAW ? "use raw" : plan == hc::CB_USE_NVS_MIGRATE ? "migrate from NVS" : "fresh");
+        if (plan == hc::CB_USE_RAW) {
+            char *rb = (char *) MALLOC((size_t) rawLen + 1);
+            JsonDocument raw(&s_allocator);
+            if (rb && s_store.load(rb, (size_t) rawLen + 1) == rawLen && !deserializeJson(raw, rb)) {
+                s_doc.clear();
+                s_doc.set(raw.as<JsonVariantConst>());
+                s_token = nvsTok;
+                s_tokenInNvs = true;
+                s_usingRaw = true;
+                s_dirty = false;
+                ESP_LOGI(TAG, "Loaded settings from raw flash (%ld bytes, slot %c, seq %u)", rawLen,
+                         s_store.activeSlot() ? 'B' : 'A', (unsigned) s_store.seq());
+            } else {
+                ESP_LOGE(TAG, "raw settings unreadable, keeping the NVS copy");
+            }
+            free(rb);
+        } else if (plan == hc::CB_USE_NVS_MIGRATE && s_rawEnabled) {
+            if (nvsTokSet) { s_token = nvsTok; s_tokenInNvs = true; } // a foreign raw store: overwritten on the first save
+            s_dirty = true; // first flush moves the whole document into raw flash
+        }
+    }
 
     // Sync flush during boot, before the non-PSRAM flush task is running.
     if (s_dirty) flush_sync();
@@ -419,7 +588,7 @@ JsonDocument& getDoc()   { return s_doc; }
 static bool cfgDeviceKey(const char *k)
 {
     if (!k) return true;
-    if (!strncmp(k, "otp_", 4)) return true;
+    if (!strncmp(k, "otp_", 4) || k[0] == '_') return true;
     if (!strcmp(k, "selftest") || !strcmp(k, "bestdiff")) return true;
     if (strstr(k, "boot") || strstr(k, "safe")) return true;
     return false;
@@ -452,6 +621,34 @@ int cfgImport(JsonObjectConst in)
     }
     if (n) flush();
     return n;
+}
+
+const char *lastError() { return s_stat.lastError; }
+
+// v2.0.0-alpha.3: diagnostics for the System page
+void storageToJson(JsonObject o)
+{
+    nvs_stats_t st;
+    if (nvs_get_stats(NULL, &st) == ESP_OK) {
+        JsonObject n = o["nvs"].to<JsonObject>();
+        n["used"] = st.used_entries;
+        n["free"] = st.free_entries;
+        n["total"] = st.total_entries;
+    }
+    PThreadGuard guard(s_mutex);
+    JsonObject c = o["settings"].to<JsonObject>();
+    c["store"] = s_usingRaw ? "raw flash" : "NVS";
+    c["rawAvailable"] = s_rawEnabled;
+    c["bytes"] = (uint32_t) measureJson(s_doc);
+    c["capacity"] = s_usingRaw || s_rawEnabled ? hc::CFG_MAX_PAYLOAD : 5000u;
+    c["slot"] = s_usingRaw ? (s_store.activeSlot() ? "B" : "A") : "-";
+    c["seq"] = s_store.seq();
+    c["nvsCopyBytes"] = s_stat.slimBytes;
+    c["nvsCopyOk"] = s_stat.slimOk;
+    c["lastWriteOk"] = s_stat.lastOk;
+    c["lastError"] = s_stat.lastError;
+    c["writes"] = s_stat.writes;
+    c["failures"] = s_stat.failures;
 }
 
 void cfgLock()           { pthread_mutex_lock(&s_mutex); }

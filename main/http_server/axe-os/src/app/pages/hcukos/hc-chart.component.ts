@@ -174,14 +174,15 @@ export class HcChartComponent implements OnInit, OnDestroy {
     if (this.maxGh >= 1000) return (gh / 1000).toFixed(axis ? (gh % 1000 ? 1 : 0) : 2) + (axis ? ' TH' : ' TH/s');
     return gh.toFixed(0) + (axis ? ' GH' : ' GH/s');
   }
-  private fmtTime(t: number, withDay: boolean): string {
+  private fmtTime(t: number, withDay: boolean, axis = false): string {
     const h = this.hist;
     if (!h || !h.timeValid) {
       const s = Math.round(-t);
       return s <= 0 ? 'now' : s >= 3600 ? `-${(s / 3600).toFixed(s % 3600 ? 1 : 0)}h` : `-${Math.round(s / 60)}m`;
     }
     const o: Intl.DateTimeFormatOptions = { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hour12: false };
-    if (withDay && this.range === '30d') { o.day = 'numeric'; o.month = 'short'; delete o.minute; }
+    // 30d: axis ticks show the date only (alpha.2 printed a bare hour, "9 Nov, 14"); the tooltip shows date + hh:mm
+    if (withDay && this.range === '30d') { o.day = 'numeric'; o.month = 'short'; if (axis) { delete o.hour; delete o.minute; delete o.hour12; } }
     else if (withDay) { o.weekday = 'short'; }
     return new Date(t * 1000).toLocaleString('en-GB', o);
   }
@@ -219,7 +220,7 @@ export class HcChartComponent implements OnInit, OnDestroy {
     const ticks = 5;
     this.xTicks = Array.from({ length: ticks }, (_, i) => {
       const t = this.tMin + (this.tMax - this.tMin) * i / (ticks - 1);
-      return { x: this.x(t), label: this.fmtTime(t, this.range === '7d' || this.range === '30d') };
+      return { x: this.x(t), label: this.fmtTime(t, this.range === '7d' || this.range === '30d', true) };
     });
     if (!h || h.error || !n) return;
     this.points = n;

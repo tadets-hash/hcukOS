@@ -1,9 +1,20 @@
-# hcukOS v2.0.0-alpha.2: test checklist (NerdQX "Tabit" first)
+# hcukOS v2.0.0-alpha.3: test checklist (NerdQX "Tabit" first)
 
 Already checked off-device: NerdQX, NerdQAxe++ and NerdOCTAXE-γ builds; all unit tests (37 + 81 + 32 + 71 + beta5 212 +
-beta6 151 + beta6.1 129 + v2 102 + alpha2 53 checks); LCD screens in the LVGL simulator; web UI against a mock API; QR codes decoded.
+beta6 151 + beta6.1 129 + v2 102 + alpha2 53 + alpha3 alert 94 + alpha3 cfg 398 + alpha3 reset 25 checks, NVS model 9); LCD screens in the LVGL simulator; web UI against a mock API; QR codes decoded.
 
-## alpha.2 fixes (do these first)
+## alpha.3 fixes (do these first)
+- [ ] Update from alpha.2 (web). System → Storage: store "raw flash", NVS used/free shown, failures 0. Pools, schedules, miner name still there.
+- [ ] Pools: re-enter the 3 DGB slots, Save → green "Saved"; restart the miner → they are still there and run (not 100 % on backups).
+- [ ] Fill all 6 pools + 6 backups with long URLs/users, Save → Saved; reboot → identical. System → Storage "bytes" well below capacity.
+- [ ] A failed save (unplug flash write isn't testable): the red "NOT saved" toast keeps the form, never "Saved".
+- [ ] Alerts: webhook ticked + "Block found" ticked, Simulate block alert → push channel receives it; the toast shows `webhook: sending/queued`, the card shows "Last outbound message … sent HTTP 2xx".
+- [ ] Untick "Block found" → Simulate says the webhook is skipped (reason shown), Test still sends.
+- [ ] Best Shares → Reset best shares: Top Shares + session best clear; period cards, All Time and Blocks Found stay.
+- [ ] Best Shares → ⚠ Wipe period history: asks twice; cards and daily history clear; All Time and Blocks Found stay.
+- [ ] Chart 30D: axis shows dates (not "14").
+
+## alpha.2 fixes
 - [ ] Pool on AUR: LCD price screen, dashboard pool card, coinbase card and a new best share all say **AUR** (not DGB), within ~5 s of the switch.
 - [ ] Switch a pool AUR → DGB and back: tickers follow on LCD, cards and new records.
 - [ ] Alerts → Simulate block alert → says the coin you are mining (AUR).
@@ -14,7 +25,7 @@ beta6 151 + beta6.1 129 + v2 102 + alpha2 53 checks); LCD screens in the LVGL si
 - [ ] Settings → Release & Update: "No hcukOS releases found yet".
 
 ## After the web update
-- [ ] System shows `hcukOS v2.0.0-alpha.2`; pools, schedules, WiFi and logos are still there.
+- [ ] System shows `hcukOS v2.0.0-alpha.3`; pools, schedules, WiFi and logos are still there.
 - [ ] Best Shares: 15 cards with ticker + host; the 60 d+ cards show your old best (copied from NVS) and "filling · N of D days".
 - [ ] Restart the miner → the cards and Top 100 are the same (flash history).
 - [ ] Alerts → **Simulate block alert** → LCD "POSSIBLE BLOCK!", web toast, webhook (if set). Best Shares unchanged.

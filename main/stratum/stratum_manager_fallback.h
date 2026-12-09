@@ -91,6 +91,12 @@ class StratumManagerFallback : public StratumManager {
         if (m_stratumTasks[pool]) m_stratumTasks[pool]->m_poolErrors = 0;
     }
 
+    virtual void resetSessionBest() override {
+        PThreadGuard lock(m_mutex);
+        m_bestSessionDiff = 0;
+        suffixString(0, m_bestSessionDiffString, DIFF_STRING_SIZE, 0);
+    }
+
     virtual void resetSessionStats() override {
         PThreadGuard lock(m_mutex);
         for (int i = 0; i < 2; i++) {

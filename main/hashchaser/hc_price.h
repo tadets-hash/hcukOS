@@ -147,6 +147,7 @@ inline int simBlockChannel(const int *mainChPerRow, int rows) { return rows > 0 
 struct BestPair {
     uint64_t session = 0;
     uint64_t allTime = 0;
+    void resetSession() { session = 0; } // alpha.3: "Reset best shares" (Top Shares reset) also restarts the session best
     void seedAllTime(uint64_t v) { if (v > allTime) allTime = v; } // history load / migration: never touches the session
     void onShare(double diff)
     {

@@ -245,6 +245,9 @@ struct Hist2 {
     const HrRec &hrAt(int i) const { return hr[(hrHead - hrCount + i + HR30_N * 2) % HR30_N]; }
     uint32_t hrTsAt(int i) const { return hrLastHour - (uint32_t) (hrCount - 1 - i) * 3600u; }
 
+    // v2.0.0-alpha.3: Top 100 table only; the 366 daily bests (period cards) and the blocks-found log stay
+    void resetTop() { memset(top, 0, sizeof(top)); }
+
     // ---- resets (same semantics as BestStore: history reset keeps the all-time top entry)
     void resetShares(bool keepBest)
     {

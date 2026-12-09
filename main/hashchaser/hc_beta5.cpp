@@ -4,6 +4,7 @@
 // (24 h of 10 s samples + 7 d of 10-minute buckets) + 2.4 KB hourly ring (PSRAM, NVS copy).
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hc_beta5.h"
+#include "hc_alerthook.h"
 #include "hc_v2.h"
 #include "hc_v2fw.h"
 
@@ -677,7 +678,30 @@ static volatile uint32_t s_lcdSeq = 0; // last seq published to the LCD (names r
 static uint32_t s_hookSeq = 0;
 static AlertDecider s_decider;
 static QueueHandle_t s_hookQueue = nullptr;
-struct HookMsg { char text[320]; };
+struct HookMsg { char text[320]; uint8_t type; };
+// v2.0.0-alpha.3: what happened to the last outbound message (shown in the Alerts card)
+struct HookLast { uint8_t state = 0; uint8_t type = 0; uint8_t attempts = 0; int http = 0; int err = 0; uint32_t uptimeS = 0; char reason[64] = ""; };
+enum { HL_NONE = 0, HL_SKIPPED, HL_QUEUED, HL_SENT, HL_RETRYING, HL_FAILED };
+static HookLast s_hookLast; // guarded by s_alertMutex
+static void hookLastSet(uint8_t state, uint8_t type, uint8_t attempts, int http, int err, const char *reason)
+{
+    PThreadGuard g(s_alertMutex);
+    s_hookLast.state = state; s_hookLast.type = type; s_hookLast.attempts = attempts;
+    s_hookLast.http = http; s_hookLast.err = err; s_hookLast.uptimeS = upS();
+    snprintf(s_hookLast.reason, sizeof(s_hookLast.reason), "%s", reason ? reason : "");
+}
+static HookCfg hookCfgNow()
+{
+    HookCfg c;
+    c.hook = s_acfg.hook; c.hookBlock = s_acfg.hookBlock; c.hookBest = s_acfg.hookBest;
+    PThreadGuard g(s_alertMutex);
+    c.urlSet = s_hookUrl && s_hookUrl[0];
+    return c;
+}
+const char *alertHookGateText(int type)
+{
+    return hookGateText(hookGate(hookCfgNow(), type), type);
+}
 
 static void alertLoad()
 {
@@ -781,6 +805,17 @@ void alertsToJson(JsonObject obj, uint32_t sinceSeq)
     c["webhookBest"] = s_acfg.hookBest;
     {
         PThreadGuard g(s_alertMutex);
+        static const char *st[] = {"none", "skipped", "queued", "sent", "retrying", "failed"};
+        JsonObject l = c["lastSend"].to<JsonObject>();
+        l["state"] = st[s_hookLast.state < 6 ? s_hookLast.state : 0];
+        l["type"] = alertTypeName(s_hookLast.type);
+        l["attempts"] = s_hookLast.attempts;
+        l["http"] = s_hookLast.http;
+        l["reason"] = s_hookLast.reason;
+        l["agoS"] = s_hookLast.state ? upS() - s_hookLast.uptimeS : 0;
+    }
+    {
+        PThreadGuard g(s_alertMutex);
         // never send the webhook URL back in full (it contains the bot token / webhook secret)
         const char *u = s_hookUrl ? s_hookUrl : "";
         size_t n = strlen(u);
@@ -877,41 +912,82 @@ static void jsonEscape(const char *in, char *out, size_t len)
     out[o] = 0;
 }
 
+static bool hookSend(const char *text, int *httpOut, int *errOut)
+{
+    char *url = nullptr;
+    {
+        PThreadGuard g(s_alertMutex);
+        if (s_hookUrl && s_hookUrl[0]) url = strdup(s_hookUrl);
+    }
+    if (!url) { *httpOut = 0; *errOut = -1; return false; }
+    char *esc = (char *) heap_caps_malloc(400, MALLOC_CAP_SPIRAM);
+    char *payload = (char *) heap_caps_malloc(768, MALLOC_CAP_SPIRAM);
+    if (!esc || !payload) { free(esc); free(payload); free(url); *httpOut = 0; *errOut = ESP_ERR_NO_MEM; return false; }
+    jsonEscape(text, esc, 400);
+    // Telegram bot API (https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>) uses "text",
+    // Discord webhooks use "content"; other services (Slack, ntfy, ...) get both
+    if (strstr(url, "api.telegram.org")) snprintf(payload, 768, "{\"text\":\"%s\"}", esc);
+    else if (strstr(url, "discord")) snprintf(payload, 768, "{\"content\":\"%s\"}", esc);
+    else snprintf(payload, 768, "{\"text\":\"%s\",\"content\":\"%s\"}", esc, esc);
+    esp_http_client_config_t cfg = {};
+    cfg.url = url;
+    cfg.method = HTTP_METHOD_POST;
+    cfg.timeout_ms = 8000;
+    cfg.crt_bundle_attach = crt_bundle_attach;
+    bool ok = false;
+    int st = 0;
+    esp_err_t err = ESP_FAIL;
+    esp_http_client_handle_t cl = esp_http_client_init(&cfg);
+    if (cl) {
+        esp_http_client_set_header(cl, "Content-Type", "application/json");
+        esp_http_client_set_post_field(cl, payload, strlen(payload));
+        err = esp_http_client_perform(cl);
+        st = esp_http_client_get_status_code(cl);
+        esp_http_client_cleanup(cl);
+        ok = hookDelivered(err == ESP_OK, st);
+        if (!ok && !hookRetryable(err == ESP_OK, st)) st = -st; // marks "permanent" for the caller
+    } else {
+        err = ESP_ERR_NO_MEM;
+    }
+    ESP_LOGI(TAG, "webhook: %s, HTTP %d%s", esp_err_to_name(err), st < 0 ? -st : st, ok ? "" : " (FAILED)");
+    free(esc); free(payload); free(url);
+    *httpOut = st;
+    *errOut = (int) err;
+    return ok;
+}
+
+// v2.0.0-alpha.3: sends with back-off retries (blocks first); the result is kept for the Alerts card
 static void hookTask(void *)
 {
     HookMsg *m = (HookMsg *) heap_caps_malloc(sizeof(HookMsg), MALLOC_CAP_SPIRAM);
-    char *payload = (char *) heap_caps_malloc(768, MALLOC_CAP_SPIRAM);
-    char *esc = (char *) heap_caps_malloc(400, MALLOC_CAP_SPIRAM);
-    if (!m || !payload || !esc) { ESP_LOGE(TAG, "webhook task: no memory"); vTaskDelete(NULL); return; }
+    HookQueue<6> *pq = (HookQueue<6> *) heap_caps_calloc(1, sizeof(HookQueue<6>), MALLOC_CAP_SPIRAM);
+    if (!m || !pq) { ESP_LOGE(TAG, "webhook task: no memory"); vTaskDelete(NULL); return; }
+    HookJob job;
     for (;;) {
-        if (xQueueReceive(s_hookQueue, m, portMAX_DELAY) != pdTRUE) continue;
-        char *url = nullptr;
-        {
-            PThreadGuard g(s_alertMutex);
-            if (s_hookUrl && s_hookUrl[0]) url = strdup(s_hookUrl);
+        uint32_t now = upS();
+        // take everything that arrived
+        while (xQueueReceive(s_hookQueue, m, 0) == pdTRUE) {
+            if (!pq->push(m->text, m->type, now)) hookLastSet(HL_FAILED, m->type, 0, 0, 0, "send queue full, message dropped");
         }
-        if (!url) continue;
-        jsonEscape(m->text, esc, 400);
-        // Telegram bot API (https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>) uses "text",
-        // Discord webhooks use "content"; other services (Slack, ntfy, ...) get both
-        if (strstr(url, "api.telegram.org")) snprintf(payload, 768, "{\"text\":\"%s\"}", esc);
-        else if (strstr(url, "discord")) snprintf(payload, 768, "{\"content\":\"%s\"}", esc);
-        else snprintf(payload, 768, "{\"text\":\"%s\",\"content\":\"%s\"}", esc, esc);
-        esp_http_client_config_t cfg = {};
-        cfg.url = url;
-        cfg.method = HTTP_METHOD_POST;
-        cfg.timeout_ms = 8000;
-        cfg.crt_bundle_attach = crt_bundle_attach;
-        esp_http_client_handle_t cl = esp_http_client_init(&cfg);
-        if (cl) {
-            esp_http_client_set_header(cl, "Content-Type", "application/json");
-            esp_http_client_set_post_field(cl, payload, strlen(payload));
-            esp_err_t err = esp_http_client_perform(cl);
-            int st = esp_http_client_get_status_code(cl);
-            ESP_LOGI(TAG, "webhook: %s, HTTP %d", esp_err_to_name(err), st);
-            esp_http_client_cleanup(cl);
+        if (!pq->popDue(now, job)) {
+            if (xQueueReceive(s_hookQueue, m, pdMS_TO_TICKS(1000)) == pdTRUE) pq->push(m->text, m->type, upS());
+            continue;
         }
-        free(url);
+        int http = 0, err = 0;
+        bool ok = hookSend(job.text, &http, &err);
+        bool permanent = http < 0;
+        if (http < 0) http = -http;
+        if (ok) { hookLastSet(HL_SENT, job.type, job.attempts + 1, http, err, ""); continue; }
+        char why[64];
+        if (err == -1) snprintf(why, sizeof(why), "no webhook URL");
+        else if (err != ESP_OK) snprintf(why, sizeof(why), "network/TLS error %s", esp_err_to_name(err));
+        else snprintf(why, sizeof(why), "server answered HTTP %d", http);
+        if (!permanent && err != -1 && pq->retry(job, upS())) {
+            hookLastSet(HL_RETRYING, job.type, job.attempts, http, err, why);
+        } else {
+            hookLastSet(HL_FAILED, job.type, job.attempts + 1, http, err, why);
+            ESP_LOGW(TAG, "webhook: giving up on a %s message (%s)", alertTypeName(job.type), why);
+        }
     }
 }
 
@@ -945,12 +1021,21 @@ static void alertService()
             if (p) { snprintf(p->pool, sizeof(p->pool), "%s", a.pool); snprintf(p->coin, sizeof(p->coin), "%s", a.coin); p->named = true; }
             s_lcdSeq = a.seq;
         }
-        bool hook = s_acfg.hook && (a.type == ALERT_TEST || (a.type == ALERT_POSSIBLE_BLOCK ? s_acfg.hookBlock : s_acfg.hookBest));
-        if (!hook) continue;
+        HookGate gate = hookGate(hookCfgNow(), a.type);
+        if (gate != HG_SEND) {
+            // never silent for a block: remember why nothing was sent
+            if (a.type == ALERT_POSSIBLE_BLOCK || a.type == ALERT_TEST) {
+                hookLastSet(HL_SKIPPED, a.type, 0, 0, 0, hookGateText(gate, a.type));
+                ESP_LOGW(TAG, "alert %s: %s", alertTypeName(a.type), hookGateText(gate, a.type));
+            }
+            continue;
+        }
         if (!s_hookQueue) {
-            s_hookQueue = xQueueCreate(4, sizeof(HookMsg));
+            s_hookQueue = xQueueCreate(6, sizeof(HookMsg));
             if (!s_hookQueue || xTaskCreatePSRAM(hookTask, "hc_webhook", 8192, NULL, 2, NULL) != pdPASS) {
                 ESP_LOGE(TAG, "webhook task not started");
+                s_hookQueue = nullptr;
+                hookLastSet(HL_FAILED, a.type, 0, 0, 0, "webhook task could not start (memory)");
                 continue;
             }
         }
@@ -964,16 +1049,10 @@ static void alertService()
         fmtDiff(a.diff, d1, sizeof(d1));
         fmtDiff(a.other, d2, sizeof(d2));
         fmtUptime(a.uptimeS, up, sizeof(up));
-        const char *who = a.worker[0] ? a.worker : "default";
-        if (a.type == ALERT_POSSIBLE_BLOCK)
-            snprintf(m.text, sizeof(m.text), "POSSIBLE BLOCK! %s: share %s >= network %s on %s (worker %s). Check your pool to confirm.",
-                     host, d1, d2, a.pool[0] ? a.pool : "pool", who);
-        else if (a.type == ALERT_TEST)
-            snprintf(m.text, sizeof(m.text), "hcukOS test alert from %s (" HCUKOS_VERSION ")", host);
-        else
-            snprintf(m.text, sizeof(m.text), "NEW BEST (%s) %s: %s (previous %s) on %s, worker %s, uptime %s",
-                     a.type == ALERT_BEST_ALL ? "all time" : "24 hours", host, d1, d2, a.pool[0] ? a.pool : "pool", who, up);
-        xQueueSend(s_hookQueue, &m, 0);
+        formatHookText(m.text, sizeof(m.text), a.type, host, a.coin, d1, d2, a.pool, a.worker, up, HCUKOS_VERSION);
+        m.type = a.type;
+        if (xQueueSend(s_hookQueue, &m, 0) == pdTRUE) hookLastSet(HL_QUEUED, a.type, 0, 0, 0, "");
+        else hookLastSet(HL_FAILED, a.type, 0, 0, 0, "send queue full");
     }
 }
 
@@ -994,6 +1073,7 @@ void memToJson(JsonObject obj)
         n["free"] = st.free_entries;
         n["total"] = st.total_entries;
     }
+    Config::storageToJson(obj["config"].to<JsonObject>()); // v2.0.0-alpha.3: settings store usage
     obj["hourlyPersistSkipped"] = s_hourlySkipped;
 }
 

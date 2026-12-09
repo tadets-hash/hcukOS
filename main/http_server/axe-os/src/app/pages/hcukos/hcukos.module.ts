@@ -10,6 +10,7 @@ import { HcQuietCardComponent } from './hc-quiet-card.component';
 import { HcLogosCardComponent } from './hc-logos-card.component';
 import { HcHeaderLogoCardComponent } from './hc-header-logo-card.component';
 import { HcBackupCardComponent } from './hc-backup-card.component';
+import { HcStorageCardComponent } from './hc-storage-card.component';
 import { HcPoolsComponent } from './hc-pools.component';
 import { HcSchedulesComponent } from './hc-schedules.component';
 import { HcBestComponent } from './hc-best.component';
@@ -24,10 +25,10 @@ import { HcCoffeeCardComponent, HcLcdRotateComponent, HcV2SettingsComponent } fr
   declarations: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcProfileEditorComponent, HcSplashComponent,
                  HcSplitComponent, HcDashboardComponent, HcBrandFooterComponent,
                  HcChartComponent, HcAlertToastComponent, HcAlertsCardComponent, HcQuietCardComponent, HcBackupCardComponent, HcLogosCardComponent, HcHeaderLogoCardComponent,
-                 HcV2SettingsComponent, HcLcdRotateComponent, HcCoffeeCardComponent],
+                 HcV2SettingsComponent, HcLcdRotateComponent, HcCoffeeCardComponent, HcStorageCardComponent],
   imports: [CommonModule, FormsModule, NbCardModule, NbButtonModule, NbCheckboxModule, NbInputModule, NbSelectModule, NbToggleModule],
   exports: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcSplashComponent, HcSplitComponent, HcDashboardComponent, HcBrandFooterComponent,
             HcChartComponent, HcAlertToastComponent, HcAlertsCardComponent, HcQuietCardComponent, HcBackupCardComponent, HcLogosCardComponent, HcHeaderLogoCardComponent,
-                 HcV2SettingsComponent, HcLcdRotateComponent, HcCoffeeCardComponent],
+                 HcV2SettingsComponent, HcLcdRotateComponent, HcCoffeeCardComponent, HcStorageCardComponent],
 })
 export class HcukosModule {}

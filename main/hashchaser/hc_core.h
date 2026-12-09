@@ -387,6 +387,10 @@ struct BestStore {
         if (keep) allTime = at;
     }
 
+    // v2.0.0-alpha.3: "Reset best shares" clears ONLY the Top Shares table: the period windows (hourly / daily /
+    // weekly rings) and the all-time best stay
+    void resetTop() { memset(top, 0, sizeof(top)); }
+
     static bool bucketUpdate(ShareRec *ring, int n, uint32_t period, const ShareRec &r)
     {
         uint32_t key = r.ts / period;

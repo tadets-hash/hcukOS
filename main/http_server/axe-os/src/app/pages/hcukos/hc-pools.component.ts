@@ -124,14 +124,14 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
           this.restart();
           return;
         }
-        if (r && r.persisted === false) {
-          this.toastr.danger(r.error || 'The names were not written to flash. Try again, or report the log.', 'Pools');
-        } else {
-          this.toastr.success(this.restartRequired ? 'Saved — restart required to switch the pool manager' : 'Saved', 'Pools');
-        }
+        this.toastr.success(this.restartRequired ? 'Saved — restart required to switch the pool manager' : 'Saved', 'Pools');
         this.load();
       },
-      error: e => { this.saving = false; this.toastr.danger('Save failed: ' + e.message, 'Error'); },
+      error: e => {
+        // v2.0.0-alpha.3: nothing is reloaded or restarted: your form keeps what you typed so you can save again
+        this.saving = false;
+        this.toastr.danger('NOT saved: ' + e.message + '. Your changes are still in the form (not on the miner). Press Save again; if it keeps failing see System → Storage.', 'Pools', { duration: 0 });
+      },
     });
   }
 

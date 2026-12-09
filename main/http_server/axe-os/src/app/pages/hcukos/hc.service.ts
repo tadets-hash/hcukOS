@@ -1,7 +1,17 @@
 // hcukOS - REST client for /api/v2/hc/*
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Observable, Subject } from 'rxjs';
+import { Observable, Subject, map } from 'rxjs';
+
+/** v2.0.0-alpha.3: a settings write the device could not store is an ERROR (never a green "Saved"); forms keep their values. */
+export function persistedOrThrow<T>(): (src: Observable<T>) => Observable<T> {
+  return src => src.pipe(map((r: any) => {
+    if (r && (r.persisted === false || r.ok === false)) {
+      throw new Error(r.error || 'The settings were NOT written to flash');
+    }
+    return r;
+  }));
+}
 
 export interface HcBackup {
   enabled: boolean; url: string; port: number; user: string; password?: string; tls: boolean; enonceSubscribe?: boolean;
@@ -110,6 +120,7 @@ export interface HcAlert {
 export interface HcAlertConfig {
   possibleBlock: boolean; newBest: number; lcd: boolean; web: boolean; webhook: boolean; webhookBlock: boolean; webhookBest: boolean;
   webhookUrlMasked?: string; webhookUrlSet?: boolean;
+  lastSend?: { state: 'none' | 'skipped' | 'queued' | 'sent' | 'retrying' | 'failed'; type: string; attempts: number; http: number; reason: string; agoS: number };
 }
 export interface HcAlerts { config: HcAlertConfig; seq: number; alerts: HcAlert[]; now: number; }
 /** beta5: chart history (t = unix seconds, or negative seconds-ago before the clock is synced) */
@@ -147,17 +158,17 @@ export class HcService {
   }
   getV2(): Observable<HcV2Settings> { return this.http.get<HcV2Settings>('/api/v2/hc/v2'); }
   saveV2(s: Partial<HcV2Settings> & { applyHostname?: boolean }, totp?: string) {
-    return this.http.post<{ ok: boolean; restartRequired?: boolean }>('/api/v2/hc/v2', s, { headers: this.headers(totp) });
+    return this.http.post<{ ok: boolean; restartRequired?: boolean }>('/api/v2/hc/v2', s, { headers: this.headers(totp) }).pipe(persistedOrThrow());
   }
   simulateBlock(totp?: string) {
     return this.http.post<any>('/api/v2/hc/alerts/simulate-block', {}, { headers: this.headers(totp) });
   }
 
   savePools(body: any, totp?: string) {
-    return this.http.post<any>('/api/v2/hc/pools', body, { headers: this.headers(totp) });
+    return this.http.post<any>('/api/v2/hc/pools', body, { headers: this.headers(totp) }).pipe(persistedOrThrow());
   }
   saveSchedules(body: any, totp?: string) {
-    return this.http.post<any>('/api/v2/hc/schedules', body, { headers: this.headers(totp) });
+    return this.http.post<any>('/api/v2/hc/schedules', body, { headers: this.headers(totp) }).pipe(persistedOrThrow());
   }
   recover(totp?: string) {
     return this.http.post<any>('/api/v2/hc/recover', {}, { headers: this.headers(totp) });
@@ -178,8 +189,13 @@ export class HcService {
     return this.http.post<any>('/api/v2/hc/logo/header', file, { headers });
   }
   resetHeaderLogo(totp?: string) { return this.http.post<any>('/api/v2/hc/logo/header/reset', {}, { headers: this.headers(totp) }); }
+  /** alpha.3: clears ONLY the Top Shares list and the session best (period cards, daily history, Blocks Found stay) */
   resetBest(totp?: string) {
     return this.http.post<any>('/api/v2/hc/best/reset', {}, { headers: this.headers(totp) });
+  }
+  /** alpha.3: the explicit FULL wipe of the period cards + daily history + Top Shares (all-time best and Blocks Found stay) */
+  resetBestHistory(totp?: string) {
+    return this.http.post<any>('/api/v2/hc/best/reset-history', {}, { headers: this.headers(totp) });
   }
 
   // --- custom LCD splash images
@@ -201,20 +217,20 @@ export class HcService {
     return this.http.post<any>('/api/v2/hc/splash/reset', {}, { headers: this.headers(totp) });
   }
   setSplashMode(mode: number, fixedSlot: number, totp?: string) {
-    return this.http.post<any>('/api/v2/hc/splash/mode', { mode, fixedSlot }, { headers: this.headers(totp) });
+    return this.http.post<any>('/api/v2/hc/splash/mode', { mode, fixedSlot }, { headers: this.headers(totp) }).pipe(persistedOrThrow());
   }
   /** beta4: running-LCD images + hcukOS LCD screens on/off */
   setSplashRunning(running: Partial<HcSplashRunning>, lcdScreens?: boolean, totp?: string) {
     const body: any = { running };
     if (lcdScreens !== undefined) body.lcdScreens = lcdScreens;
-    return this.http.post<any>('/api/v2/hc/splash/mode', body, { headers: this.headers(totp) });
+    return this.http.post<any>('/api/v2/hc/splash/mode', body, { headers: this.headers(totp) }).pipe(persistedOrThrow());
   }
 
   // --- beta5
   getTemplates(): Observable<{ templates: HcTemplate[] }> { return this.http.get<any>('/api/v2/hc/templates'); }
   getAlerts(since = 0): Observable<HcAlerts> { return this.http.get<HcAlerts>(`/api/v2/hc/alerts?since=${since}`); }
   saveAlerts(body: Partial<HcAlertConfig> & { webhookUrl?: string }, totp?: string) {
-    return this.http.post<any>('/api/v2/hc/alerts', body, { headers: this.headers(totp) });
+    return this.http.post<any>('/api/v2/hc/alerts', body, { headers: this.headers(totp) }).pipe(persistedOrThrow());
   }
   testAlert(totp?: string) { return this.http.post<any>('/api/v2/hc/alerts/test', {}, { headers: this.headers(totp) }); }
   getHistory(range: string): Observable<HcHistory> { return this.http.get<HcHistory>(`/api/v2/hc/history?range=${range}`); }
@@ -222,7 +238,7 @@ export class HcService {
   /** chart legend + range, stored on the device (no OTP needed) */
   saveUi(chart: string, range: string) { return this.http.post<any>('/api/v2/hc/ui', { chart, range }); }
   getQuiet(): Observable<HcQuiet> { return this.http.get<HcQuiet>('/api/v2/hc/quiet'); }
-  saveQuiet(q: HcQuiet, totp?: string) { return this.http.post<any>('/api/v2/hc/quiet', q, { headers: this.headers(totp) }); }
+  saveQuiet(q: HcQuiet, totp?: string) { return this.http.post<any>('/api/v2/hc/quiet', q, { headers: this.headers(totp) }).pipe(persistedOrThrow()); }
   /** settings backup (contains passwords: POST + OTP) */
   backup(totp?: string): Observable<any> { return this.http.post<any>('/api/v2/hc/backup', {}, { headers: this.headers(totp) }); }
   restore(doc: any, totp?: string) { return this.http.post<any>('/api/v2/hc/restore', doc, { headers: this.headers(totp) }); }

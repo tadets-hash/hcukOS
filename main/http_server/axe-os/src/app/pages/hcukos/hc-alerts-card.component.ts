@@ -44,6 +44,13 @@ import { HcAlertConfig, HcService } from './hc.service';
           <nb-checkbox [(ngModel)]="cfg.webhookBlock">Send POSSIBLE BLOCK!</nb-checkbox>
           <nb-checkbox [(ngModel)]="cfg.webhookBest">Send NEW BEST</nb-checkbox>
         </div>
+        <div class="hc-hint" *ngIf="cfg.lastSend && cfg.lastSend.state !== 'none'">
+          Last outbound message ({{ cfg.lastSend.type.replace('_', ' ') }}, {{ lastAgo(cfg.lastSend.agoS) }}):
+          <b [style.color]="cfg.lastSend.state === 'sent' ? '#3ddc84' : cfg.lastSend.state === 'queued' || cfg.lastSend.state === 'retrying' ? '#ffd36b' : '#ff6b5f'">{{ cfg.lastSend.state }}</b>
+          <span *ngIf="cfg.lastSend.http"> · HTTP {{ cfg.lastSend.http }}</span>
+          <span *ngIf="cfg.lastSend.attempts > 1"> · {{ cfg.lastSend.attempts }} attempts</span>
+          <span *ngIf="cfg.lastSend.reason"> · {{ cfg.lastSend.reason }}</span>
+        </div>
         <div class="hc-hint">Telegram: <code>https://api.telegram.org/bot&lt;token&gt;/sendMessage?chat_id=&lt;id&gt;</code> ·
           Discord: the channel's webhook URL. Messages are sent from the miner (HTTPS), never with your wallet address.</div>
       </ng-container>
@@ -87,14 +94,15 @@ export class HcAlertsCardComponent implements OnInit {
       switchMap(({ totp }: EnsureOtpResult) => this.hc.saveAlerts(body, totp)),
     ).subscribe({
       next: () => { this.saving = false; this.toastr.success('Alert settings saved', 'Alerts'); this.load(); },
-      error: e => { this.saving = false; this.toastr.danger('Save failed: ' + e.message, 'Error'); },
+      error: e => { this.saving = false; this.toastr.danger('NOT saved: ' + e.message + ' (your changes are still in the form)', 'Error'); },
     });
   }
+  lastAgo(s: number): string { return s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; }
   simulate() {
     this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
       switchMap(({ totp }: EnsureOtpResult) => this.hc.simulateBlock(totp)),
     ).subscribe({
-      next: () => this.toastr.success('Fake block sent through the real alert check — watch the LCD / web / webhook', 'Alerts'),
+      next: (r: any) => this.toastr.success('Fake block sent through the real alert check — LCD / web as enabled; webhook: ' + (r?.webhook || 'unknown'), 'Alerts'),
       error: e => this.toastr.danger('Simulation failed: ' + e.message, 'Error'),
     });
   }
@@ -102,7 +110,7 @@ export class HcAlertsCardComponent implements OnInit {
     this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
       switchMap(({ totp }: EnsureOtpResult) => this.hc.testAlert(totp)),
     ).subscribe({
-      next: () => this.toastr.success('Test alert raised (LCD / web / webhook as enabled)', 'Alerts'),
+      next: (r: any) => this.toastr.success('Test alert raised (LCD / web as enabled); webhook: ' + (r?.webhook || 'unknown'), 'Alerts'),
       error: e => this.toastr.danger('Test failed: ' + e.message, 'Error'),
     });
   }

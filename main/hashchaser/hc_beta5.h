@@ -38,6 +38,7 @@ uint32_t sessionUptimeS();    // miner uptime (s)
 // called from the best-share path with the values before this share was recorded
 void alertCheckNamed(int ch, int slot, const char *worker, double diff, double netDiff, double prevAll,
                      double prev24, uint32_t ts, uint32_t uptimeS);
+const char *alertHookGateText(int alertType); // why the webhook will (not) get this alert type
 void alertTest();                              // test alert (LCD + web + webhook)
 void alertsToJson(JsonObject obj, uint32_t sinceSeq);
 bool alertsConfigFromJson(JsonObjectConst in); // Config keys, caller flushes

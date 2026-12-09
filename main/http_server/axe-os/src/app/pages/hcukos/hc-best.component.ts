@@ -265,13 +265,27 @@ export class HcBestComponent implements OnInit, OnDestroy {
     });
   }
 
+  /** alpha.3: danger button - wipes the period cards (24 h … One Year) and the daily history as well */
+  resetHistory() {
+    if (!confirm('WIPE THE PERIOD HISTORY?\n\nThis erases the 24 h … 330 d / One Year cards, the daily history and the Top Shares. ' +
+      'The All Time best and Blocks Found are kept. It cannot be undone.')) return;
+    if (!confirm('Last check: really wipe the period cards and daily history?')) return;
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.resetBestHistory(totp)),
+      switchMap(() => this.hc.getBest()),
+    ).subscribe({
+      next: b => { this.best = b; this.toastr.success('Period history wiped', 'Best Shares'); },
+      error: e => this.toastr.danger('Reset failed: ' + e.message, 'Error'),
+    });
+  }
+
   reset() {
-    if (!confirm('Reset the best-share history (day/week/month/year windows and Top Shares)?\n\nThe All Time best is kept.')) return;
+    if (!confirm('Reset best shares?\n\nThis clears the Top Shares list and the session best only. The period cards (24 h … One Year, All Time), the daily history and Blocks Found are kept.')) return;
     this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
       switchMap(({ totp }: EnsureOtpResult) => this.hc.resetBest(totp)),
       switchMap(() => this.hc.getBest()),
     ).subscribe({
-      next: b => { this.best = b; this.toastr.success('Best-share history reset', 'Best Shares'); },
+      next: b => { this.best = b; this.toastr.success('Top shares and session best reset', 'Best Shares'); },
       error: e => this.toastr.danger('Reset failed: ' + e.message, 'Error'),
     });
   }

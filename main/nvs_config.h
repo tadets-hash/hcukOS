@@ -130,6 +130,7 @@ namespace Config {
     // Wait until a pending flush has actually been written to NVS (or timeout_ms).
     // Returns false if the write failed or did not finish in time (NVS may be full).
     bool flushAndWait(int timeout_ms = 2000);
+    const char *lastError();   // v2.0.0-alpha.3: reason of the last failed settings write ("" = none)
 
     // ---- Direct document access (for API handlers — include ArduinoJson.h first) ----
     // JsonDocument& getDoc();
@@ -137,6 +138,7 @@ namespace Config {
 #ifdef ARDUINOJSON_VERSION
     void cfgExport(JsonObject out);       // hcukOS beta5: settings backup (copy of every key)
     int  cfgImport(JsonObjectConst in);   // hcukOS beta5: restore (merges keys, flushes), returns count
+    void storageToJson(JsonObject o);     // v2.0.0-alpha.3: NVS entries + settings store usage (System page)
 #endif
     void cfgUnlock();
 

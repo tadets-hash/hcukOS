@@ -79,7 +79,7 @@ export class HcSchedulesComponent implements OnInit {
       switchMap(({ totp }: EnsureOtpResult) => this.hc.saveSchedules(body, totp)),
     ).subscribe({
       next: () => { this.saving = false; this.toastr.success('Schedules saved (applied within ~15 s)', 'Schedules'); setTimeout(() => this.load(), 1500); },
-      error: e => { this.saving = false; this.toastr.danger('Save failed: ' + e.message, 'Error'); },
+      error: e => { this.saving = false; this.toastr.danger('NOT saved: ' + e.message + ' (your changes are still in the form)', 'Error'); },
     });
   }
 }

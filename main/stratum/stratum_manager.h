@@ -137,6 +137,9 @@ class StratumManager {
         m_foundBlocks = 0;
     }
 
+    // v2.0.0-alpha.3: session best share only (Top Shares reset); found blocks / counters / errors untouched
+    virtual void resetSessionBest() {}
+
     // Reset the persisted all-time stats (best difficulty, found blocks)
     void resetAllTimeStats();
     StratumManager(PoolMode mode);

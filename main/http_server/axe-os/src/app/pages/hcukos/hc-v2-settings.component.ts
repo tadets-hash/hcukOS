@@ -90,7 +90,7 @@ export class HcV2SettingsComponent implements OnInit {
       switchMap(({ totp }: EnsureOtpResult) => this.hc.saveV2(body, totp)),
     ).subscribe({
       next: r => { this.saving = false; this.restart = this.restart || !!r?.restartRequired; this.toastr.success('Saved', 'hcukOS'); this.hc.notifyV2Changed(this.clean); this.load(); },
-      error: e => { this.saving = false; this.toastr.danger('Save failed: ' + e.message, 'Error'); },
+      error: e => { this.saving = false; this.toastr.danger('NOT saved: ' + e.message + ' (your changes are still in the form)', 'Error'); },
     });
   }
 }
@@ -120,7 +120,7 @@ export class HcLcdRotateComponent implements OnInit {
       switchMap(({ totp }: EnsureOtpResult) => this.hc.saveV2({ lcdRotate: !!this.s!.lcdRotate, lcdRotateSec: sec }, totp)),
     ).subscribe({
       next: () => { this.saving = false; this.s!.lcdRotateSec = sec; this.toastr.success('LCD rotation saved', 'hcukOS'); },
-      error: e => { this.saving = false; this.toastr.danger('Save failed: ' + e.message, 'Error'); },
+      error: e => { this.saving = false; this.toastr.danger('NOT saved: ' + e.message + ' (your changes are still in the form)', 'Error'); },
     });
   }
 }

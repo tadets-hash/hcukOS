@@ -23,6 +23,7 @@ void v2Service(int tick);         // HashChaser service task, every 5 s
 void v2Share(int ch, int slot, double diff, double netDiff, uint32_t ts, uint16_t worker, uint32_t uptimeS);
 uint32_t v2Tag(int ch);           // coin + pool host tag of a connection (ShareRec.rsv)
 void v2Reset(bool includeAllTime);
+void v2ResetTop(); // alpha.3: Top 100 only
 void v2BestToJson(JsonObject obj, uint32_t now); // windows (24 h .. all time), top 100, blocks, hosts
 const char *v2HostName(uint8_t idx, char *buf, size_t len);
 // 30 days of hourly averages (hashrate GH/s, temperatures 0.1 degC)

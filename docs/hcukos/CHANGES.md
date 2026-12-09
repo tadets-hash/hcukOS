@@ -1,55 +1,84 @@
-# hcukOS v2.0.0-alpha.2: changes
+# hcukOS v2.0.0-alpha.3: changes
 
-Branch `hashchaser-v2.0.0-alpha.1` on top of v2.0.0-alpha.1 (the alpha.1 notes are in `CHANGES-v2.0.0-alpha.1.md`).
-Version string `hcukOS v2.0.0-alpha.2`. Targets: NerdQX and NerdQAxe++ (`BOARD=NERDQAXEPLUS2`, still untested on hardware).
-Flash layout is unchanged from alpha.1: a web update from alpha.1 keeps every setting and all best-share history.
+Branch `hashchaser-v2.0.0-alpha.1` on top of v2.0.0-alpha.2 (notes: `CHANGES-v2.0.0-alpha.2.md`).
+Version string `hcukOS v2.0.0-alpha.3`. Targets: NerdQX and NerdQAxe++ (`BOARD=NERDQAXEPLUS2`, untested on hardware).
+**The partition table is unchanged**, so a web/OTA update from alpha.2 keeps every setting (see "Does my configuration survive?").
 
-Reported on alpha.1 after switching Tabit from DGB to AUR: the ticker stayed DGB (LCD, coinbase card, best shares), the LCD
-"session best" equalled the all-time best after a reboot, pool cards P1–P6 had no ticker, the simulated block alert said DGB.
+Reported on alpha.2 (Tabit, 6 pools + 6 backups, 3 DGB + 3 AUR): saving Pools showed the red toast
+"could not write settings to flash (NVS may be full)"; after a reboot the three edited DGB slots were gone and ran 100 % on their
+backups; a real AUR block (9 Dec 03:52, P6 fenixpool, 49.1 M share) was recorded correctly but the push channel got nothing.
 
-## Root causes and fixes
-1. **Ticker did not follow the connected pool.**
-   - `coinRefresh()` read the *saved slot configuration* instead of the live connection, so after a pool/backup/failover switch it
-     kept using the old host. It now reads the live host and user of every connection each ~5 s and clears the stored block
-     template as soon as the connection changes (`coinConnChanged`).
-   - A stale pool *name* ("DGB solo") beat the wallet address. Order is now: manual override > name/host label (only while the
-     live host is the slot's own host) > **wallet address prefix wins over a conflicting label** > chain data.
-   - The chain heuristic treated any height ≥ 3 000 000 as DGB; AUR is at ≈ 5.98 M. DGB now needs ≥ 15 M (it is ≈ 25 M) and a new
-     AUR rule (height within ±4 % of the expected AUR height for today's date, reward 50 M – 100 G units) is checked first.
-   - Best-share records, top shares, blocks found, CSV rows and alerts read the coin **live when the share is found**
-     (alpha.1 used a copy refreshed every ~10 s). Records already saved as DGB while you were mining AUR keep that tag
-     (there is no re-tag feature; they are only labels). A share found within ~5 s of a pool switch can still carry the old tag.
-2. **Block alert / Simulate block alert showed the wrong coin.** The simulation was hard-wired to connection 1 and the real
-   alert took the coin when the alert was displayed. The simulation now runs on the connection that carries the most hashrate
-   (the coin you are mining), and every alert stores the live ticker at the moment it is raised.
-3. **Session best equalled all-time after a reboot.** The LCD's SESSION BEST showed the all-time string from flash. It now shows
-   the real session value (empty / 0 until the first share after boot); the all-time value is only used for the BD chip.
-4. **Dashboard pool cards P1–P6** show a ticker badge (BTC, AUR, …; "?" = not detected yet).
+## 1. NVS full: root cause
+- All settings are **one JSON document stored as one NVS blob** (`main/json_cfg`) in the 24 KB `nvs` partition (6 sectors, 756 entries).
+- NVS shares that partition with other users (RF calibration, `hcbest` 2.9 KB + 0.5 KB, `hchist` 2.4 KB, LCD, splash keys ...).
+  On the NVS model (the real ESP-IDF NVS code on the host) they leave **used 258 / free 498 of 756 entries**.
+- Saving a blob rewrites it: the old and the new copy must exist at the same time, so the **largest document that can be saved is ≈ 5.75 KB**.
+- A 6 + 6 pool configuration with schedules is ≈ **6.8 KB realistic** (every field at its maximum length: **10.9 KB**). It first
+  fit while it was small, then stopped fitting: `nvs_set_blob` returned NOT_ENOUGH_SPACE.
+- `flush_task` did not retry, so the edit lived only in RAM until the next reboot, then was gone.
+- The web UI also did not look at `persisted:false` in the "restart" branch and re-read RAM, so it looked saved.
 
-## Price screen (LCD)
-5. **CoinGecko fallback.** If Coinbase has no spot pair for the coin (AUR; DGB-GBP …), one batched CoinGecko `simple-price` call
-   (no key) is used: your currency (GBP/USD/EUR) if CoinGecko has it, else USD, and the screen shows the currency it really is.
-   The source name ("Coinbase" / "CoinGecko") and age are on the screen. If neither has a price you get
-   "no AUR price on Coinbase or CoinGecko". Gentle: Coinbase "no pair" answers are remembered for 6 h, CoinGecko is called at most
-   every 10 min (60 s minimum gap), 429 backs off 15 min, network errors retry after 2 min.
-6. **Several coins.** With one coin the layout is unchanged. With 2 – 6 coins (e.g. 6 pools on different coins) each coin gets a
-   row: ticker, price, currency, its share of the hashrate, source/age and the block height of that pool's job. 3 rows per page;
-   4 – 6 coins use 2 pages ("1/2", "2/2") that rotate with the auto-rotate / button 1.
+## 2. Fix: raw-flash settings store (no partition-table change)
+- New A/B store in raw flash **0xFCC000 – 0xFDC000** (2 × 32 KB, after `hc_hist`, inside the 16 MB flash, outside every
+  partition so OTA and the stock updater never touch it). Header (magic, seq, length, CRC32, token) is written last and read back;
+  the older copy stays valid, so a power cut at any step leaves the old or the new document, never garbage. Capacity 32 KB: the
+  max-length 6 + 6 document uses a third of it.
+- NVS keeps a **slim copy** (all non-`hc_` keys: WiFi, stock pools, fan ... ≈ 1.7 KB, max 2.8 KB) plus a random token. Stock firmware
+  behaviour (WiFi, a stock pool) therefore survives a downgrade.
+- The token ties the raw store to this NVS: **"wipe settings" / a factory flash still resets everything** (NVS empty → the old raw
+  copy is ignored).
+- If the raw write fails the old NVS blob path is used as a fallback. Failed writes are retried (3×, every 4 s) by the flush task.
+- Diagnostics: **System → Storage** shows NVS used / free / total entries, settings bytes of capacity, slot, save number, writes,
+  failures, last error. `/api/v2/hc/mem` has the same under `config`.
 
-## Web / updater
-7. Updater wording: "No hcukOS releases found yet (try "Show pre-releases")…" instead of the "while the repo is private" text.
-8. **Hashrate split bar**: solid colour segments again (no diagonal stripes). A pool running on its backup gets a small **B** badge
-   (and the "On backup" text in the legend). Offline/redistributed segments are a solid dark red.
-9. **Miner name** in the top banner is centred between the logo and the theme menu (ellipsis when long, hidden below 520 px).
+### NVS usage before / after (model, other users present)
+| | before (alpha.2) | after (alpha.3) |
+|---|---|---|
+| realistic 6+6 document | 6.8 KB blob → **fails on rewrite** | raw flash 6.8 KB of 32 KB (21 %) |
+| max-length 6+6 document | 10.9 KB → **fails** | 10.9 KB of 32 KB (33 %) |
+| NVS content for settings | up to 5.75 KB blob | 1.7 KB (2.8 KB at max stock field length) |
+| NVS entries after save | used 258 + blob | used 348 of 756 (3000 rewrites OK) |
 
-## About "6 pools on backup"
-The status is computed in `StratumManagerHC::statusLocked`: *on backup* = the connection has valid work **and** is using backup
-endpoint #2 because the primary gave no valid work for 90 s. That code did not change in v2 (the item-10 per-slot changes only
-affect the coinbase-verify settings, which are off for pools 3–6 and backups by default). Backups are only used if you enabled them.
-The primary is re-tested every "recheck" interval and the pool returns to it as soon as it is reachable. If all six show it, the
-primaries really were failing on that device (wrong URL/port, pool rejecting the user, no network at boot). Check the log lines
-`connection N: no valid work, failing over` and the pool's host on the Pools page.
+### Does my configuration survive the update?
+Yes. First boot of alpha.3: no token and no raw store → the NVS `json_cfg` (alpha.2 document, 12 pool slots, schedules, miner
+name ...) is loaded, the token is written to NVS **before** the first raw save, the document is saved to raw flash and verified,
+then the slim copy replaces the big blob. A crash at any step leaves a readable NVS document and the migration is repeated.
+All keys round-trip identically (tested). **Edits that were already lost (the unsaved DGB slots) cannot be recovered**: they were
+never written. Re-enter them once.
+Downgrade to alpha.2: you keep WiFi and the stock pools; the hcukOS keys (pools 3–6, backups, schedules, ...) are not in NVS any
+more and come back when you update to alpha.3 again (the raw store is still there).
 
-## Tests
-New `test_hc_alpha2` (53 checks): DGB→AUR switch (stale template, stale name), AUR/DGB chain rules, failover, manual override,
-live tags, simulated block channel, session-vs-all-time best after a "reboot", multi-coin rows and paging, CoinGecko parsing.
+## 3. A failed save is never shown as success
+- Every settings POST (pools, schedules, v2/miner, alerts, quiet hours, UI, splash mode) now waits for the flash write and
+  returns `{ok:false, persisted:false, error}` on failure.
+- The web UI treats that as an error: red "NOT saved: … Your changes are still in the form (not on the miner)" toast, **no
+  restart, no reload**, the form keeps what you typed so you can press Save again.
+
+## 4. Real block alert did not reach the push channel
+Traced the real found-block path end to end: share → `checkForBestDiff` → `bestRecord` → `alertCheckNamed` → `alertService` →
+LCD / web / webhook queue → `hookTask` → HTTPS POST. There is no code path that drops a real block on a particular connection,
+but three things could make a real block silent while *Test alert* worked:
+- the webhook has per-type ticks (**block** / best); the Test button **ignored** them, a real block did not;
+- the single-shot HTTPS post had no retry (a TLS/DNS hiccup at the moment of the block = lost);
+- skips were silent.
+Now: a pure gate with a reason (webhook off / block tick off / no URL), a retry queue in PSRAM (back-off 5/15/60/180/600 s,
+6 attempts for a block, 3 for others; 2xx = delivered, 408/429/5xx/transport = retry, other 4xx = give up), blocks are never displaced
+by "new best", the message names coin, pool and worker, Simulate/Test show the gate text and the Alerts card shows "Last outbound
+message …" with state and HTTP code. The stock Discord alerter is a separate path (`block_found_en`), unchanged.
+Tested on all 12 connections (P1–P6 primary and backup).
+
+## 5. Reset best shares
+- **Reset best shares** now clears **only the Top Shares lists (Top 10 + Top 100) and the session best**. The period cards
+  (24 h … 330 d, One Year, All Time), the daily history and Blocks Found stay.
+- New separate danger button **⚠ Wipe period history** (two confirmations + OTP): clears period cards, daily history and Top Shares;
+  All Time best and Blocks Found stay. "Reset all-time best" is unchanged.
+- API: `POST best/reset` = top only, `POST best/reset-history` = wipe, `POST best/reset-alltime` = unchanged.
+
+## 6. Hashrate chart (checked, not redesigned)
+Code reviewed for the 30D view (hourly store, gap handling, axis, scale): nothing broken in the data path. One cosmetic bug fixed:
+the 30D axis labels printed a bare hour ("9 Nov, 14"); they are now the date, the tooltip shows date and hh:mm.
+Things to know: the 30D store is hourly averages (an hour is saved when it ends; the running hour is not drawn; a reboot loses the
+partial hour), per-pool lines are the effective split × total hashrate, not a per-pool measurement.
+
+## Flash layout
+Factory-reset image now spans 0x0 – 0xFDC000 (also blanks the new settings store). Everything else as alpha.2.

@@ -26,6 +26,19 @@
 #include "http_cors.h"
 #include "http_utils.h"
 
+// v2.0.0-alpha.3: a settings change counts as saved only when it reached flash; otherwise the answer says so
+static esp_err_t sendNotPersisted(httpd_req_t *req, JsonDocument &resp)
+{
+    ESP_LOGE("http_hc", "settings flushed in RAM but not to flash (%s)", Config::lastError());
+    httpd_resp_set_type(req, "application/json");
+    resp["ok"] = false;
+    resp["persisted"] = false;
+    char msg[160];
+    snprintf(msg, sizeof(msg), "could not write settings to flash (%s)", Config::lastError()[0] ? Config::lastError() : "unknown error");
+    resp["error"] = msg;
+    return sendJsonResponse(req, resp);
+}
+
 static const char *TAG = "http_hc";
 
 static const char *subPath(httpd_req_t *req)
@@ -344,8 +357,15 @@ esp_err_t POST_hc(httpd_req_t *req)
         httpd_resp_set_type(req, "application/json");
         return sendJsonResponse(req, resp);
     }
+    if (pathIs(p, "best/reset-history")) {
+        // alpha.3: the explicit FULL wipe of the period cards + daily history (all-time best kept); separate danger button
+        hc::bestReset(false);
+        resp["ok"] = true;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
+    }
     if (pathIs(p, "best/reset")) {
-        hc::bestReset(false); // beta6: keeps the all-time best
+        hc::bestResetTop(); // alpha.3: Top Shares + session best only
         resp["ok"] = true;
         httpd_resp_set_type(req, "application/json");
         return sendJsonResponse(req, resp);
@@ -362,12 +382,14 @@ esp_err_t POST_hc(httpd_req_t *req)
     if (pathIs(p, "alerts/simulate-block")) {
         hc::v2SimulateBlock();
         resp["ok"] = true;
+        resp["webhook"] = hc::alertHookGateText(hc::ALERT_POSSIBLE_BLOCK); // v2.0.0-alpha.3: say what the outbound side does
         httpd_resp_set_type(req, "application/json");
         return sendJsonResponse(req, resp);
     }
     if (pathIs(p, "alerts/test")) {
         hc::alertTest();
         resp["ok"] = true;
+        resp["webhook"] = hc::alertHookGateText(hc::ALERT_TEST);
         httpd_resp_set_type(req, "application/json");
         return sendJsonResponse(req, resp);
     }
@@ -382,7 +404,7 @@ esp_err_t POST_hc(httpd_req_t *req)
         bool restart = false;
         if (!hc::v2SettingsFromJson(doc.as<JsonObjectConst>(), &restart))
             return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid settings");
-        Config::flush();
+        if (!Config::flushAndWait(2000)) return sendNotPersisted(req, resp);
         resp["ok"] = true;
         resp["restartRequired"] = restart;
         httpd_resp_set_type(req, "application/json");
@@ -395,7 +417,7 @@ esp_err_t POST_hc(httpd_req_t *req)
                 : pathIs(p, "quiet") ? hc::quietFromJson(doc.as<JsonObjectConst>())
                                      : hc::histPrefsFromJson(doc.as<JsonObjectConst>());
         if (!ok) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid settings");
-        Config::flush();
+        if (!Config::flushAndWait(2000)) return sendNotPersisted(req, resp);
         resp["ok"] = true;
         httpd_resp_set_type(req, "application/json");
         return sendJsonResponse(req, resp);
@@ -433,7 +455,7 @@ esp_err_t POST_hc(httpd_req_t *req)
                 resp["restartRequired"] = true;
             }
         }
-        Config::flush();
+        if (!Config::flushAndWait(2000)) return sendNotPersisted(req, resp);
         resp["ok"] = true;
         httpd_resp_set_type(req, "application/json");
         return sendJsonResponse(req, resp);
@@ -480,14 +502,7 @@ esp_err_t POST_hc(httpd_req_t *req)
         return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not found");
     }
 
-    if (!Config::flushAndWait(2000)) {
-        ESP_LOGE(TAG, "settings flushed in RAM but not to NVS");
-        httpd_resp_set_type(req, "application/json");
-        resp["ok"] = false;
-        resp["persisted"] = false;
-        resp["error"] = "could not write settings to flash (NVS may be full)";
-        return sendJsonResponse(req, resp);
-    }
+    if (!Config::flushAndWait(2000)) return sendNotPersisted(req, resp);
     hc::safeClear(); // the user saved hcukOS settings again: leave safe mode
     if (STRATUM_MANAGER && pathIs(p, "pools")) {
         STRATUM_MANAGER->loadSettings();

@@ -62,7 +62,7 @@ export class HcQuietCardComponent implements OnInit {
       switchMap(({ totp }: EnsureOtpResult) => this.hc.saveQuiet(body, totp)),
     ).subscribe({
       next: () => { this.saving = false; this.toastr.success('Quiet hours saved', 'Quiet hours'); setTimeout(() => this.load(), 1500); },
-      error: e => { this.saving = false; this.toastr.danger('Save failed: ' + e.message, 'Error'); },
+      error: e => { this.saving = false; this.toastr.danger('NOT saved: ' + e.message + ' (your changes are still in the form)', 'Error'); },
     });
   }
 }

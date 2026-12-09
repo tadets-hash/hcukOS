@@ -3,7 +3,7 @@
 [![](https://dcbadge.vercel.app/api/server/3E8ca2dkcC)](https://discord.gg/3E8ca2dkcC)
 
 > [!WARNING]
-> **NerdQX only.** hcukOS releases are built and tested **only for the NerdQX** (`BOARD=NERDQX`). Do **not** flash them on a NerdQAxe+, NerdQAxe++ (including rev5.1, Hydro 5.1 or rev6.1) or any other board in the table below: the power and voltage settings are specific to the NerdQX. Other boards would each need their own build and testing first.
+> **NerdQX and NerdQAxe++ only.** hcukOS v2 is built for the **NerdQX** (`BOARD=NERDQX`, tested) and, new in v2.0.0-alpha.1, the **NerdQAxe++** rev 5.1 / 6.1 (`BOARD=NERDQAXEPLUS2`, same 320×170 LCD; built but **not yet tested on hardware**). Only flash the files for your model. Do **not** flash them on a NerdQAxe+ or any other board in the table below: those would each need their own build and testing first. Frequency/voltage limits for schedules come from each board's own limits.
 
 > [!NOTE]
 > ## hcukOS: a modified fork
@@ -31,7 +31,7 @@ Credits to the devs:
 
 ## Supported boards (upstream NerdOS)
 
-> This table lists the boards supported by **upstream** NerdOS. **hcukOS supports only the NerdQX.**
+> This table lists the boards supported by **upstream** NerdOS. **hcukOS supports the NerdQX and (alpha, untested) the NerdQAxe++.**
 
 | Device | `BOARD` | ASIC | hcukOS |
 | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ Credits to the devs:
 | NerdAxe Gamma | `NERDAXEGAMMA` | 1× BM1370 | ❌ not supported |
 | NerdAxe Gaia | `NERDAXEGAIA` | 1× BM1373 | ❌ not supported |
 | NerdQAxe+ | `NERDQAXEPLUS` | 4× BM1368 | ❌ not supported |
-| NerdQAxe++ | `NERDQAXEPLUS2` | 4× BM1370 | ❌ not supported |
+| NerdQAxe++ | `NERDQAXEPLUS2` | 4× BM1370 | ⚠️ v2 alpha, untested |
 | NerdQX | `NERDQX` | 4× BM1370 | ✅ supported |
 | NerdHaxe-γ | `NERDHAXEGAMMA` | 6× BM1370 | ❌ not supported |
 | NerdOCTAXE+ | `NERDOCTAXEPLUS` | 8× BM1368 | ❌ not supported |
@@ -54,7 +54,7 @@ For new installations, use [nerd-os-rs](https://github.com/shufps/nerd-os-rs). T
 
 ### Web flasher (recommended)
 
-> The web flasher installs **upstream** NerdOS releases, not hcukOS. For hcukOS (NerdQX only), use [docs/hcukos/FLASHING.md](docs/hcukos/FLASHING.md).
+> The web flasher installs **upstream** NerdOS releases, not hcukOS. For hcukOS (NerdQX / NerdQAxe++), use [docs/hcukos/FLASHING.md](docs/hcukos/FLASHING.md).
 
 The [web flasher](https://shufps.github.io/nerdqaxe-web-flasher/) (a modified fork of the great [Bitaxe web flasher](https://github.com/bitaxeorg/bitaxe-web-flasher) by [Wantclue](https://github.com/WantClue)) is the easiest way to install or update the firmware on all Nerd*Axe variants. It uses the official releases of this repository and is always up to date.
 

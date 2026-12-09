@@ -362,3 +362,26 @@ $hc-navy-2: #13294b;
 .hcd-pool-coin { font-size: .72rem; font-weight: 800; letter-spacing: .04em; padding: 0 .4rem; border-radius: 4px; color: #0b1730; background: var(--pc); white-space: nowrap; }
 .hcd-pool-coin-unk { background: transparent; color: var(--pc); border: 1px solid var(--pc); opacity: .7; }
 .hc-split-v4 .hc-split-seg.hc-seg-bkp { min-width: 66px; }
+
+// v2.0.0-alpha.4: hashrate graph switch, 24-hour clock and heartbeat strip (hc-graphs.component.ts)
+.hcg-switch { display: flex; align-items: center; gap: .4rem; margin-top: 1rem; }
+.hcg-switch-l { color: #a3b2cc; font-size: .85rem; margin-right: .3rem; }
+.hcg-clock-wrap { display: flex; flex-direction: column; align-items: center; }
+.hcg-clock { width: 100%; max-width: 560px; height: auto; display: block; }
+.hcg-legend { display: flex; flex-wrap: wrap; gap: 1.2rem; justify-content: center; color: #a3b2cc; font-size: .85rem; margin-top: .2rem;
+  i { display: inline-block; width: 22px; height: 6px; border-radius: 3px; margin-right: .4rem; vertical-align: middle; } }
+.hcg-sw-avg { background: rgba(159, 180, 214, .45); }
+.hcg-sw-today { background: #F26A1B; height: 3px !important; }
+.hcg-sw-now { height: 0 !important; border-top: 2px dashed rgba(246, 245, 245, .6); border-radius: 0 !important; }
+.hcg-hb-row { display: grid; grid-template-columns: 9.5rem 1fr 5.5rem; align-items: center; gap: .6rem; margin: .25rem 0; }
+.hcg-hb-name { font-weight: 700; font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.hcg-hb-svg { width: 100%; height: 40px; background: #0b1c33; border-radius: 4px; display: block; }
+.hcg-hb-tag { font-size: .75rem; color: #8aa0b8; white-space: nowrap; }
+.hcg-hb-tag.off { color: #e5484d; font-weight: 800; }
+.hcg-hb-tag.bak { color: #d3a049; font-weight: 800; }
+.hcg-hb-axis { display: flex; justify-content: space-between; color: #8aa0b8; font-size: .75rem; margin: .2rem 6.1rem 0 10.1rem; }
+.hcg-hb-empty { color: #8aa0b8; font-size: .85rem; padding: .5rem 0; }
+@media (max-width: 600px) {
+  .hcg-hb-row { grid-template-columns: 5rem 1fr 4rem; gap: .35rem; }
+  .hcg-hb-axis { margin: .2rem 4.35rem 0 5.35rem; }
+}

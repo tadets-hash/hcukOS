@@ -9,8 +9,9 @@ import { HcHistory, HcService, SPLIT_COLORS } from './hc.service';
 interface Chip { key: string; label: string; color: string; on: boolean; }
 interface Line { key: string; d: string; color: string; width: number; dash?: string; }
 
-const RANGES = ['1h', '3h', '24h', '7d', '30d'];
-const REFRESH_MS: { [r: string]: number } = { '1h': 10000, '3h': 30000, '24h': 60000, '7d': 300000, '30d': 600000 };
+// alpha.4: the 30D range was removed at the owner's request (the firmware still answers range=30d, unused)
+const RANGES = ['1h', '3h', '24h', '7d'];
+const REFRESH_MS: { [r: string]: number } = { '1h': 10000, '3h': 30000, '24h': 60000, '7d': 300000 };
 const C_TOTAL = '#f6f5f5', C_ASIC = '#e05a5a', C_VR = '#3fd0c9', C_REJ = '#ff6b5f';
 
 @Component({
@@ -21,7 +22,6 @@ const C_TOTAL = '#f6f5f5', C_ASIC = '#e05a5a', C_VR = '#3fd0c9', C_REJ = '#ff6b5
       <span class="hcc-ttl">Nerd<em>*</em> Chart</span>
       <span class="hcc-note" *ngIf="hist?.error">{{ hist?.error }}</span>
       <span class="hcc-note" *ngIf="!hist?.error && hist && !hist.timeValid">clock not synced: times relative to now</span>
-      <span class="hcc-note" *ngIf="range === '30d'">hourly averages · total + temperatures (no per-pool split)</span>
       <span class="hcc-ranges">
         <button type="button" *ngFor="let r of ranges" class="hcc-range" [class.on]="r === range" (click)="setRange(r)">{{ r.toUpperCase() }}</button>
       </span>
@@ -181,18 +181,15 @@ export class HcChartComponent implements OnInit, OnDestroy {
       return s <= 0 ? 'now' : s >= 3600 ? `-${(s / 3600).toFixed(s % 3600 ? 1 : 0)}h` : `-${Math.round(s / 60)}m`;
     }
     const o: Intl.DateTimeFormatOptions = { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hour12: false };
-    // 30d: axis ticks show the date only (alpha.2 printed a bare hour, "9 Nov, 14"); the tooltip shows date + hh:mm
-    if (withDay && this.range === '30d') { o.day = 'numeric'; o.month = 'short'; if (axis) { delete o.hour; delete o.minute; delete o.hour12; } }
-    else if (withDay) { o.weekday = 'short'; }
+    if (withDay) { o.weekday = 'short'; }
     return new Date(t * 1000).toLocaleString('en-GB', o);
   }
 
   render() {
     const h = this.hist;
     this.lines = []; this.rejMarks = []; this.last = undefined; this.points = 0; this.xs = [];
-    const win = h?.windowS || { '1h': 3600, '3h': 10800, '24h': 86400, '7d': 604800, '30d': 2592000 }[this.range] || 3600;
-    // v2: the 30 day view keeps total hashrate + temperatures per hour (no per-pool split)
-    const poolsOn = this.range !== '30d';
+    const win = h?.windowS || { '1h': 3600, '3h': 10800, '24h': 86400, '7d': 604800 }[this.range] || 3600;
+    const poolsOn = true;
     this.tMax = h && h.timeValid ? h.now : 0;
     this.tMin = this.tMax - win;
     const n = h && !h.error ? (h.t || []).length : 0;
@@ -220,13 +217,13 @@ export class HcChartComponent implements OnInit, OnDestroy {
     const ticks = 5;
     this.xTicks = Array.from({ length: ticks }, (_, i) => {
       const t = this.tMin + (this.tMax - this.tMin) * i / (ticks - 1);
-      return { x: this.x(t), label: this.fmtTime(t, this.range === '7d' || this.range === '30d', true) };
+      return { x: this.x(t), label: this.fmtTime(t, this.range === '7d', true) };
     });
     if (!h || h.error || !n) return;
     this.points = n;
     const ts = h.t;
     this.xs = ts.map(t => this.x(t));
-    const gap = Math.max(60, (h.step || 10) * 3, this.range === '7d' || this.range === '30d' ? 3 * 3600 + 60 : 0);
+    const gap = Math.max(60, (h.step || 10) * 3, this.range === '7d' ? 3 * 3600 + 60 : 0);
     // pools first, total on top, temperatures dashed on the °C scale
     for (const p of this.poolNrs) {
       if (!poolsOn || !this.isOn('p' + p)) continue;
@@ -259,7 +256,7 @@ export class HcChartComponent implements OnInit, OnDestroy {
     this.hoverX = this.xs[bi];
     const rows: { label: string; value: string; color: string }[] = [];
     if (this.isOn('total')) rows.push({ label: 'Total', value: this.fmtGh(h.total[bi] || 0), color: C_TOTAL });
-    if (this.range !== '30d') for (const p of this.poolNrs) if (this.isOn('p' + p)) rows.push({ label: 'P' + p + (this.poolNames[p] ? ' ' + this.poolNames[p] : ''), value: this.fmtGh(h.pools[p - 1]?.[bi] || 0), color: SPLIT_COLORS[p - 1] });
+    for (const p of this.poolNrs) if (this.isOn('p' + p)) rows.push({ label: 'P' + p + (this.poolNames[p] ? ' ' + this.poolNames[p] : ''), value: this.fmtGh(h.pools[p - 1]?.[bi] || 0), color: SPLIT_COLORS[p - 1] });
     if (this.isOn('asic') && h.asic[bi] != null) rows.push({ label: 'ASIC', value: (h.asic[bi] as number).toFixed(1) + ' °C', color: C_ASIC });
     if (this.isOn('vr') && h.vr[bi] != null) rows.push({ label: 'VR', value: (h.vr[bi] as number).toFixed(1) + ' °C', color: C_VR });
     this.tip = { left: Math.min(this.W - 190, Math.max(0, this.hoverX + 12)), time: this.fmtTime(h.t[bi], this.range !== '1h'), rows };

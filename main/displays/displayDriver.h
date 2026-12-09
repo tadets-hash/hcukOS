@@ -175,6 +175,23 @@ class DisplayDriver {
     void hcAlertService(int64_t now);
     bool hcBuild();
     bool hcActive() const { return m_hc != nullptr; }
+    // v2.0.0-alpha.4: boot hold. With the hcukOS screens expected, the boot splash (Splash1) stays up
+    // with a small status line until they are built, instead of Splash2 + the stock mining screen.
+    bool m_hcHoldDecided = false;
+    volatile bool m_hcHold = false;
+    volatile bool m_hcMiningReq = false;   // the system task asked for the mining screen (has an IP)
+    int64_t m_hcMiningReqUs = 0;
+    int64_t m_hcHoldStatusUs = 0;
+    int64_t m_hcSplash1CleanUs = 0;
+    bool m_hcSwitchPending = false;        // built while the stock screens were up: switch once
+    lv_obj_t *m_hcHoldLabel = nullptr;
+    char m_hcHoldText[64] = {};
+    char m_hcIp[20] = {};
+    bool hcHoldWanted();
+    void hcHoldBegin();
+    void hcHoldEnd(int64_t now, bool toStock);
+    void hcHoldService(int64_t now);
+    static void hcScreenLoaded(lv_event_t *e);
 
     // Helper methods for LVGL handling
     static bool notifyLvglFlushReady(esp_lcd_panel_io_handle_t panelIo, esp_lcd_panel_io_event_data_t *edata, void *userCtx);

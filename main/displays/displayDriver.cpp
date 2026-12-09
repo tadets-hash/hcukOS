@@ -495,7 +495,17 @@ void DisplayDriver::updateState(int64_t now, bool btn1Press, bool btn2Press, boo
         break;
     case UiState::Splash1:
         if (ms >= SPLASH1_TIMEOUT_MS) {
-            enterState(UiState::Splash2, now);
+            // v2.0.0-alpha.4: hcukOS screens expected -> keep this splash (status line) instead of
+            // Splash2 + the stock mining screen; the system task still waits the usual time
+            if (!m_hcHoldDecided) {
+                m_hcHoldDecided = true;
+                if (hcHoldWanted()) hcHoldBegin();
+            }
+            if (!m_hcHold) {
+                enterState(UiState::Splash2, now);
+            } else if (ms >= SPLASH1_TIMEOUT_MS + SPLASH2_TIMEOUT_MS) {
+                enterState(UiState::Wait, now);
+            }
         }
         break;
 
@@ -1337,6 +1347,7 @@ void DisplayDriver::updateGlobalState(int pool)
 
 void DisplayDriver::updateIpAddress(const char *ip_address_str)
 {
+    strlcpy(m_hcIp, ip_address_str ? ip_address_str : "", sizeof(m_hcIp)); // alpha.4: boot status line
     LVGL_TRY_LOCK_OR_RETURN();
     if (m_ui->ui_MiningScreen == NULL)
         return;
@@ -1384,7 +1395,16 @@ void DisplayDriver::logMessage(const char *message)
 
 void DisplayDriver::miningScreen(void)
 {
+    // v2.0.0-alpha.4: during the boot hold the splash stays up; the LVGL task moves on to the
+    // hcukOS screens (or to this stock screen when they cannot be built / time out)
+    if (m_hcHold) {
+        if (!m_hcMiningReq) m_hcMiningReqUs = now_us();
+        m_hcMiningReq = true;
+        return;
+    }
     LVGL_TRY_LOCK_OR_RETURN();
+    m_hcMiningReq = true;
+    if (m_hc && (int) m_state >= (int) UiState::HcHome) return; // already on the hcukOS screens
     enterState(UiState::Mining, now_us());
 }
 
@@ -1394,6 +1414,9 @@ void DisplayDriver::portalScreen(const char *message)
     LVGL_TRY_LOCK_OR_RETURN();
     strlcpy(m_portalWifiName, message, sizeof(m_portalWifiName));
     lv_label_set_text(m_ui->ui_lbSSID, m_portalWifiName);
+    // v2.0.0-alpha.4: WiFi usually connects a few seconds after the splash; the setup portal is
+    // shown from 25 s after power-up during the boot hold (stock: from ~8 s)
+    if (m_hcHold && now_us() < 25LL * 1000000LL) return;
     enterState(UiState::Portal, now_us());
 }
 
@@ -1461,17 +1484,141 @@ bool DisplayDriver::hcBuild()
         return false;
     }
     m_hc = h;
+    // v2.0.0-alpha.4: the stock screens clear the "screen animation running" flag when they are
+    // loaded (on_screen_loaded); the hcukOS screens never did, so button presses were dropped
+    // while they were shown
+    lv_obj_t *scr[9] = {h->home, h->pools, h->temps, h->best, h->splash, h->stats, h->price, h->logoHr, h->qr};
+    for (int i = 0; i < 9; i++)
+        if (scr[i]) lv_obj_add_event_cb(scr[i], hcScreenLoaded, LV_EVENT_SCREEN_LOADED, this);
     return true;
+}
+
+void DisplayDriver::hcScreenLoaded(lv_event_t *e)
+{
+    DisplayDriver *d = static_cast<DisplayDriver *>(lv_event_get_user_data(e));
+    if (d) d->setScreenAnimationRunning(false);
+}
+
+// ---- v2.0.0-alpha.4: boot hold ------------------------------------------------------------------
+
+bool DisplayDriver::hcHoldWanted()
+{
+    if (m_hcTried || m_hc || !m_ui || !m_ui->ui_Splash1) return false;
+    Board *board = SYSTEM_MODULE.getBoard();
+    if (!board || board->isCanSlave()) return false;
+    if (hc::safeMode() || hc::displayFallback()) return false; // stock screens, as before
+    if (!hc::lcdScreensEnabled()) return false;                // switched off: stock screens
+    return hc::lcdBuildExpected();
+}
+
+void DisplayDriver::hcHoldBegin()
+{
+    // LVGL task, Splash1 shown
+    PThreadGuard lock(m_lvglMutex);
+    m_hcHoldLabel = lv_label_create(m_ui->ui_Splash1);
+    if (m_hcHoldLabel) {
+        lv_obj_set_style_text_font(m_hcHoldLabel, &ui_font_OpenSansBold13, LV_PART_MAIN);
+        lv_obj_set_style_text_color(m_hcHoldLabel, lv_color_hex(0xF2F2F2), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(m_hcHoldLabel, lv_color_hex(0x000000), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(m_hcHoldLabel, 170, LV_PART_MAIN);
+        lv_obj_set_style_radius(m_hcHoldLabel, 8, LV_PART_MAIN);
+        lv_obj_set_style_pad_hor(m_hcHoldLabel, 8, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(m_hcHoldLabel, 2, LV_PART_MAIN);
+        lv_label_set_long_mode(m_hcHoldLabel, LV_LABEL_LONG_CLIP);
+        lv_obj_set_style_max_width(m_hcHoldLabel, 300, LV_PART_MAIN);
+        lv_label_set_text(m_hcHoldLabel, "Starting...");
+        lv_obj_align(m_hcHoldLabel, LV_ALIGN_BOTTOM_MID, 0, -4);
+    }
+    m_hcHold = true;
+    m_hcHoldStatusUs = 0;
+    ESP_LOGI(TAG, "boot hold: splash stays until the hcukOS screens are ready");
+}
+
+void DisplayDriver::hcHoldEnd(int64_t now, bool toStock)
+{
+    // LVGL task. toStock: leave the splash for the stock screens (Mining once the system task
+    // asked for it, else Splash2 "Connecting..." exactly as stock)
+    if (!m_hcHold) return;
+    m_hcHold = false;
+    m_hcSplash1CleanUs = now + 2000000LL; // after the fade
+    ESP_LOGI(TAG, "boot hold ended at %lld s (%s)", (long long) (now / 1000000LL), toStock ? "stock screens" : "hcukOS screens");
+    if (toStock && (m_state == UiState::Splash1 || m_state == UiState::Wait)) {
+        if (m_hcMiningReq) {
+            enterState(UiState::Mining, now);
+        } else if (m_state == UiState::Splash1) {
+            enterState(UiState::Splash2, now);
+        } else if (m_ui->ui_Splash2) {
+            enableLvglAnimations(true);
+            safe_screen_change(m_ui->ui_Splash2, LV_SCR_LOAD_ANIM_FADE_ON, 500, 0); // state stays Wait
+        }
+    }
+}
+
+void DisplayDriver::hcHoldService(int64_t now)
+{
+    // LVGL task
+    if (m_hcSplash1CleanUs && now >= m_hcSplash1CleanUs) {
+        m_hcSplash1CleanUs = 0;
+        PThreadGuard lock(m_lvglMutex);
+        if (m_ui->ui_Splash1 && lv_scr_act() != m_ui->ui_Splash1) {
+            lv_obj_clean(m_ui->ui_Splash1);
+            m_ui->ui_Splash1 = NULL;
+            m_hcHoldLabel = nullptr;
+        } else if (m_ui->ui_Splash1) {
+            m_hcSplash1CleanUs = now + 2000000LL; // still shown (animation): later
+        }
+    }
+    if (!m_hcHold) {
+        // the system task asked for the mining screen while the hold was ending (it saw the hold
+        // still on and only left the request): show the stock mining screen now
+        if (m_hcHoldDecided && m_hcMiningReq && m_state == UiState::Wait) enterState(UiState::Mining, now);
+        return;
+    }
+    // something else took the screen (portal, identify, OTP QR, power off): the hold is over
+    if (m_state != UiState::Splash1 && m_state != UiState::Wait) {
+        hcHoldEnd(now, false);
+        return;
+    }
+    // the screens will not be built this boot (fallback, memory, switched off ...)
+    if (m_hcTried && !m_hc) {
+        hcHoldEnd(now, true);
+        return;
+    }
+    // safety nets: 120 s after the system task asked for the mining screen, 240 s after power-up
+    if ((m_hcMiningReq && now - m_hcMiningReqUs > 120LL * 1000000LL) || now > 240LL * 1000000LL) {
+        ESP_LOGW(TAG, "boot hold: hcukOS screens not ready in time, showing the stock screen");
+        hcHoldEnd(now, true);
+        return;
+    }
+    if (now < m_hcHoldStatusUs) return;
+    m_hcHoldStatusUs = now + 500000LL;
+    char t[64];
+    if (!m_hcMiningReq) {
+        snprintf(t, sizeof(t), "Connecting to WiFi...");
+    } else if (!hc::lcdMiningStarted()) {
+        snprintf(t, sizeof(t), "%s%s  Starting miner...", m_hcIp[0] ? "WiFi " : "WiFi OK", m_hcIp);
+    } else if (!hc::lcdBuildReady()) {
+        snprintf(t, sizeof(t), "%s%s  Connecting to pools...", m_hcIp[0] ? "WiFi " : "WiFi OK", m_hcIp);
+    } else {
+        snprintf(t, sizeof(t), "Loading hcukOS screens...");
+    }
+    if (strcmp(t, m_hcHoldText) == 0) return;
+    strlcpy(m_hcHoldText, t, sizeof(m_hcHoldText));
+    PThreadGuard lock(m_lvglMutex);
+    if (m_hcHoldLabel) lv_label_set_text(m_hcHoldLabel, m_hcHoldText);
 }
 
 void DisplayDriver::hcLvglService(int64_t now)
 {
+    hcHoldService(now); // v2.0.0-alpha.4
     if (!m_hc) {
         if (m_hcTried || now < m_hcCheckUs) return;
-        m_hcCheckUs = now + 1000000LL;
-        // only from the stock mining screens: never during splash / portal / QR / identify / power off
-        if (m_state != UiState::Mining && m_state != UiState::SettingsScreen && m_state != UiState::BTCScreen &&
-            m_state != UiState::GlobalStats)
+        m_hcCheckUs = now + (m_hcHold ? 250000LL : 1000000LL);
+        // only from the stock mining screens or the boot hold (splash): never during portal / QR /
+        // identify / power off
+        bool holding = m_hcHold && m_state == UiState::Wait;
+        if (!holding && m_state != UiState::Mining && m_state != UiState::SettingsScreen &&
+            m_state != UiState::BTCScreen && m_state != UiState::GlobalStats)
             return;
         if (hc::safeMode() || hc::displayFallback()) {
             m_hcTried = true;
@@ -1483,7 +1630,7 @@ void DisplayDriver::hcLvglService(int64_t now)
             hc::lcdSetState(hc::LCD_DISABLED, "switched off on the Splash page");
             return;
         }
-        if (!hc::lcdAppReady()) return; // WiFi / web server / mining not up long enough yet
+        if (!hc::lcdBuildReady()) return; // web server up and mining started >= 5 s ago (alpha.4)
         m_hcTried = true;
         if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < 512 * 1024 ||
             heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 8 * 1024) {
@@ -1503,11 +1650,25 @@ void DisplayDriver::hcLvglService(int64_t now)
         if (!ok) return;
         m_hcSettingsUs = 0;
         m_hcDataNew = true; // apply the latest data right away
-        // switch from the stock mining screen to the branded screens once (v2: the stats screen)
-        if (m_state == UiState::Mining && !m_isActiveOverlay && !m_foundBlockOverlay && !m_screenAnimationRunning) {
+        // switch to the branded screens once (v2: the stats screen): straight from the boot splash,
+        // or from the stock mining screen (alpha.3 only tried at this very moment; a running
+        // animation / overlay then left the stock screen up until a button press)
+        if (m_hcHold && m_state == UiState::Wait) {
+            hcHoldEnd(now, false);
             enterState(UiState::HcStats, now);
+        } else {
+            m_hcSwitchPending = true;
         }
         return;
+    }
+    if (m_hcSwitchPending) {
+        if (m_state != UiState::Mining || (now - m_lastKeypressTime) < 15000000LL) {
+            // the user is browsing the stock screens: leave them alone
+            if (m_state != UiState::Mining && (int) m_state >= (int) UiState::HcHome) m_hcSwitchPending = false;
+        } else if (!m_isActiveOverlay && !m_foundBlockOverlay && !m_screenAnimationRunning) {
+            m_hcSwitchPending = false;
+            enterState(UiState::HcStats, now);
+        }
     }
 
     // settings (RAM config) every 5 s

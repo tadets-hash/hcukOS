@@ -62,6 +62,26 @@ bool lcdAppReady()
     return esp_timer_get_time() - s_miningStartUs >= 15LL * 1000000LL;
 }
 
+bool lcdMiningStarted()
+{
+    return s_miningStartUs != 0;
+}
+
+bool lcdBuildReady()
+{
+    if (!s_miningStartUs || !bootReached(BOOT_WEB)) return false;
+    return esp_timer_get_time() - s_miningStartUs >= 5LL * 1000000LL;
+}
+
+bool lcdBuildExpected()
+{
+    if (nvGet("try")) return false; // the last build never finished: lcdBuildBegin() decides
+    int fails = nvGet("fail");
+    if (fails >= MAX_FAILS) return false;
+    if (fails > 0 && !nvGet("skip")) return false;
+    return true;
+}
+
 bool lcdScreensEnabled()
 {
     return Config::cfgGetU16("hc_lcd", 1) != 0;
@@ -133,6 +153,9 @@ void lcdToJson(JsonObject o)
     o["reason"] = (const char *) s_why;
     o["appReady"] = lcdAppReady();
     o["failures"] = nvGet("fail");
+    // v2.0.0-alpha.4 (additive): boot timing in seconds since power-up, 0 = not yet
+    o["miningAtS"] = (int) (s_miningStartUs / 1000000LL);
+    o["builtAtS"] = (int) (s_builtAtUs / 1000000LL);
 }
 
 } // namespace hc

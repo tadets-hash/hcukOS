@@ -258,7 +258,10 @@ nb-select {
   .header-hcukos__os { font-weight: 800; font-size: 1.35rem; color: #f6f5f5; letter-spacing: .02em; white-space: nowrap;
     span { color: #f26a1b; } }
 }
-.header-miner-wrap { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; align-items: center; padding: 0 .75rem; }
+// v2.0.0-alpha.4: the banner keeps its alpha.1 place (centred in the header); alpha.2/3 gave the miner name
+// an equal flexible share (flex: 1 1 0), which pushed the banner left and put the name in the middle.
+// The name now only takes the width it needs, between the banner and the theme menu.
+.header-miner-wrap { flex: 0 1 auto; min-width: 0; max-width: 16rem; display: flex; justify-content: flex-end; align-items: center; padding: 0 .25rem 0 .75rem; }
 .header-miner { font-weight: 700; font-size: .95rem; color: #f26a1b; white-space: nowrap; max-width: 100%;
   overflow: hidden; text-overflow: ellipsis; text-align: center; }
 @media (max-width: 760px) {

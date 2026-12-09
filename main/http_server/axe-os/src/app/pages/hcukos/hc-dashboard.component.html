@@ -65,7 +65,8 @@
     </div>
   </div>
 
-  <hc-chart [pools]="poolNrs" [poolNames]="poolNames"></hc-chart>
+  <!-- v2.0.0-alpha.4: Clock + Heartbeat (default) or the classic chart, chosen per browser -->
+  <hc-graphs [pools]="poolNrs" [poolNames]="poolNames" [status]="status.pools"></hc-graphs>
 
   <div class="hcd-mid">
     <div class="hcd-card hcd-status hcd-status-wide">

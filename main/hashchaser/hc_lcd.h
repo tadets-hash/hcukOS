@@ -19,6 +19,14 @@ enum LcdState : uint8_t {
 
 void lcdMarkMiningStarted();        // app_main, after the stratum manager + job tasks are started
 bool lcdAppReady();                 // WiFi + web server up and mining started >= 15 s ago
+// v2.0.0-alpha.4: the screens are built as soon as the web server is up and mining has run for
+// 5 s (alpha.3 waited for lcdAppReady, 15 s, and only from the stock mining screen); lcdAppReady()
+// still gates the flash reads of the running-LCD images in the service task.
+bool lcdMiningStarted();
+bool lcdBuildReady();
+// true when the screens will be built this boot as far as the crash markers can tell (pure read,
+// no side effects): used to keep the boot splash up instead of the stock screens meanwhile
+bool lcdBuildExpected();
 bool lcdScreensEnabled();           // user setting hc_lcd (default on)
 void lcdSetScreensEnabled(bool en); // also clears the failure counter
 // crash tracking around building the screens (NVS). lcdBuildBegin() returns false when the

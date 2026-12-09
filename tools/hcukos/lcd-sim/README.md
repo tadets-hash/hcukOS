@@ -8,3 +8,6 @@ g++ -std=gnu++17 -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -I. -Istub 
     -I../src/components/arduinojson sim4.cpp $M/displays/hc_screens.cpp suffix.cpp obj/*.o -o sim4 && ./sim4
 ```
 splash-test.raw = the HashChaserUK banner as 320x170 RGB565-BE (the same format as a web upload).
+
+alpha.4: `sim8.cpp` renders the boot hold (splash + status line, same LVGL calls as `DisplayDriver::hcHoldBegin()`):
+`gcc -c ... ../src/main/displays/images/ui_font_OpenSansBold13.c -o font13.o` then link `sim8.cpp font13.o obj/*.o`.

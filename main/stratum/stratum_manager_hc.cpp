@@ -1,6 +1,7 @@
 // hcukOS (HashChaser) beta3 - multi-pool manager (percentage split across pools 1-6)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "stratum_manager_hc.h"
+#include "hashchaser/hc_v2fw.h"
 #include "../hashchaser/hc_beta5.h"
 
 #include "esp_log.h"
@@ -58,14 +59,15 @@ void StratumManagerHC::buildChannels(const hc::PoolProfile &p)
         m_poolSlot[ch] = -1;
         m_preset[ch] = 0;
         m_eff[ch] = 0;
+        m_effFine[ch] = 0;
     }
 
     // connection n serves pool n (with its dedicated backup as the second candidate)
     for (int sl = 0; sl < hc::NUM_POOLS && sl < STRATUM_MAX_CONN; sl++) {
-        if (!((p.onMask >> sl) & 1) || p.pct[sl] == 0) continue;
+        if (!((p.onMask >> sl) & 1) || p.centi[sl] == 0) continue;
         add(sl, sl, 0);
         add(sl, sl, 1);
-        if (nc[sl]) { m_poolSlot[sl] = sl; m_preset[sl] = p.pct[sl] * 10; }
+        if (nc[sl]) { m_poolSlot[sl] = sl; m_preset[sl] = p.centi[sl]; } // v2: weights in 0.01 % (redistribute() scales to permille)
     }
 
     int active = 0;
@@ -110,7 +112,10 @@ bool StratumManagerHC::reloadConfig(int ch)
             ESP_LOGW(TAG, "pool %d uses SV2, hcukOS multi-pool connects with SV1", c.slot + 1);
         }
     }
-    bool changed = m_stratumConfig[ch]->assign(s.host, s.port, s.user, s.pass, s.enonceSub, s.tls, STRATUM_V1);
+    // v2: miner name appended as wallet.name (a user with its own ".worker" is left as typed)
+    char *u = hc::v2UserWithName(s.user ? strdup(s.user) : nullptr);
+    bool changed = m_stratumConfig[ch]->assign(s.host, s.port, u, s.pass, s.enonceSub, s.tls, STRATUM_V1);
+    free(u);
     hc::freeSlot(s);
     return changed;
 }
@@ -186,6 +191,23 @@ void StratumManagerHC::switchCandidateLocked(int ch, int idx, const char *why)
     ESP_LOGW(TAG, "connection %d: %s, %s%d%s -> pool %d%s", ch + 1, why, wasOffline ? "offline, " : "pool ", from.slot + 1,
              from.backup ? " backup" : "", to.slot + 1, to.backup ? " backup" : "");
     applyEndpointLocked(ch);
+}
+
+// v2: every pool and every backup has its own coinbase-verify settings (pools 1/2 = stock keys).
+// Read without m_mutex (called from the coinbase path); the fields are small ints.
+void StratumManagerHC::verifyCfg(int pool, uint16_t *mode, uint16_t *maxFee, bool *force)
+{
+    *mode = 0;
+    *maxFee = 0;
+    *force = false;
+    if (pool < 0 || pool >= STRATUM_MAX_CONN) return;
+    const hc::ChannelFsm &f = m_fsm[pool];
+    if (f.numCand == 0 || f.offline) return;
+    const Cand c = m_cand[pool][f.candIdx % f.numCand];
+    if (c.slot < 0) return;
+    *mode = hc::v2VerifyMode(c.slot, c.backup != 0);
+    *maxFee = hc::v2VerifyMaxFee(c.slot, c.backup != 0);
+    *force = hc::v2VerifyForce(c.slot, c.backup != 0);
 }
 
 void StratumManagerHC::goOfflineLocked(int ch)
@@ -287,6 +309,9 @@ void StratumManagerHC::computeSharesLocked(bool *live)
     if (hc::redistribute(m_preset, live, STRATUM_MAX_CONN, m_eff) == 0) {
         for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) m_eff[ch] = 0;
     }
+    if (hc::redistributeTo(m_preset, live, STRATUM_MAX_CONN, 10000, m_effFine) == 0) {
+        for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) m_effFine[ch] = 0;
+    }
 }
 
 int StratumManagerHC::getNextActivePool()
@@ -294,7 +319,7 @@ int StratumManagerHC::getNextActivePool()
     PThreadGuard lock(m_mutex);
     bool live[STRATUM_MAX_CONN];
     computeSharesLocked(live);
-    int ch = m_picker.pick(m_eff, STRATUM_MAX_CONN);
+    int ch = m_picker.pick(m_effFine, STRATUM_MAX_CONN);
     if (ch < 0) {
         // nobody has work: return the first configured connection (job creation skips invalid work)
         for (int i = 0; i < STRATUM_MAX_CONN; i++) {
@@ -451,7 +476,9 @@ bool StratumManagerHC::poolsToJson(JsonArray arr)
         o["connection"] = ch + 1; // 0 = not used by the current profile
         o["status"] = hc::poolStatusName(st);
         o["statusCode"] = st;
-        o["presetPermille"] = ch >= 0 ? m_preset[ch] : 0;
+        o["presetPermille"] = ch >= 0 ? (m_preset[ch] + 5) / 10 : 0;
+        o["presetCenti"] = ch >= 0 ? m_preset[ch] : 0;
+        o["effectiveCenti"] = ch >= 0 ? m_effFine[ch] : 0;
         o["effectivePermille"] = ch >= 0 ? m_eff[ch] : 0;
         o["gh"] = ch >= 0 ? SYSTEM_MODULE.getCurrentHashrate() * (float) m_eff[ch] / 1000.0f : 0;
         if (ch >= 0) {

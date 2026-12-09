@@ -35,8 +35,9 @@ class StratumManagerHC : public StratumManagerDualPool {
     Cand m_cand[STRATUM_MAX_CONN][MAX_CAND];
     hc::ChannelFsm m_fsm[STRATUM_MAX_CONN];
     int8_t m_poolSlot[STRATUM_MAX_CONN];   // pool (slot) served by a connection, -1 = idle
-    int m_preset[STRATUM_MAX_CONN] = {0};  // preset share (permille) of the active connections
+    int m_preset[STRATUM_MAX_CONN] = {0};  // preset share of the active connections (v2: 0.01 % units)
     int m_eff[STRATUM_MAX_CONN] = {0};     // effective share (permille) after redistribution
+    int m_effFine[STRATUM_MAX_CONN] = {0}; // v2: the same in 0.01 % steps (sums to 10000), drives the job picker
     volatile int m_activeCount = 0;
     bool m_loaded = false; // NVS profile loaded (deferred until after display/WiFi/web start)
     uint32_t m_gen = 0;
@@ -54,6 +55,7 @@ class StratumManagerHC : public StratumManagerDualPool {
     int channelForSlotLocked(int slot) const;
 
     bool reloadConfig(int index) override;
+    void verifyCfg(int pool, uint16_t *mode, uint16_t *maxFee, bool *force) override;
     // beta5: per-connection uptime, reject events (chart), templates dropped on disconnect
     void connectedCallback(int index) override;
     void disconnectedCallback(int index) override;

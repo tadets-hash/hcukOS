@@ -81,6 +81,8 @@ class StratumManager {
                          const char *extranonce1_hex, int extranonce2_len);
     void storeExtranonce(int pool, const char *extranonce, int extranonce2_len);
     void runVerification(int pool);
+    // v2: coinbase-verify settings of the endpoint a connection uses (stock: pools 1/2 only)
+    virtual void verifyCfg(int pool, uint16_t *mode, uint16_t *maxFee, bool *force);
 
     PoolMode getPoolMode() const
     {
@@ -158,6 +160,7 @@ class StratumManager {
     // hcukOS: lock-free type check (the guard task must never block on m_mutex)
     virtual bool isHcManager() const { return false; }
     void copyUser(int pool, char *buf, size_t len); // hcukOS beta4: stratum user of a connection ("" = none)
+    void copyHost(int pool, char *buf, size_t len); // hcukOS v2: stratum host of a connection ("" = none)
     // hcukOS: non-blocking deadlock probe for the boot/lock guard (true = mutex was free)
     bool lockProbe()
     {

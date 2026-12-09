@@ -4,6 +4,7 @@
 #include "esp_log.h"
 #include "nvs_config.h"
 #include "psram_allocator.h"
+#include "hashchaser/hc_v2fw.h"
 
 static const char *TAG = "StratumConfig";
 
@@ -22,7 +23,7 @@ StratumConfig::StratumConfig(int pool)
         m_primary = true;
         m_host = Config::getStratumURL();
         m_port = Config::getStratumPortNumber();
-        m_user = Config::getStratumUser();
+        m_user = hc::v2UserWithName(Config::getStratumUser());
         m_password = Config::getStratumPass();
         m_enonceSub = Config::isStratumEnonceSubscribe();
         m_tls = Config::isStratumTLS();
@@ -31,7 +32,7 @@ StratumConfig::StratumConfig(int pool)
         m_primary = false;
         m_host = Config::getStratumFallbackURL();
         m_port = Config::getStratumFallbackPortNumber();
-        m_user = Config::getStratumFallbackUser();
+        m_user = hc::v2UserWithName(Config::getStratumFallbackUser());
         m_password = Config::getStratumFallbackPass();
         m_enonceSub = Config::isStratumFallbackEnonceSubscribe();
         m_tls = Config::isStratumFallbackTLS();
@@ -44,7 +45,7 @@ bool StratumConfig::reload()
     // Load new values
     char *newHost = m_primary ? Config::getStratumURL() : Config::getStratumFallbackURL();
     int newPort   = m_primary ? Config::getStratumPortNumber() : Config::getStratumFallbackPortNumber();
-    char *newUser = m_primary ? Config::getStratumUser() : Config::getStratumFallbackUser();
+    char *newUser = hc::v2UserWithName(m_primary ? Config::getStratumUser() : Config::getStratumFallbackUser());
     char *newPass = m_primary ? Config::getStratumPass() : Config::getStratumFallbackPass();
     bool newEnsub = m_primary ? Config::isStratumEnonceSubscribe() : Config::isStratumFallbackEnonceSubscribe();
     bool newTLS   = m_primary ? Config::isStratumTLS() : Config::isStratumFallbackTLS();

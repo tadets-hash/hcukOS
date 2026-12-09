@@ -24,6 +24,9 @@ void templatesToJson(JsonObject obj);
 // beta6: coin of a connection ("BTC", ..., "?" = ambiguous) and the smallest units per coin
 const char *coinTickerForChannel(int ch);
 uint64_t coinUnitsForChannel(int ch);
+uint8_t coinIdForChannel(int ch);   // v2: CoinId (COIN_UNKNOWN = "?")
+// v2: height and the miner's payout of the current job of a connection (false = no template)
+bool templateBlockInfo(int ch, uint32_t *height, uint64_t *payoutSat);
 
 // ------------------------------------------------------------- connections
 void connEvent(int ch, bool connected);

@@ -22,6 +22,9 @@ struct BestLcd { double diff[5]; uint32_t ts[5]; uint8_t pool[5]; uint8_t slot[5
 void bestSnapshot(BestLcd &out);
 void statusToJson(JsonObject obj);
 
+// v2: save best-share + long history now (restart paths); waits up to timeoutMs
+bool serviceFlushAll(int timeoutMs);
+
 const char *activeScheduleName();         // "" when no schedule is active
 int activeScheduleIndex();
 

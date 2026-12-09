@@ -19,6 +19,7 @@
 #include "../hashchaser/hc_lcd.h"
 #include "../hashchaser/hc_guard.h"
 #include "../hashchaser/hc_beta5.h"
+#include "../hashchaser/hc_v2fw.h"
 #include "../hashchaser/hc_version.h"
 #include "../stratum/stratum_manager_hc.h"
 #include "handler_hc.h"
@@ -248,6 +249,10 @@ esp_err_t GET_hc(httpd_req_t *req)
         char q[32] = "", v[8] = "1h";
         if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) httpd_query_key_value(q, "range", v, sizeof(v));
         hc::histToJson(doc.to<JsonObject>(), v);
+    } else if (pathIs(p, "v2")) {
+        hc::v2SettingsToJson(doc.to<JsonObject>());
+    } else if (pathIs(p, "v2")) {
+        hc::v2SettingsToJson(doc.to<JsonObject>());
     } else if (pathIs(p, "ui")) {
         hc::histPrefsToJson(doc.to<JsonObject>());
     } else if (pathIs(p, "quiet")) {
@@ -355,6 +360,20 @@ esp_err_t POST_hc(httpd_req_t *req)
         httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"hcukos-settings-backup.json\"");
         return sendJsonResponse(req, resp);
     }
+    // v2: fake block (difficulty above a fake network difficulty) through the real alert path
+    if (pathIs(p, "alerts/simulate-block")) {
+        hc::v2SimulateBlock();
+        resp["ok"] = true;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
+    }
+    // v2: fake block (difficulty above a fake network difficulty) through the real alert path
+    if (pathIs(p, "alerts/simulate-block")) {
+        hc::v2SimulateBlock();
+        resp["ok"] = true;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
+    }
     if (pathIs(p, "alerts/test")) {
         hc::alertTest();
         resp["ok"] = true;
@@ -365,6 +384,30 @@ esp_err_t POST_hc(httpd_req_t *req)
     esp_err_t err = getJsonData(req, doc);
     if (err != ESP_OK) {
         return err;
+    }
+
+    // v2: miner name, auto reboot, pool QR, LCD rotation, price currency
+    if (pathIs(p, "v2")) {
+        bool restart = false;
+        if (!hc::v2SettingsFromJson(doc.as<JsonObjectConst>(), &restart))
+            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid settings");
+        Config::flush();
+        resp["ok"] = true;
+        resp["restartRequired"] = restart;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
+    }
+
+    // v2: miner name, auto reboot, pool QR, LCD rotation, price currency
+    if (pathIs(p, "v2")) {
+        bool restart = false;
+        if (!hc::v2SettingsFromJson(doc.as<JsonObjectConst>(), &restart))
+            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid settings");
+        Config::flush();
+        resp["ok"] = true;
+        resp["restartRequired"] = restart;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
     }
 
     // beta5: alert settings, quiet hours, chart preferences (stored on the device), restore

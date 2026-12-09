@@ -399,10 +399,11 @@ struct BestStore {
     }
 
     // returns true if anything changed (caller marks dirty)
-    bool record(double diff, uint32_t ts, uint8_t pool, uint8_t slot, uint16_t worker = 0, uint32_t uptime = 0)
+    bool record(double diff, uint32_t ts, uint8_t pool, uint8_t slot, uint16_t worker = 0, uint32_t uptime = 0,
+                uint32_t tag = 0)
     {
         if (!(diff > 0)) return false;
-        ShareRec r{diff, ts, pool, slot, worker, uptime, 0};
+        ShareRec r{diff, ts, pool, slot, worker, uptime, tag}; // v2: tag = coin + pool host (hc_v2.h shareTag)
         bool changed = false;
         if (diff > allTime.diff) { allTime = r; changed = true; }
         // top table

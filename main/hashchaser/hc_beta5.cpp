@@ -4,6 +4,8 @@
 // (24 h of 10 s samples + 7 d of 10-minute buckets) + 2.4 KB hourly ring (PSRAM, NVS copy).
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hc_beta5.h"
+#include "hc_v2.h"
+#include "hc_v2fw.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -155,6 +157,18 @@ static void coinRefresh()
 }
 
 const char *coinTickerForChannel(int ch) { return ch >= 0 && ch < NUM_SLOTS ? coinTicker(s_coinId[ch]) : "?"; }
+uint8_t coinIdForChannel(int ch) { return ch >= 0 && ch < NUM_SLOTS ? s_coinId[ch] : (uint8_t) COIN_UNKNOWN; }
+
+bool templateBlockInfo(int ch, uint32_t *height, uint64_t *payoutSat)
+{
+    if (ch < 0 || ch >= NUM_SLOTS) return false;
+    PThreadGuard g(s_tplMutex);
+    const TplView &v = s_tpl[ch];
+    if (!v.valid) return false;
+    if (height) *height = v.height;
+    if (payoutSat) *payoutSat = v.payoutSat;
+    return true;
+}
 uint64_t coinUnitsForChannel(int ch)
 {
     int id = ch >= 0 && ch < NUM_SLOTS ? s_coinId[ch] : COIN_BTC;
@@ -326,6 +340,9 @@ static void histSample(const int *effPermilleBySlot)
     s.vr = tempT10(POWER_MANAGEMENT_MODULE.getVRTemp());
     time_t now = 0;
     time(&now);
+    bool hrPending = false;
+    HistSample hrDone{};
+    {
     PThreadGuard g(s_histMutex);
     s_fast.push(s);
     if (timeValidNow(now)) {
@@ -337,8 +354,13 @@ static void histSample(const int *effPermilleBySlot)
             r.total = done.total;
             for (int i = 0; i < NUM_SLOTS; i++) r.pool[i] = done.pool[i];
             if (s_hourly->push(done.ts, r)) s_hourlyDirty = true;
+            hrPending = true;
+            hrDone = done;
         }
     }
+    }
+    // v2: 30 days of hourly hashrate + temperatures (raw flash, own lock)
+    if (hrPending) v2HrPush(hrDone.ts, hrDone.total, hrDone.asic, hrDone.vr);
 }
 
 struct OutPt { int64_t t; float total; float pool[NUM_SLOTS]; float asic; float vr; bool temps; };
@@ -367,6 +389,44 @@ static void writeSeries(JsonObject obj, const OutPt *pts, int n)
     }
 }
 
+static void writeSeries(JsonObject obj, const OutPt *pts, int n);
+// v2: "30d" range - hourly points, per-pool split is not kept for 30 days (pools = 0)
+static void histMonthJson(JsonObject obj, uint32_t now, uint32_t up)
+{
+    (void) up;
+    JsonArray rej = obj["rejects"].to<JsonArray>();
+    (void) rej;
+    if (!now) {
+        obj["error"] = "the 30 day view needs the clock (NTP)";
+        writeSeries(obj, nullptr, 0);
+        return;
+    }
+    const int MAXN = HR30_N;
+    uint32_t *ts = (uint32_t *) heap_caps_malloc(MAXN * 4, MALLOC_CAP_SPIRAM);
+    uint16_t *gh = (uint16_t *) heap_caps_malloc(MAXN * 2, MALLOC_CAP_SPIRAM);
+    int16_t *as = (int16_t *) heap_caps_malloc(MAXN * 2, MALLOC_CAP_SPIRAM);
+    int16_t *vr = (int16_t *) heap_caps_malloc(MAXN * 2, MALLOC_CAP_SPIRAM);
+    OutPt *pts = (OutPt *) heap_caps_malloc(sizeof(OutPt) * MAXN, MALLOC_CAP_SPIRAM);
+    int n = 0;
+    if (ts && gh && as && vr && pts) {
+        int m = v2HrSnapshot(now - 30u * 86400u, ts, gh, as, vr, MAXN);
+        for (int i = 0; i < m; i++) {
+            OutPt p{};
+            p.t = ts[i];
+            p.total = gh[i];
+            p.temps = as[i] != HR_GAP && vr[i] != HR_GAP;
+            p.asic = as[i] / 10.0f;
+            p.vr = vr[i] / 10.0f;
+            pts[n++] = p;
+        }
+        obj["hourlyPoints"] = n;
+    } else {
+        obj["error"] = "no memory";
+    }
+    writeSeries(obj, pts, n);
+    free(ts); free(gh); free(as); free(vr); free(pts);
+}
+
 void histToJson(JsonObject obj, const char *range)
 {
     time_t now = 0;
@@ -387,6 +447,13 @@ void histToJson(JsonObject obj, const char *range)
     else if (!strcmp(range, "24h")) windowS = 24 * 3600;
     else if (!strcmp(range, "7d")) { windowS = 7 * 24 * 3600; week = true; maxPts = 400; }
     obj["windowS"] = windowS;
+    if (!strcmp(range, "30d")) {
+        // v2: 30 days of hourly averages (hashrate + temperatures) from the long history
+        obj["windowS"] = 30 * 24 * 3600;
+        obj["step"] = 3600;
+        histMonthJson(obj, tv ? (uint32_t) now : 0, up);
+        return;
+    }
 
     const int CAP = 1200;
     OutPt *pts = (OutPt *) heap_caps_malloc(sizeof(OutPt) * CAP, MALLOC_CAP_SPIRAM);
@@ -434,7 +501,8 @@ void histToJson(JsonObject obj, const char *range)
                 p.t = ts;
                 p.total = r.total;
                 for (int q = 0; q < NUM_SLOTS; q++) p.pool[q] = r.pool[q] == HOURLY_GAP ? 0 : r.pool[q];
-                p.temps = false;
+                // v2: temperatures of the older hours come from the long history
+                p.temps = v2HrTemps(ts, p.asic, p.vr);
                 pts[n++] = p;
             }
             int hourlyPts = n;
@@ -502,7 +570,7 @@ bool histPrefsFromJson(JsonObjectConst in)
     const char *c = in["chart"] | (const char *) nullptr;
     if (c && strlen(c) < 160) { setIfChanged("hc_ui_chart", c, ""); any = true; }
     const char *r = in["range"] | (const char *) nullptr;
-    if (r && (!strcmp(r, "1h") || !strcmp(r, "3h") || !strcmp(r, "24h") || !strcmp(r, "7d"))) {
+    if (r && (!strcmp(r, "1h") || !strcmp(r, "3h") || !strcmp(r, "24h") || !strcmp(r, "7d") || !strcmp(r, "30d"))) {
         setIfChanged("hc_ui_rng", r, "1h");
         any = true;
     }

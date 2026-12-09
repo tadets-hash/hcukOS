@@ -26,6 +26,9 @@
 #include "hc_lcd.h"
 #include "hc_splash.h"
 #include "hc_logo.h"
+#include "hc_coin.h"
+#include "hc_v2.h"
+#include "hc_v2fw.h"
 #include "macros.h"
 #include "nvs_config.h"
 #include "stratum/stratum_manager_hc.h"
@@ -53,6 +56,10 @@ static int s_activeSched = -2; // -2 = never evaluated
 static char s_activeName[24] = "";
 
 static const int64_t FLUSH_INTERVAL_US = 30LL * 60LL * 1000000LL;
+static TaskHandle_t s_task = nullptr;
+static volatile bool s_flushAllReq = false;   // v2: restart paths save the history first
+static volatile uint32_t s_flushAllDone = 0;
+static int findActiveSchedule(time_t now);
 
 // ---------------------------------------------------------------- persistence
 static void bestLoad()
@@ -126,6 +133,7 @@ static void bestFlush()
 void serviceInit()
 {
     beta5Init();
+    v2Init(); // v2: long history (raw flash), miner name, auto reboot, LCD rotation
     bestLoad();
     // seed all-time from the stock persisted best difficulty (timestamp unknown)
     uint64_t stock = Config::getBestDiff();
@@ -136,6 +144,7 @@ void serviceInit()
         s_best.allTime.pool = 0;
         s_best.allTime.slot = 0xff;
     }
+    v2Seed(s_best); // v2: first boot of v2 - copy the existing best shares into the long history
 }
 
 void serviceSetManager(StratumManagerHC *mgr)
@@ -153,6 +162,8 @@ void bestRecord(int pool, double diff, double netDiff)
     int p = (pool >= 0 && pool < STRATUM_MAX_CONN) ? pool : 0;
     uint8_t slot = (uint8_t) (s_activeSlot[p] >= 0 ? s_activeSlot[p] : 0xff);
     uint32_t up = sessionUptimeS();
+    uint16_t worker = s_chanWorker[p];
+    {
     PThreadGuard g(s_mutex);
     double prevAll = s_best.allTime.diff;
     // beta5: alerts need the best of the last 24 h before this share (only looked up for shares
@@ -164,17 +175,21 @@ void bestRecord(int pool, double diff, double netDiff)
         candidate = hb.ts / 3600 != ts / 3600 || diff > hb.diff;
     }
     if (candidate && ts) prev24 = s_best.bestWithin(ts, 86400).diff;
-    if (s_best.record(diff, ts, (uint8_t) p, slot, s_chanWorker[p], up)) {
+    if (s_best.record(diff, ts, (uint8_t) p, slot, worker, up, v2Tag(p))) {
         s_bestDirty = true;
         if (s_best.allTime.diff > prevAll) s_allTimeDirty = true;
     }
     if (candidate) {
-        alertCheckNamed(p, slot == 0xff ? -1 : slot, s_workers.get(s_chanWorker[p]), diff, netDiff, prevAll, prev24, ts, up);
+        alertCheckNamed(p, slot == 0xff ? -1 : slot, s_workers.get(worker), diff, netDiff, prevAll, prev24, ts, up);
     }
+    }
+    // v2: daily best (rolling year), top 100 and the blocks-found log (own lock)
+    v2Share(p, slot == 0xff ? -1 : slot, diff, netDiff, ts, worker, up);
 }
 
 void bestReset(bool includeAllTime)
 {
+    v2Reset(includeAllTime);
     PThreadGuard g(s_mutex);
     s_best.resetKeepAllTime(!includeAllTime);
     if (includeAllTime) Config::setBestDiff(0); // else the stock best difficulty would re-seed it at the next boot
@@ -200,6 +215,12 @@ static void recToJson(const ShareRec &r, JsonObject o, const WorkerTable *wt)
     o["worker"] = (r.diff > 0 && wt) ? wt->get(r.worker) : "";
     o["workerKnown"] = r.diff > 0 && r.worker != 0;
     o["uptimeS"] = r.diff > 0 ? r.uptime : 0; // beta5: 0 = unknown (recorded before beta5)
+    // v2: coin + pool host at the time of the share ("?" / "" for shares recorded before v2)
+    o["coin"] = (r.diff > 0 && shareHasCoin(r)) ? coinTicker(shareCoin(r)) : "?";
+    if (r.diff > 0 && shareHost(r)) {
+        char hb[HOST_LEN];
+        o["host"] = v2HostName(shareHost(r), hb, sizeof(hb));
+    }
     if (r.diff > 0 && r.slot != 0xff && r.slot < NUM_POOLS) {
         char nm[48];
         slotName(r.slot, nm, sizeof(nm));
@@ -290,6 +311,12 @@ void bestToJson(JsonObject obj)
         if (copy.daily[i].diff <= 0) continue;
         if (now - copy.daily[i].ts > 31 * 86400) continue;
         recToJson(copy.daily[i], daily.add<JsonObject>(), wt);
+    }
+    // v2: long windows (7 .. 365 days), top 100, 366 daily bests, blocks found
+    v2BestToJson(obj["v2"].to<JsonObject>(), now >= 1700000000 ? (uint32_t) now : 0);
+    if (wt) {
+        JsonArray wn = obj["workers"].to<JsonArray>();
+        for (int i = 1; i <= BEST_WORKERS; i++) wn.add(wt->get((uint16_t) i));
     }
     delete wt;
     free(cp);
@@ -405,9 +432,11 @@ static void evaluateSchedules(bool force)
     snprintf(s_activeName, sizeof(s_activeName), "%s", s ? s->name : "");
     ESP_LOGI(TAG, "schedule: %s", s ? s->name : "(base settings)");
 
-    if (board) {
+    if (board && !(s && s->pause)) {
         board->setHcOverride(s ? s->freq : 0, s ? s->mv : 0);
     }
+    // v2: pause-hashing schedule (ASICs off, web UI + LCD on; resumes with a clean restart)
+    v2PauseEvaluate(s && s->pause, s ? s->name : "", s ? s->end : 0);
     if (s_mgr) {
         const PoolProfile &p = (s && s->hasProfile) ? s->profile : s_state.base;
         s_mgr->applyProfile(p);
@@ -462,7 +491,19 @@ static void task(void *)
     for (;;) {
         if (POWER_MANAGEMENT_MODULE.isShutdown()) {
             if (s_bestDirty) bestFlush();
-            vTaskDelay(pdMS_TO_TICKS(5000));
+            if (s_flushAllReq || v2FlushPending()) v2DoFlush();
+            s_flushAllReq = false;
+            s_flushAllDone = s_flushAllDone + 1;
+            // v2: paused by a schedule - keep checking whether the pause is over (resume = restart)
+            if (v2Paused() && tick % 3 == 0) {
+                time_t now = 0;
+                time(&now);
+                int idx = findActiveSchedule(now);
+                const ScheduleCfg *s = idx >= 0 ? &s_state.sched[idx] : nullptr;
+                v2PauseEvaluate(s && s->pause, s ? s->name : "", s ? s->end : 0);
+            }
+            tick++;
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5000));
             continue;
         }
 
@@ -509,13 +550,29 @@ static void task(void *)
         if (tick % 6 == 0) refreshChannelWorkers();
 
         int64_t nowUs = esp_timer_get_time();
-        if (s_bestForceFlush || (s_bestDirty && (nowUs - s_lastFlushUs) > FLUSH_INTERVAL_US) ||
+        bool flushAll = s_flushAllReq;
+        if (flushAll || s_bestForceFlush || (s_bestDirty && (nowUs - s_lastFlushUs) > FLUSH_INTERVAL_US) ||
             (s_allTimeDirty && (nowUs - s_lastFlushUs) > ALLTIME_FLUSH_US)) {
             bestFlush();
         }
+        // v2: long history (flash), block log, tags, coin price task
+        v2Service(tick);
+        if (flushAll) {
+            v2DoFlush();
+            s_flushAllReq = false;
+            s_flushAllDone = s_flushAllDone + 1;
+        }
+        // v2: auto reboot every N hours (off by default)
+        if (tick % 12 == 0 && autoRebootDue(v2AutoRebootHours(), nowUs / 1000000LL)) {
+            ESP_LOGW(TAG, "auto reboot: %d h of uptime reached", v2AutoRebootHours());
+            bestFlush();
+            v2DoFlush();
+            Config::flushAndWait(2000);
+            POWER_MANAGEMENT_MODULE.restart();
+        }
 
         tick++;
-        vTaskDelay(pdMS_TO_TICKS(5000));
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5000));
     }
 }
 
@@ -523,7 +580,20 @@ void serviceStart()
 {
     s_lastFlushUs = esp_timer_get_time();
     // internal RAM stack on purpose: this task writes to flash (NVS)
-    xTaskCreate(task, "hashchaser", 7168, NULL, 3, NULL);
+    xTaskCreate(task, "hashchaser", 7168, NULL, 3, &s_task);
+}
+
+bool serviceFlushAll(int timeoutMs)
+{
+    if (!s_task) return true;
+    uint32_t before = s_flushAllDone;
+    s_flushAllReq = true;
+    xTaskNotifyGive(s_task);
+    for (int t = 0; t < timeoutMs; t += 50) {
+        if (s_flushAllDone != before) return true;
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    return false;
 }
 
 } // namespace hc

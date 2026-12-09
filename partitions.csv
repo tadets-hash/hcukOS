@@ -11,3 +11,6 @@ coredump,    data, coredump,  0xf12000,  64K
 # custom splash (5 slots at 0xF30000) + LCD home logo (0xFB7000) + web header logo (0xFBC000).
 # Hardcoded in hc_splash.h / hc_logo_fmt.h. App and www OTA never touch this region.
 hc_media,    data, 0x40,      0xF30000,  0x94000
+# hcukOS v2: long history (daily bests for a year, top 100, blocks found, 30 d hourly), two 16 KB A/B copies.
+# Hardcoded in hc_v2fw.h. App and www OTA never touch this region.
+hc_hist,     data, 0x41,      0xFC4000,  0x8000

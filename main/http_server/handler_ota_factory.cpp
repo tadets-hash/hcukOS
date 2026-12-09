@@ -20,6 +20,7 @@
 #include "psram_allocator.h"
 
 #define GITHUB_REPO "https://github.com/shufps/"
+#define HCUKOS_REPO "https://github.com/tadets-hash/hcukOS"
 
 #define FW_START 0x10000
 #define FW_LEN_MB 4
@@ -506,7 +507,9 @@ static bool is_safe_github_url(const char *url)
         return false;
 
     // check url stats with allowed github repo url
-    if (strncasecmp(url, GITHUB_REPO, strlen(GITHUB_REPO)) != 0)
+    // hcukOS v2: the official releases and the hcukOS releases (tadets-hash/hcukOS*)
+    if (strncasecmp(url, GITHUB_REPO, strlen(GITHUB_REPO)) != 0 &&
+        strncasecmp(url, HCUKOS_REPO, strlen(HCUKOS_REPO)) != 0)
         return false;
 
     // Reject traversal and encoded traversal

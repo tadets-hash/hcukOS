@@ -48,6 +48,7 @@ struct ScheduleCfg {
     uint16_t end = 0;
     uint16_t freq = 0;   // MHz, 0 = keep base
     uint16_t mv = 0;     // mV, 0 = keep base
+    bool pause = false;  // v2: stop hashing (ASICs off) while this schedule is active
     bool hasProfile = true;
     PoolProfile profile;
 };

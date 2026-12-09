@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hc_config.h"
 #include "hc_coin.h"
+#include "hc_v2fw.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -125,6 +126,36 @@ static bool okStr(const char *s, size_t max)
     return true;
 }
 
+// v2: coinbase verification of pools 3-6 and of every backup (pools 1/2 keep the stock keys)
+static void saveVerify(int slot, bool backup, JsonObjectConst o)
+{
+    char k[16];
+    auto kk = [&](const char *f) { snprintf(k, sizeof(k), backup ? "hc_b%d_%s" : "hc_s%d_%s", slot + 1, f); return k; };
+    bool stock = !backup && slot < 2;
+    if (!o["verifyMode"].isNull()) {
+        uint16_t m = (uint16_t) clampInt(o["verifyMode"].as<int>(), 0, 2);
+        if (stock) Config::setCoinbaseVerifyMode(slot, m);
+        else Config::cfgSetU16(kk("cbv"), m);
+    }
+    if (!o["verifyMaxFee"].isNull()) {
+        uint16_t f = (uint16_t) clampInt(o["verifyMaxFee"].as<int>(), 0, 1000); // tenths of a percent
+        if (stock) Config::setCoinbaseMaxFee(slot, f);
+        else Config::cfgSetU16(kk("cbf"), f);
+    }
+    if (o["verifyForce"].is<bool>()) {
+        bool f = o["verifyForce"].as<bool>();
+        if (stock) Config::setCoinbaseVerifyForce(slot, f);
+        else Config::cfgSetU16(kk("cbx"), f ? 1 : 0);
+    }
+}
+
+static void verifyToJson(int slot, bool backup, JsonObject o)
+{
+    o["verifyMode"] = v2VerifyMode(slot, backup);
+    o["verifyMaxFee"] = v2VerifyMaxFee(slot, backup);
+    o["verifyForce"] = v2VerifyForce(slot, backup);
+}
+
 static void saveBackup(int slot, JsonObjectConst o)
 {
     char k[24];
@@ -138,6 +169,7 @@ static void saveBackup(int slot, JsonObjectConst o)
     if (o["port"].is<uint16_t>()) { bkey(k, sizeof(k), slot, "port"); Config::cfgSetU16(k, o["port"].as<uint16_t>()); }
     if (o["tls"].is<bool>()) { bkey(k, sizeof(k), slot, "tls"); Config::cfgSetU16(k, o["tls"].as<bool>() ? 1 : 0); }
     if (o["enonceSubscribe"].is<bool>()) { bkey(k, sizeof(k), slot, "esub"); Config::cfgSetU16(k, o["enonceSubscribe"].as<bool>() ? 1 : 0); }
+    saveVerify(slot, true, o);
 }
 
 int getRecheckMin()
@@ -178,6 +210,7 @@ void saveSlot(int slot, JsonObjectConst o)
         key(k, sizeof(k), slot, "en");
         Config::cfgSetU16(k, o["enabled"].as<bool>() ? 1 : 0);
     }
+    saveVerify(slot, false, o);
     const char *url = o["url"].is<const char *>() ? o["url"].as<const char *>() : nullptr;
     const char *user = o["user"].is<const char *>() ? o["user"].as<const char *>() : nullptr;
     const char *pass = o["password"].is<const char *>() ? o["password"].as<const char *>() : nullptr;
@@ -263,6 +296,7 @@ void slotToJson(int slot, JsonObject obj, bool includePassword)
     obj["protocol"] = s.protocol;
     obj["enabled"] = s.enabled;
     obj["stock"] = slot < 2;
+    verifyToJson(slot, false, obj);
     freeSlot(s);
     SlotCfg b;
     loadBackup(slot, b);
@@ -274,6 +308,8 @@ void slotToJson(int slot, JsonObject obj, bool includePassword)
     if (includePassword) bo["password"] = b.pass;
     bo["tls"] = b.tls;
     bo["enonceSubscribe"] = b.enonceSub;
+    bo["protocol"] = 0;
+    verifyToJson(slot, true, bo);
     freeSlot(b);
 }
 
@@ -300,6 +336,7 @@ bool parseSchedule(JsonVariantConst v, ScheduleCfg &s)
     n.end = (uint16_t) clampInt(v["end"].as<int>(), 0, 1439);
     n.freq = (uint16_t) clampInt(v["frequency"].as<int>(), 0, 2000);
     n.mv = (uint16_t) clampInt(v["coreVoltage"].as<int>(), 0, 2000);
+    n.pause = v["pause"] | false;
     n.hasProfile = parseProfile(v["profile"], n.profile);
     s = n;
     return true;
@@ -314,6 +351,7 @@ void scheduleToJson(const ScheduleCfg &s, JsonObject o)
     o["end"] = s.end;
     o["frequency"] = s.freq;
     o["coreVoltage"] = s.mv;
+    o["pause"] = s.pause;
     if (s.hasProfile) profileToJson(s.profile, o["profile"].to<JsonObject>());
 }
 

@@ -1,3 +1,4 @@
+#include "../hashchaser/hc_service.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 
@@ -25,6 +26,9 @@ esp_err_t POST_restart(httpd_req_t *req)
     }
 */
     ESP_LOGI(TAG, "Restarting System because of API Request");
+
+    // hcukOS v2: best shares + long history to flash first
+    if (!hc::serviceFlushAll(3000)) ESP_LOGW(TAG, "restarting anyway: history flush did not finish");
 
     // Make sure in-memory settings (pool names, coin, …) have actually hit NVS
     // before we reboot. Config::flush() only signals a task with a 100 ms batch delay.

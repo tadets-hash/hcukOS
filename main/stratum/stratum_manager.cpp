@@ -29,6 +29,7 @@
 #include "discord.h"
 #include "hashchaser/hc_service.h"
 #include "hashchaser/hc_beta5.h"
+#include "hashchaser/hc_v2.h"
 
 // ------------  stratum manager
 StratumManager::StratumManager(PoolMode poolmode) : m_poolmode(poolmode)
@@ -320,6 +321,15 @@ void StratumManager::copyUser(int pool, char *buf, size_t len) {
     if (u) snprintf(buf, len, "%s", u);
 }
 
+void StratumManager::copyHost(int pool, char *buf, size_t len) {
+    if (!buf || !len) return;
+    buf[0] = 0;
+    if (pool < 0 || pool >= STRATUM_MAX_CONN) return;
+    PThreadGuard lock(m_mutex);
+    const char *h = m_stratumConfig[pool] ? m_stratumConfig[pool]->getHost() : nullptr;
+    if (h) snprintf(buf, len, "%s", h);
+}
+
 void StratumManager::loadSettings(bool reconnect)
 {
     m_totalBestDiff = Config::getBestDiff();
@@ -459,8 +469,11 @@ void StratumManager::resetAllTimeStats()
 void StratumManager::checkForBestDiff(int pool, double diff, uint32_t nbits)
 {
     // hcukOS: rolling best-share history (RAM only on this path)
-    // beta5: + network difficulty for the "possible block" alert (only for shares that can matter)
-    hc::bestRecord(pool, diff, diff > 1e9 ? calculateNetworkDifficulty(nbits) : 0);
+    // beta5: + network difficulty for the "possible block" alert.
+    // v2 FIX (block-found alert): beta5..v1.0 only passed it for shares above 1e9, so a real block on a
+    // coin with a network difficulty below 1e9 (AUR / PPC / NMC / LCC ... solo on FenixPool) never
+    // raised the POSSIBLE BLOCK alert, while the Test button (separate path) did. Always pass it now.
+    hc::bestRecord(pool, diff, hc::alertNetDiff(diff, nbits));
 
     if ((uint64_t) diff <= m_totalBestDiff) {
         return;
@@ -574,12 +587,21 @@ void StratumManager::processCoinbase(int pool, const char *coinbase_1_hex, const
     }
 }
 
+void StratumManager::verifyCfg(int pool, uint16_t *mode, uint16_t *maxFee, bool *force)
+{
+    // stock modes: connections 1/2 use the stock settings, 3..6 have none -> off
+    *mode = pool < 2 ? Config::getCoinbaseVerifyMode(pool) : 0;
+    *maxFee = pool < 2 ? Config::getCoinbaseMaxFee(pool) : 0;
+    *force = pool < 2 && Config::getCoinbaseVerifyForce(pool);
+}
+
 void StratumManager::runVerification(int pool)
 {
     const coinbase_result_t &cb = m_coinbaseResult[pool];
 
-    // hcukOS: connections 3..6 have no stock coinbase-verify settings -> verification off
-    uint16_t mode = pool < 2 ? Config::getCoinbaseVerifyMode(pool) : 0;
+    uint16_t mode = 0, cfgFee = 0;
+    bool cfgForce = false;
+    verifyCfg(pool, &mode, &cfgFee, &cfgForce);
 
     // mode 0 = disabled, mode 1 = basic, mode 2 = extended
     if (mode == 0) {
@@ -594,7 +616,7 @@ void StratumManager::runVerification(int pool)
     if (ok && mode >= 2 && cb.total_value_satoshis > 0) {
         uint64_t pool_take = cb.total_value_satoshis - cb.user_value_satoshis;
         uint32_t fee_pct_x100 = (uint32_t)((pool_take * 10000ULL) / cb.total_value_satoshis);
-        uint32_t max_fee_x100 = (uint32_t)Config::getCoinbaseMaxFee(pool) * 10;
+        uint32_t max_fee_x100 = (uint32_t)cfgFee * 10;
         ok = fee_pct_x100 <= max_fee_x100;
     }
 
@@ -611,7 +633,7 @@ void StratumManager::runVerification(int pool)
 
     // Force mode: block this pool and check if any pool is still usable
     // Only act if we have actual coinbase data — skip if cache is empty (e.g. after settings save for new pool)
-    if (pool < 2 && Config::getCoinbaseVerifyForce(pool) && cb.block_height > 0) {
+    if (cfgForce && cb.block_height > 0) {
         if (!ok && !isVerifyBlocked(pool)) {
             const char *reason = (cb.user_value_satoshis == 0) ? "address_not_found" : "fee_exceeded";
             ESP_LOGW("stratum_manager", "Coinbase verification failed for pool %d (%s) - blocking", pool, reason);

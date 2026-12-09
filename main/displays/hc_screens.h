@@ -10,6 +10,7 @@
 #include "lvgl.h"
 #include "../hashchaser/hc_service.h"
 #include "../hashchaser/hc_beta5.h"
+#include "../hashchaser/hc_v2fw.h"
 #include "../stratum/stratum_limits.h"
 
 LV_FONT_DECLARE(hc_font_orb36);
@@ -45,6 +46,8 @@ struct HcLcdData {
     char uptime[20] = "";
     hc::BestLcd best{};
     char bestPoolName[5][16] = {};
+    // v2: coin price + block height of the main connection (LCD price screen)
+    hc::V2Coin coin{};
 };
 
 class HcScreens {
@@ -54,6 +57,11 @@ class HcScreens {
     lv_obj_t *temps = nullptr;
     lv_obj_t *best = nullptr;
     lv_obj_t *splash = nullptr;
+    // v2: stats, coin price + block height, big logo with the hashrate (auto-rotating)
+    lv_obj_t *stats = nullptr;
+    lv_obj_t *price = nullptr;
+    lv_obj_t *logoHr = nullptr;
+    lv_obj_t *qr = nullptr;      // v2: pool QR link (only in the cycle when a link is set)
 
     // returns false when an object could not be created (caller falls back to the stock screens)
     bool init();
@@ -65,9 +73,14 @@ class HcScreens {
     bool showAlert(const hc::AlertLcd &a, const char *headerRight);
     void hideAlert();
     bool alertShown() const { return m_alert != nullptr; }
+    // v2: "HASHING PAUSED" banner on the top layer (pause schedules); LVGL mutex held
+    void setPaused(bool paused, const char *info);
+    // v2: pool QR link; returns true when a code is shown ("" = none). LVGL mutex held
+    bool setQr(const char *url);
+    bool qrShown() const { return m_qrOk; }
 
   private:
-    static const int NSCR = 4;
+    static const int NSCR = 7;
     lv_obj_t *m_hdrRight[NSCR] = {};
     // home
     lv_obj_t *m_hash = nullptr, *m_hashUnit = nullptr, *m_homeSub = nullptr, *m_splitTxt = nullptr;
@@ -93,6 +106,19 @@ class HcScreens {
     lv_obj_t *m_splashImg = nullptr;
     // beta5 alert overlay (created on demand, deleted on dismiss)
     lv_obj_t *m_alert = nullptr;
+    // v2 screens
+    lv_obj_t *m_sHash = nullptr, *m_sHashUnit = nullptr, *m_sSess = nullptr, *m_sAll = nullptr;
+    lv_obj_t *m_sAsic = nullptr, *m_sVr = nullptr, *m_sFan = nullptr, *m_sRpm = nullptr;
+    lv_obj_t *m_pTitle = nullptr, *m_pVal = nullptr, *m_pUnit = nullptr, *m_pSub = nullptr;
+    lv_obj_t *m_pHeight = nullptr, *m_pHSub = nullptr;
+    lv_obj_t *m_lImg = nullptr, *m_lHash = nullptr, *m_lUnit = nullptr;
+    lv_obj_t *m_paused = nullptr, *m_pausedTxt = nullptr;
+    lv_obj_t *m_qrCanvas = nullptr, *m_qrTxt = nullptr;
+    lv_color_t *m_qrBuf = nullptr;
+    bool m_qrOk = false;
+    bool initV2();
+    void updateV2(const HcLcdData &d);
+    void setBigLogo(const lv_img_dsc_t *src);
 
     lv_obj_t *screen(int idx, const char *title);
 };
@@ -103,3 +129,8 @@ void hcDiffParts(double d, char *num, size_t numLen, char *unit, size_t unitLen)
 // pure helper (host tested): split-bar segment widths for every pool in use. Every pool gets a
 // minimum width so it is always labelled, the rest is shared by the effective percentages.
 int hcSplitWidths(const int *effPermille, int n, int total, int *out);
+
+// pure helper (host tested): coin price text for the big LCD digits (digits and '.' only)
+void hcPriceText(double price, char *buf, size_t len);
+// pure helper: zoom (256 = 1x) that fits an image of w x h into maxW x maxH, at most 2x
+int hcFitZoom(int w, int h, int maxW, int maxH);

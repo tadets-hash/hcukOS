@@ -64,11 +64,28 @@ Web-UI: {{ currentWebVersion }}<br/>
         </div>
       </div>
 
+      <!-- hcukOS v2: no releases (e.g. the hcukOS repo is still private) -->
+      <div class="hc-hint" *ngIf="releasesLoaded && !((releases$ | async)?.length)" style="margin-top: .5rem">
+        <ng-container *ngIf="!officialReleasesCtrl.value">No hcukOS releases found{{ includePrereleasesCtrl.value ? '' : ' (try "show pre-releases")' }}.
+          While the hcukOS repository is private, releases can't be listed here — update with a .bin file below.</ng-container>
+        <ng-container *ngIf="officialReleasesCtrl.value">No official NerdQAxe releases found for this device.</ng-container>
+      </div>
+
       <!-- Row: Prerelease checkbox -->
       <div class="release-checkbox-row">
         <nb-checkbox class="prerelease-toggle" [formControl]="includePrereleasesCtrl" [disabled]="isOneClickUpdate">
           {{ 'UPDATE.SHOW_PRERELEASES' | translate }}
         </nb-checkbox>
+      </div>
+      <!-- hcukOS v2: official firmware switch -->
+      <div class="release-checkbox-row">
+        <nb-checkbox class="prerelease-toggle" status="warning" [formControl]="officialReleasesCtrl" [disabled]="isOneClickUpdate">
+          Show official NerdQAxe releases
+        </nb-checkbox>
+      </div>
+      <div *ngIf="officialReleasesCtrl.value" class="text-warning" style="font-size: .85rem; margin: .25rem 0 .5rem">
+        <b>Warning:</b> installing an official NerdQAxe release <b>overwrites hcukOS</b>. Multi-pool, schedules, best-share history,
+        alerts and the hcukOS screens are gone (the official firmware ignores their saved settings). To come back, flash hcukOS again.
       </div>
 
 

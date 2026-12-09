@@ -121,4 +121,7 @@ export class HcDashboardComponent implements OnInit, OnDestroy {
     return (v >= 100 ? v.toFixed(0) : v.toFixed(v >= 10 ? 1 : 2)) + u[i];
   }
   trackPool(_: number, p: HcPoolStatus) { return p.pool; }
+  /** v2: shares in 0.01 % steps (presetCenti / effectiveCenti), permille for older firmware */
+  effPct(p: HcPoolStatus): number { return p.effectiveCenti != null ? p.effectiveCenti / 100 : p.effectivePermille / 10; }
+  presetPct(p: HcPoolStatus): number { return p.presetCenti != null ? p.presetCenti / 100 : p.presetPermille / 10; }
 }

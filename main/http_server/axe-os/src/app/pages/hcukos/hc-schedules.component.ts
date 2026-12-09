@@ -71,7 +71,7 @@ export class HcSchedulesComponent implements OnInit {
     const body = {
       schedules: this.schedules.map(s => ({
         name: s.name, enabled: s.enabled, days: s.days, start: hhmmToMin(s.startStr), end: hhmmToMin(s.endStr),
-        frequency: +s.frequency || 0, coreVoltage: +s.coreVoltage || 0, profile: profileForSave(s.profile),
+        frequency: +s.frequency || 0, coreVoltage: +s.coreVoltage || 0, profile: profileForSave(s.profile), pause: !!s.pause,
       })),
     };
     this.saving = true;

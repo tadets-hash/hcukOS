@@ -67,8 +67,17 @@ export class HeaderComponent implements OnInit, OnDestroy {
     this.headerLogoSrc = key ? '/api/v2/hc/logo/header?v=' + key : null;
   };
 
+  /** v2: miner name shown in the banner (empty = hidden) */
+  minerName = '';
+  private onMinerName = (e: Event) => { this.minerName = String((e as CustomEvent).detail || ''); };
+
   ngOnInit() {
     this.loadSidebarStateFromLocalStorage();
+    window.addEventListener('hc-miner-name', this.onMinerName);
+    this.http.get<any>('/api/v2/hc/v2').subscribe({
+      next: r => this.minerName = String(r?.minerNameClean || ''),
+      error: () => {},
+    });
     window.addEventListener('hc-header-logo', this.onHeaderLogo);
     this.http.get<any>('/api/v2/hc/splash').subscribe({
       next: r => { if (r?.logos?.headerCustom) this.headerLogoSrc = '/api/v2/hc/logo/header?v=' + r.logos.headerKey; },
@@ -177,6 +186,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    window.removeEventListener('hc-miner-name', this.onMinerName);
     window.removeEventListener('hc-header-logo', this.onHeaderLogo);
     this.destroy$.next();
     this.destroy$.complete();

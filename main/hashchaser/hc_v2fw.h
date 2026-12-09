@@ -42,7 +42,8 @@ const char *v2MinerName();        // sanitised, "" = not set
 char *v2UserWithName(char *user); // takes ownership of a malloc'd user string, returns malloc'd user
 bool v2LcdRotate();
 int v2LcdRotateSec();
-const char *v2PoolQr();           // "" = not set
+uint32_t v2PoolQrGen();           // changes when the pool QR link is saved
+void v2PoolQrCopy(char *buf, size_t len); // "" = not set
 
 // pause hashing (schedules)
 bool v2Paused();                  // ASICs are stopped by a pause schedule

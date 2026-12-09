@@ -3,7 +3,7 @@ import { Component, OnDestroy, OnInit } from '@angular/core';
 import { NbToastrService } from '@nebular/theme';
 import { Subscription, interval, startWith, switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
-import { HcBest, HcPoolStatus, HcService, HcShare, HcSlot, SPLIT_COLORS, blockChance, formatDiff, formatGh, formatTs, formatUptime, oddsLabel, workerLabel } from './hc.service';
+import { HcBest, HcBlock, HcPoolStatus, HcService, HcShare, HcSlot, SPLIT_COLORS, UPTIME_INFO, blockChance, formatDiff, formatGh, formatTs, formatUptime, foundAfterReboot, oddsLabel, workerLabel } from './hc.service';
 
 @Component({
   selector: 'hc-best',
@@ -17,6 +17,9 @@ export class HcBestComponent implements OnInit, OnDestroy {
   formatTs = formatTs;
   formatGh = formatGh;
   oddsLabel = oddsLabel;
+  formatUptime = formatUptime;
+  uptimeInfo = UPTIME_INFO;
+  topLimit = 10;
   pools: HcPoolStatus[] = [];
   private sub?: Subscription;
   private sub2?: Subscription;
@@ -58,7 +61,26 @@ export class HcBestComponent implements OnInit, OnDestroy {
 
   /** beta5: uptime of the miner when the share was found; "—" for shares recorded before beta5 */
   uptime(s: HcShare): string { return s && s.diff ? formatUptime(s.uptimeS) : ''; }
-  uptimeTitle(s: HcShare): string { return s && s.uptimeS ? 'miner uptime when the share was found' : 'recorded before hcukOS beta5 - uptime unknown'; }
+  uptimeTitle(s: HcShare): string { return s && s.uptimeS ? foundAfterReboot(s.uptimeS) : 'recorded before hcukOS beta5 - uptime unknown'; }
+  foundAfter(s: HcShare): string { return foundAfterReboot(s.uptimeS); }
+
+  /** v2: worker name of a long-history record (index into best.workers) */
+  workerName(idx?: number): string {
+    const n = idx && this.best?.workers ? this.best.workers[idx - 1] : '';
+    return n ? workerLabel({ diff: 1, ts: 0, pool: 0, slot: 0, worker: n }, 'default') : '—';
+  }
+  /** v2: top 100 (long history) with worker names resolved; falls back to the NVS top 10 */
+  get topAll(): HcShare[] {
+    const t = this.best?.v2?.top;
+    if (!t || !t.length) return this.best?.top || [];
+    return t.map(s => ({ ...s, worker: s.workerIdx && this.best?.workers ? this.best.workers[s.workerIdx - 1] : '', workerKnown: !!s.workerIdx }));
+  }
+  get topShown(): HcShare[] { return this.topAll.slice(0, this.topLimit); }
+  reward(b: HcBlock): string {
+    if (!b.rewardSat) return '—';
+    const u = b.unitsPerCoin || 1e8;
+    return (b.rewardSat / u).toLocaleString('en-GB', { maximumFractionDigits: 8 }) + ' ' + (b.coin || '');
+  }
 
   /** beta5: CSV of every stored share: date, difficulty, worker, pool, uptime. Never a wallet address. */
   exportCsv() {
@@ -66,7 +88,20 @@ export class HcBestComponent implements OnInit, OnDestroy {
       .filter(s => s && s.diff > 0);
     const seen = new Set<string>();
     const q = (v: string) => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
-    const lines = ['date_utc,date_london,difficulty,worker,pool,uptime_s,uptime'];
+    const lines = ['type,date_utc,date_london,difficulty,coin,worker,pool,host,uptime_s,uptime,height,network_difficulty,reward'];
+    for (const b of (this.best?.v2?.blocks || [])) {
+      const iso = b.ts ? new Date(b.ts * 1000).toISOString() : '';
+      lines.push(['block', iso, q(b.ts ? formatTs(b.ts) : ''), Math.round(b.diff).toString(), q(b.coin || '?'), q(this.workerName(b.workerIdx)),
+        q(b.slot ? 'P' + b.slot : ''), q(b.host || ''), b.uptimeS ? String(b.uptimeS) : '', b.uptimeS ? formatUptime(b.uptimeS) : '—',
+        b.height ? String(b.height) : '', Math.round(b.netDiff).toString(), q(this.reward(b))].join(','));
+    }
+    for (const s of this.topAll) {
+      const k = s.ts + ':' + s.diff;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      rows.push(s);
+    }
+    seen.clear();
     for (const s of rows.sort((a, b) => b.ts - a.ts)) {
       const k = s.ts + ':' + s.diff;
       if (seen.has(k)) continue;
@@ -74,8 +109,8 @@ export class HcBestComponent implements OnInit, OnDestroy {
       const iso = s.ts ? new Date(s.ts * 1000).toISOString() : '';
       const lon = s.ts ? formatTs(s.ts) : '';
       const w = s.workerKnown || s.worker ? workerLabel(s, 'default') : '';
-      lines.push([iso, q(lon), Math.round(s.diff).toString(), q(w), q(this.poolName(s)), (s.uptimeS || 0) ? String(s.uptimeS) : '',
-        s.uptimeS ? formatUptime(s.uptimeS) : '—'].join(','));
+      lines.push(['share', iso, q(lon), Math.round(s.diff).toString(), q(s.coin || '?'), q(w), q(this.poolName(s)), q(s.host || ''),
+        (s.uptimeS || 0) ? String(s.uptimeS) : '', s.uptimeS ? formatUptime(s.uptimeS) : '—', '', '', ''].join(','));
     }
     const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv' });
     const a = document.createElement('a');
@@ -85,13 +120,34 @@ export class HcBestComponent implements OnInit, OnDestroy {
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
-  get cards(): { label: string; share: HcShare; all?: boolean }[] {
+  /** v2: 24 h, 7 d, 30 d (precise rolling windows), 60 .. 330 d every 30 days (daily long history), one year, all time */
+  /** v2: whole days covered by the flash daily record */
+  get daysRecorded(): number {
+    const o = this.best?.v2?.oldestDay || 0;
+    const now = this.best?.now || Math.floor(Date.now() / 1000);
+    return o ? Math.max(1, Math.floor((now - o) / 86400) + 1) : 0;
+  }
+  get cards(): { label: string; share: HcShare; all?: boolean; filling?: boolean; days?: number }[] {
     if (!this.best) return [];
     const w = this.best.windows;
-    return [
+    const out: { label: string; share: HcShare; all?: boolean; filling?: boolean; days?: number }[] = [
       { label: 'Last 24 hours', share: w.day }, { label: 'Last 7 days', share: w.week }, { label: 'Last 30 days', share: w.month },
-      { label: 'Last 365 days', share: w.year }, { label: 'All time', share: w.allTime, all: true },
     ];
+    const v2 = this.best.v2;
+    const now = this.best.now || Math.floor(Date.now() / 1000);
+    const oldest = v2?.oldestDay || 0;
+    for (let d = 60; d <= 330; d += 30) {
+      const r = v2?.days?.find(x => x.days === d);
+      const share: HcShare = r && r.diff > 0 ? { diff: r.diff, ts: r.ts, pool: 0, slot: r.slot, coin: r.coin, host: r.host } : { diff: 0, ts: 0, pool: 0, slot: 0 };
+      // a longer window can never be below a shorter one (the 30 d card uses the precise rolling ring)
+      const best = share.diff >= (w.month?.diff || 0) ? share : w.month;
+      out.push({ label: `Last ${d} days`, share: best, days: d, filling: !oldest || now - oldest < d * 86400 });
+    }
+    const y = v2?.days?.find(x => x.days === 365);
+    const ys: HcShare = y && y.diff > (w.year?.diff || 0) ? { diff: y.diff, ts: y.ts, pool: 0, slot: y.slot, coin: y.coin, host: y.host } : w.year;
+    out.push({ label: 'One year', share: ys, days: 365, filling: !oldest || now - oldest < 365 * 86400 });
+    out.push({ label: 'All time', share: w.allTime, all: true });
+    return out;
   }
 
   get dailySorted(): HcShare[] {

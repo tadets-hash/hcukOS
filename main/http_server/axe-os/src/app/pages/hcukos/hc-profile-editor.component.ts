@@ -2,7 +2,7 @@
 // beta3: one mode only - percentage split across pools 1-6 with per-pool on/off.
 // (Each pool's dedicated backup is set up in the pool table on the Pools page.)
 import { Component, Input } from '@angular/core';
-import { HcProfile, HcPoolStatus, HcSlot, NUM_POOLS, normalizePercents, upgradeProfile } from './hc.service';
+import { HcProfile, HcPoolStatus, HcSlot, NUM_POOLS, normalizeCentiPct, upgradeProfile } from './hc.service';
 
 @Component({
   selector: 'hc-profile-editor',
@@ -22,19 +22,23 @@ export class HcProfileEditorComponent {
   usable(i: number): boolean { const s = this.slot(i); return !!s && s.enabled && !!s.url; }
   hasBackup(i: number): boolean { const b = this.slot(i)?.backup; return !!b && b.enabled && !!b.url; }
 
+  /** v2: hundredths of a percent */
   get sum(): number {
-    return this.pools.reduce((a, i) => a + (this.profile.poolOn[i] ? (+this.profile.percent[i] || 0) : 0), 0);
+    const c = this.pools.reduce((a, i) => a + (this.profile.poolOn[i] ? Math.round((+this.profile.percent[i] || 0) * 100) : 0), 0);
+    return c / 100;
   }
-  get normalized(): number[] { return normalizePercents(this.profile.percent, this.profile.poolOn); }
+  get sumOk(): boolean { return Math.round(this.sum * 100) === 10000; }
+  get normalized(): number[] { return normalizeCentiPct(this.profile.percent, this.profile.poolOn); }
+  get normalizedText(): string { return this.normalized.filter((_, i) => this.profile.poolOn[i]).map(v => v.toFixed(2)).join(' / '); }
   get enabledCount(): number { return this.profile.poolOn.filter(x => x).length; }
   normalize() { this.profile.percent = this.normalized; }
   equal() {
     const on = this.profile.poolOn;
     const n = on.filter(x => x).length || 1;
-    this.profile.percent = normalizePercents(this.pools.map(i => on[i] ? 100 / n : 0), on);
+    this.profile.percent = normalizeCentiPct(this.pools.map(i => on[i] ? Math.floor(10000 / n) / 100 : 0), on);
   }
   setPct(i: number, v: any) {
-    this.profile.percent[i] = Math.max(0, Math.min(100, Math.round(+v || 0)));
+    this.profile.percent[i] = Math.max(0, Math.min(100, Math.round((+v || 0) * 100) / 100));
   }
   toggle(i: number, on: boolean) {
     this.profile.poolOn[i] = on;

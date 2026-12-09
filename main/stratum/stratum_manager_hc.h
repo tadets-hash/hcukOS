@@ -99,6 +99,7 @@ class StratumManagerHC : public StratumManagerDualPool {
         int8_t status;   // hc::PoolStatus
         int16_t eff;     // effective share, permille
         bool onBackup;
+        int8_t ch;       // v2: connection index
     };
     int lcdSnapshot(LcdPool *out, int max);
     bool isHcManager() const override { return true; }

@@ -50,6 +50,8 @@ import { HcAlertConfig, HcService } from './hc.service';
       <div class="hc-actions">
         <button nbButton size="small" status="primary" [disabled]="saving" (click)="save()">Save alerts</button>
         <button nbButton size="small" ghost (click)="test()" [disabled]="saving">Send test alert</button>
+        <button nbButton size="small" ghost (click)="simulate()" [disabled]="saving"
+                title="Runs a fake share above a fake network difficulty through the real block-alert check (nothing is submitted, no history is written)">Simulate block alert</button>
       </div>
     </nb-card-body>
   </nb-card>`,
@@ -86,6 +88,14 @@ export class HcAlertsCardComponent implements OnInit {
     ).subscribe({
       next: () => { this.saving = false; this.toastr.success('Alert settings saved', 'Alerts'); this.load(); },
       error: e => { this.saving = false; this.toastr.danger('Save failed: ' + e.message, 'Error'); },
+    });
+  }
+  simulate() {
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.simulateBlock(totp)),
+    ).subscribe({
+      next: () => this.toastr.success('Fake block sent through the real alert check — watch the LCD / web / webhook', 'Alerts'),
+      error: e => this.toastr.danger('Simulation failed: ' + e.message, 'Error'),
     });
   }
   test() {

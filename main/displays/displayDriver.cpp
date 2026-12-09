@@ -432,14 +432,22 @@ bool DisplayDriver::enterState(UiState s, int64_t now)
     case UiState::HcPools:
     case UiState::HcTemps:
     case UiState::HcBest:
-    case UiState::HcSplash: {
+    case UiState::HcSplash:
+    case UiState::HcStats:
+    case UiState::HcPrice:
+    case UiState::HcLogo:
+    case UiState::HcQr: {
         // hcukOS beta4 branded screens
         lv_obj_t *scr = nullptr;
         if (m_hc) {
             scr = s == UiState::HcHome ? m_hc->home
                 : s == UiState::HcPools ? m_hc->pools
                 : s == UiState::HcTemps ? m_hc->temps
-                : s == UiState::HcBest ? m_hc->best : m_hc->splash;
+                : s == UiState::HcBest ? m_hc->best
+                : s == UiState::HcStats ? m_hc->stats
+                : s == UiState::HcPrice ? m_hc->price
+                : s == UiState::HcLogo ? m_hc->logoHr
+                : s == UiState::HcQr ? (m_hc->qrShown() ? m_hc->qr : nullptr) : m_hc->splash;
         }
         if (!scr) {
             m_state = previousState;
@@ -453,6 +461,7 @@ bool DisplayDriver::enterState(UiState s, int64_t now)
             m_hcSplNextUs = 0; // show the next image right away
         }
         bool fade = s == UiState::HcSplash || previousState == UiState::HcSplash || previousState == UiState::Mining ||
+                    s == UiState::HcLogo || previousState == UiState::HcLogo ||
                     (int) previousState < (int) UiState::Mining;
         safe_screen_change(scr, fade ? LV_SCR_LOAD_ANIM_FADE_ON : LV_SCR_LOAD_ANIM_MOVE_LEFT, fade ? 400 : 350, 0);
         break;
@@ -536,10 +545,34 @@ void DisplayDriver::updateState(int64_t now, bool btn1Press, bool btn2Press, boo
             break;
         }
         if (btn1Press) {
-            enterState(m_hc ? UiState::HcHome : UiState::Mining, now);
+            enterState(m_hc ? UiState::HcStats : UiState::Mining, now);
         }
         break;
-    // hcukOS beta4: HcHome -> HcPools -> HcTemps -> HcBest -> [images] -> stock screens -> HcHome
+    // v2: HcStats -> HcPrice -> HcLogo (auto-rotating while no button is pressed) -> HcHome -> ...
+    case UiState::HcStats:
+    case UiState::HcPrice:
+    case UiState::HcLogo:
+    case UiState::HcQr: {
+        if (ledControl(btn1Press, btn2Press)) {
+            break;
+        }
+        bool qr = m_hc && m_hc->qrShown();
+        if (m_state == UiState::HcQr && !qr) { // link removed while shown
+            enterState(UiState::HcStats, now);
+            break;
+        }
+        UiState next = m_state == UiState::HcStats ? UiState::HcPrice
+                     : m_state == UiState::HcPrice ? UiState::HcLogo
+                     : (m_state == UiState::HcLogo && qr) ? UiState::HcQr : UiState::HcHome;
+        if (btn1Press) {
+            enterState(next, now);
+        } else if (m_hcRotSec > 0 && !m_isActiveOverlay && !m_foundBlockOverlay && ms >= m_hcRotSec * 1000 &&
+                   (now - m_lastKeypressTime) >= (int64_t) m_hcRotSec * 1000000LL) {
+            enterState(next == UiState::HcHome ? UiState::HcStats : next, now);
+        }
+        break;
+    }
+    // hcukOS beta4: HcHome -> HcPools -> HcTemps -> HcBest -> [images] -> stock screens -> HcStats
     case UiState::HcHome:
         if (ledControl(btn1Press, btn2Press)) {
             break;
@@ -1412,8 +1445,8 @@ bool DisplayDriver::hcBuild()
     if (!h) return false;
     if (!h->init()) {
         // partial build: delete what was created, keep the stock screens
-        lv_obj_t *scr[5] = {h->home, h->pools, h->temps, h->best, h->splash};
-        for (int i = 0; i < 5; i++)
+        lv_obj_t *scr[9] = {h->home, h->pools, h->temps, h->best, h->splash, h->stats, h->price, h->logoHr, h->qr};
+        for (int i = 0; i < 9; i++)
             if (scr[i]) lv_obj_del(scr[i]);
         delete h;
         return false;
@@ -1461,9 +1494,9 @@ void DisplayDriver::hcLvglService(int64_t now)
         if (!ok) return;
         m_hcSettingsUs = 0;
         m_hcDataNew = true; // apply the latest data right away
-        // switch from the stock mining screen to the branded home screen once
+        // switch from the stock mining screen to the branded screens once (v2: the stats screen)
         if (m_state == UiState::Mining && !m_isActiveOverlay && !m_foundBlockOverlay && !m_screenAnimationRunning) {
-            enterState(UiState::HcHome, now);
+            enterState(UiState::HcStats, now);
         }
         return;
     }
@@ -1475,6 +1508,24 @@ void DisplayDriver::hcLvglService(int64_t now)
         m_hcRunSec = hc::splashRunSeconds();
         m_hcIdleSec = hc::splashIdleSeconds();
         m_hcLogoTile = hc::splashLogoTile();
+        m_hcRotSec = hc::v2LcdRotate() ? hc::v2LcdRotateSec() : 0;
+    }
+    // v2: pool QR link (Settings): rebuilt when saved
+    uint32_t qg = hc::v2PoolQrGen();
+    if (qg != m_hcQrGen) {
+        m_hcQrGen = qg;
+        static char url[204];
+        hc::v2PoolQrCopy(url, sizeof(url));
+        PThreadGuard lock(m_lvglMutex);
+        m_hc->setQr(url);
+    }
+    // v2: pause schedules stop the system task, so the banner is driven from here
+    bool paused = hc::v2Paused();
+    if (paused != m_hcPausedShown) {
+        PThreadGuard lock(m_lvglMutex);
+        m_hc->setPaused(paused, hc::v2PauseInfo());
+        m_hcPausedShown = paused;
+        if (paused) m_lastKeypressTime = now; // the LCD stays on to show it
     }
 
     bool needLock = false;
@@ -1589,6 +1640,7 @@ void DisplayDriver::updateHcScreens()
             o.gh = d.hashGh * (float) lp[i].eff / 1000.0f;
             int slot = lp[i].pool - 1;
             snprintf(o.name, sizeof(o.name), "%s", (slot >= 0 && slot < 6) ? m_hcNames[slot] : "");
+            m_hcCh[i] = lp[i].ch;
         }
         d.nPools = n;
         for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) {
@@ -1620,6 +1672,17 @@ void DisplayDriver::updateHcScreens()
         d.rejected = m->getSharesRejected();
         d.nPools = 1;
     }
+
+    // v2: coin price + block height of the main connection (largest share; stock: pool 1)
+    int mainCh = 0;
+    if (STRATUM_MANAGER->isHcManager()) {
+        int bestEff = -1;
+        for (int i = 0; i < d.nPools; i++)
+            if (d.pools[i].effPermille > bestEff && d.pools[i].status != hc::ST_OFFLINE &&
+                d.pools[i].status != hc::ST_REDISTRIBUTED) { bestEff = d.pools[i].effPermille; mainCh = m_hcCh[i]; }
+    }
+    hc::v2SetMainChannel(mainCh);
+    hc::v2CoinInfo(d.coin);
 
     hc::bestSnapshot(d.best);
     for (int i = 0; i < 5; i++) {

@@ -10,26 +10,27 @@
             <small class="hc-hint" *ngIf="profile.poolOn[i] && usable(i)"><br />backup: {{ hasBackup(i) ? 'on' : 'off' }}</small></td>
           <td><nb-checkbox [checked]="profile.poolOn[i]" (checkedChange)="toggle(i, $event)"></nb-checkbox></td>
           <td class="hc-slider-cell">
-            <input type="range" min="0" max="100" step="1" class="hc-range" [disabled]="!profile.poolOn[i]"
+            <input type="range" min="0" max="100" step="0.01" class="hc-range" [disabled]="!profile.poolOn[i]"
               [ngModel]="profile.percent[i]" (ngModelChange)="setPct(i, $event)" />
           </td>
-          <td><input nbInput type="number" min="0" max="100" fieldSize="tiny" style="max-width: 4.5rem"
+          <td><input nbInput type="number" min="0" max="100" step="0.01" fieldSize="tiny" style="max-width: 5.5rem"
               [disabled]="!profile.poolOn[i]" [ngModel]="profile.percent[i]" (ngModelChange)="setPct(i, $event)" /></td>
           <td *ngIf="live">
             <ng-container *ngIf="liveOf(i) as l">
-              <span class="hc-status hc-status-{{ l.status }}">{{ (l.effectivePermille / 10) | number:'1.0-1' }}%</span>
+              <span class="hc-status hc-status-{{ l.status }}">{{ (l.effectiveCenti != null ? l.effectiveCenti / 100 : l.effectivePermille / 10) | number:'1.2-2' }}%</span>
             </ng-container>
           </td>
         </tr>
       </tbody>
     </table>
-    <div class="hc-sum" [class.hc-sum-bad]="sum !== 100">
-      Total: <b>{{ sum }}%</b>
-      <span *ngIf="sum !== 100"> — will be saved as {{ normalized.join(' / ') }}</span>
-      <button nbButton size="tiny" status="basic" (click)="normalize()" [disabled]="sum === 100">Normalise to 100%</button>
+    <div class="hc-sum" [class.hc-sum-bad]="!sumOk">
+      Total: <b>{{ sum | number:'1.2-2' }}%</b>
+      <span *ngIf="!sumOk"> — will be saved as {{ normalizedText }}</span>
+      <button nbButton size="tiny" status="basic" (click)="normalize()" [disabled]="sumOk">Normalise to 100.00%</button>
       <button nbButton size="tiny" status="basic" (click)="equal()">Equal split</button>
     </div>
-    <small class="hc-hint">Jobs are dispatched to the enabled pools by weight (one pool at 100 % = single pool).
+    <small class="hc-hint">Shares take two decimals (e.g. 16.66 %); the total is always saved as exactly 100.00 % — the last enabled pool takes the remainder.
+      Jobs are dispatched to the enabled pools by weight (one pool at 100 % = single pool).
       If a pool fails it switches to its own backup (when switched on); if both are down its share is spread
       proportionally over the pools that are still live and given back when it recovers (rechecked every few minutes).</small>
   </ng-container>

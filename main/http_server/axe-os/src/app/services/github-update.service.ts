@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
-import { Observable, EMPTY } from 'rxjs';
-import { map, switchMap, expand, scan, takeWhile, last } from 'rxjs/operators';
+import { Observable, EMPTY, of } from 'rxjs';
+import { map, switchMap, expand, scan, takeWhile, last, catchError } from 'rxjs/operators';
 
 interface GithubAsset {
   id: number;
@@ -41,8 +41,13 @@ export enum UpdateStatus {
 })
 export class GithubUpdateService {
 
-  private readonly baseReleasesUrl =
-    'https://api.github.com/repos/shufps/ESP-Miner-NerdQAxePlus/releases';
+  /** hcukOS v2: the updater lists hcukOS releases by default; the official NerdQAxe releases only on request */
+  static readonly HCUKOS_REPO = 'tadets-hash/hcukOS';
+  static readonly OFFICIAL_REPO = 'shufps/ESP-Miner-NerdQAxePlus';
+  private official = false;
+  private get baseReleasesUrl(): string {
+    return `https://api.github.com/repos/${this.official ? GithubUpdateService.OFFICIAL_REPO : GithubUpdateService.HCUKOS_REPO}/releases`;
+  }
 
   constructor(
     private httpClient: HttpClient
@@ -107,10 +112,12 @@ export class GithubUpdateService {
    * Es werden mehrere Seiten geladen, bis genug Releases vom gewünschten Typ
    * gefunden wurden oder keine Releases mehr da sind.
    */
-  public getReleases(includePrereleases = false): Observable<GithubRelease[]> {
+  public getReleases(includePrereleases = false, official = false): Observable<GithubRelease[]> {
+    this.official = official;
+    // v2: no "latest" (only pre-releases, or a private / missing repo answers 404) must not break the list
     const latest$ = this.httpClient.get<GithubRelease>(
       `${this.baseReleasesUrl}/latest`
-    );
+    ).pipe(catchError(() => of({ id: -1 } as GithubRelease)));
 
     const selected$ = this.loadReleasesOfType(includePrereleases, 10, 10, 50);
 
@@ -133,7 +140,9 @@ export class GithubUpdateService {
             return list;
           })
         )
-      )
+      ),
+      // v2: a private repo (404 for anonymous requests), rate limit or no network = "no releases found"
+      catchError(() => of([] as GithubRelease[]))
     );
   }
 

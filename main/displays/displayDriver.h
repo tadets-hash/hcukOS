@@ -93,7 +93,12 @@ class DisplayDriver {
         HcPools,
         HcTemps,
         HcBest,
-        HcSplash
+        HcSplash,
+        // v2: stats, coin price + height, big logo (auto-rotating)
+        HcStats,
+        HcPrice,
+        HcLogo,
+        HcQr
     };
 
   protected:
@@ -142,6 +147,10 @@ class DisplayDriver {
     pthread_mutex_t m_hcDataMutex = PTHREAD_MUTEX_INITIALIZER; // guards m_hcPending only
     HcLcdData m_hcPending;           // written by the system task
     HcLcdData m_hcApplied;           // LVGL task copy (members: off the task stacks)
+    bool m_hcPausedShown = false;
+    uint32_t m_hcQrGen = 0;          // v2: pool QR link generation applied
+    int8_t m_hcCh[STRATUM_MAX_CONN] = {}; // v2: connection of each LCD pool row    // v2: "HASHING PAUSED" banner (LVGL task)
+    int m_hcRotSec = 10;             // v2: LCD rotation interval (0 = off)
     volatile bool m_hcDataNew = false;
     char m_hcNames[6][24] = {};
     int64_t m_hcNamesUs = 0;

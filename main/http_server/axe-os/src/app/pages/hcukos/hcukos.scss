@@ -341,3 +341,20 @@ $hc-navy-2: #13294b;
   code { color: #f2a31b; } }
 .hc-logo-prev { display: block; background: #0b1f3f; border: 1px solid rgba(211, 160, 73, .5); border-radius: 6px; image-rendering: auto; }
 .hc-logo-prev-header { background: #031736; max-height: 56px; max-width: 100%; padding: 4px; }
+// v2: best-share cards: coin ticker + pool host, uptime info
+.hcb-tags { display: flex; align-items: center; gap: .4rem; margin-top: .35rem; min-width: 0; }
+.hcb-ticker { font-weight: 800; letter-spacing: .04em; }
+.hcb-host { font-size: .75rem; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.hcb-info { cursor: help; opacity: .75; font-size: .85em; }
+// v2: pool cards - name in the pool colour, bigger / bolder difficulty and bottom row (IP, uptime, best)
+.hcd-pool .hcd-pool-name { color: var(--pc); font-size: 1.05rem; }
+.hcd-v-diff { font-size: 1.15rem; font-weight: 900; }
+.hcd-pool .hcd-pool-foot { font-size: .9rem; font-weight: 700; color: #d6deeb; opacity: 1; }
+.hcd-pool .hcd-pool-foot .hcd-foot-best { font-family: 'HcOrbitron', sans-serif; font-weight: 800; color: var(--pc); }
+// v2: coffee card
+.hc-coffee-row { display: flex; gap: 1.2rem; align-items: center; flex-wrap: wrap; }
+.hc-coffee-qr { width: 168px; height: 168px; border-radius: 8px; flex: none; background: #fff; }
+.hc-coffee-text { flex: 1; min-width: 220px; }
+.hc-coffee-addr { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: .25rem; }
+.hc-coffee-addr code { font-size: 1rem; user-select: all; word-break: break-all; }
+.hcb-filling { font-size: .72rem; margin-top: .15rem; opacity: .8; }

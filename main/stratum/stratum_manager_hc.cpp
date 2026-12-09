@@ -459,6 +459,7 @@ int StratumManagerHC::lcdSnapshot(LcdPool *out, int max)
         o.status = (int8_t) statusLocked(ch);
         o.eff = (int16_t) m_eff[ch];
         o.onBackup = m_fsm[ch].candIdx > 0;
+        o.ch = (int8_t) ch;
     }
     return n;
 }

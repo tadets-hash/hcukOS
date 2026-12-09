@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "../hashchaser/hc_core.h"
+#include "../otp/qrcodegen.h"
 #include "../utils.h"
 
 // palette sampled from hashchaseruk-banner.jpg (same values as the web theme)
@@ -367,13 +368,14 @@ bool HcScreens::init()
     lv_obj_set_pos(m_splashImg, 0, 0);
     lv_img_set_src(m_splashImg, &hc_img_logo);
     lv_obj_align(m_splashImg, LV_ALIGN_CENTER, 0, 0);
-    return true;
+    return initV2();
 }
 
 void HcScreens::setDefaultLogo(const lv_img_dsc_t *custom)
 {
     m_defLogo = custom;
     setLogo(nullptr);
+    setBigLogo(custom ? custom : &hc_img_logo);
 }
 
 void HcScreens::setLogo(const lv_img_dsc_t *thumb)
@@ -409,6 +411,7 @@ void HcScreens::update(const HcLcdData &d)
     else snprintf(buf, sizeof(buf), "#a3b2cc %s#", d.clock[0] ? d.clock : "");
     for (int i = 0; i < NSCR; i++)
         if (m_hdrRight[i]) lv_label_set_text(m_hdrRight[i], buf);
+    updateV2(d);
 
     // ---------------- home
     fmtGh(v, sizeof(v), d.hashGh, &unit);
@@ -745,4 +748,266 @@ bool HcScreens::showAlert(const hc::AlertLcd &a, const char *headerRight)
         return false;
     }
     return true;
+}
+
+// ====================================================================== v2 screens
+void hcPriceText(double p, char *buf, size_t len)
+{
+    if (!(p > 0)) { snprintf(buf, len, "--"); return; }
+    if (p >= 100000) snprintf(buf, len, "%.0f", p);
+    else if (p >= 1000) snprintf(buf, len, "%.0f", p);
+    else if (p >= 1) snprintf(buf, len, "%.2f", p);
+    else if (p >= 0.01) snprintf(buf, len, "%.4f", p);
+    else snprintf(buf, len, "%.5f", p);
+}
+
+int hcFitZoom(int w, int h, int maxW, int maxH)
+{
+    if (w <= 0 || h <= 0) return 256;
+    int zw = maxW * 256 / w, zh = maxH * 256 / h;
+    int z = zw < zh ? zw : zh;
+    if (z > 512) z = 512;
+    if (z < 64) z = 64;
+    return z;
+}
+
+static lv_obj_t *titled(lv_obj_t *parent, int x, int y, int w, int h, lv_color_t border, const char *title, bool accent)
+{
+    lv_obj_t *p = panel(parent, x, y, w, h, border, accent);
+    if (!p) return nullptr;
+    if (!label(p, &hc_font_raj13, C_GOLD, 8, 3, title)) return nullptr;
+    return p;
+}
+
+bool HcScreens::initV2()
+{
+    // ------------------------------------------------------------------ stats
+    NN(stats = screen(4, "STATS"));
+    lv_obj_t *a = titled(stats, 4, 18, 312, 60, C_ORANGE, "HASHRATE", true);
+    NN(a);
+    NN(m_sHash = label(a, &hc_font_orb36, C_TEXT, 8, 17, "--"));
+    NN(m_sHashUnit = label(a, &hc_font_raj16, C_GOLD, 0, 33, "TH/s"));
+    lv_obj_t *b = titled(stats, 4, 81, 154, 42, C_GOLD, "SESSION BEST", false);
+    NN(b);
+    NN(m_sSess = label(b, &hc_font_orb20, C_TEXT, 8, 17, "--"));
+    lv_obj_t *c = titled(stats, 162, 81, 154, 42, C_GOLD, "ALL-TIME BEST", false);
+    NN(c);
+    NN(m_sAll = label(c, &hc_font_orb20, C_GOLD_HI, 8, 17, "--"));
+    lv_obj_t *t1 = titled(stats, 4, 126, 100, 42, C_ORANGE, "ASIC \xC2\xB0" "C", false);
+    NN(t1);
+    NN(m_sAsic = label(t1, &hc_font_orb20, C_TEXT, 8, 17, "--"));
+    lv_obj_t *t2 = titled(stats, 110, 126, 100, 42, C_GOLD, "VR \xC2\xB0" "C", false);
+    NN(t2);
+    NN(m_sVr = label(t2, &hc_font_orb20, C_TEXT, 8, 17, "--"));
+    lv_obj_t *t3 = titled(stats, 216, 126, 100, 42, C_GOLD, "FAN %", false);
+    NN(t3);
+    NN(m_sFan = label(t3, &hc_font_orb20, C_TEXT, 8, 17, "--"));
+    NN(m_sRpm = label(t3, &hc_font_raj13, C_MUTED, 0, 3, ""));
+    lv_obj_set_width(m_sRpm, 60);
+    lv_obj_set_style_text_align(m_sRpm, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_label_set_long_mode(m_sRpm, LV_LABEL_LONG_CLIP);
+    lv_obj_set_pos(m_sRpm, 100 - 6 - 60, 3);
+
+    // ------------------------------------------------------------------ coin price + block height
+    NN(price = screen(5, "PRICE"));
+    lv_obj_t *p1 = panel(price, 4, 18, 312, 82, C_ORANGE);
+    NN(p1);
+    NN(m_pTitle = label(p1, &hc_font_raj13, C_GOLD, 8, 3, "PRICE"));
+    NN(m_pVal = label(p1, &hc_font_orb36, C_TEXT, 8, 20, "--"));
+    NN(m_pUnit = label(p1, &hc_font_raj16, C_GOLD, 0, 36, ""));
+    NN(m_pSub = label(p1, &hc_font_raj13, C_MUTED, 8, 62, ""));
+    lv_obj_set_width(m_pSub, 296);
+    lv_label_set_long_mode(m_pSub, LV_LABEL_LONG_DOT);
+    lv_obj_t *p2 = titled(price, 4, 104, 312, 62, C_GOLD, "BLOCK HEIGHT", false);
+    NN(p2);
+    NN(m_pHeight = label(p2, &hc_font_orb36, C_TEXT, 8, 17, "--"));
+    NN(m_pHSub = label(p2, &hc_font_raj13, C_MUTED, 0, 3, ""));
+    lv_obj_set_width(m_pHSub, 190);
+    lv_obj_set_style_text_align(m_pHSub, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_label_set_long_mode(m_pHSub, LV_LABEL_LONG_DOT);
+    lv_obj_set_pos(m_pHSub, 312 - 8 - 190, 3);
+
+    // ------------------------------------------------------------------ big logo + hashrate
+    logoHr = lv_obj_create(NULL);
+    NN(logoHr);
+    plain(logoHr);
+    lv_obj_set_style_bg_color(logoHr, C_NAVY, 0);
+    lv_obj_set_style_bg_grad_color(logoHr, C_NAVY_DEEP, 0);
+    lv_obj_set_style_bg_grad_dir(logoHr, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_bg_opa(logoHr, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(logoHr, 0, 0);
+    NN(m_lImg = lv_img_create(logoHr));
+    setBigLogo(m_defLogo ? m_defLogo : &hc_img_logo);
+    lv_obj_t *hb = lv_obj_create(logoHr);
+    NN(hb);
+    plain(hb);
+    lv_obj_set_size(hb, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(hb, C_NAVY_DEEP, 0);
+    lv_obj_set_style_bg_opa(hb, LV_OPA_80, 0);
+    lv_obj_set_style_border_color(hb, C_ORANGE, 0);
+    lv_obj_set_style_border_width(hb, 1, 0);
+    lv_obj_set_style_radius(hb, 8, 0);
+    lv_obj_set_style_pad_hor(hb, 10, 0);
+    lv_obj_set_style_pad_ver(hb, 2, 0);
+    lv_obj_set_flex_flow(hb, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(hb, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_column(hb, 5, 0);
+    NN(m_lHash = label(hb, &hc_font_orb36, C_TEXT, 0, 0, "--"));
+    NN(m_lUnit = label(hb, &hc_font_raj16, C_GOLD, 0, 0, "TH/s"));
+    lv_obj_set_style_pad_bottom(m_lUnit, 6, 0);
+    lv_obj_align(hb, LV_ALIGN_BOTTOM_MID, 0, -4);
+
+    // ------------------------------------------------------------------ pool QR link
+    NN(qr = screen(6, "POOL LINK"));
+    NN(m_qrTxt = label(qr, &hc_font_raj13, C_TEXT, 8, 24, ""));
+    lv_obj_set_width(m_qrTxt, 150);
+    lv_label_set_long_mode(m_qrTxt, LV_LABEL_LONG_WRAP);
+    lv_obj_t *hint = label(qr, &hc_font_raj13, C_MUTED, 8, 150, "scan with your phone");
+    NN(hint);
+    return true;
+}
+
+bool HcScreens::setQr(const char *url)
+{
+    m_qrOk = false;
+    if (!qr || !m_qrTxt) return false;
+    if (m_qrCanvas) { lv_obj_del(m_qrCanvas); m_qrCanvas = nullptr; }
+    if (m_qrBuf) { lv_mem_free(m_qrBuf); m_qrBuf = nullptr; }
+    lv_label_set_text(m_qrTxt, url ? url : "");
+    if (!url || !url[0]) return false;
+    const int maxVer = 10; // 200 characters fit at ECC LOW
+    uint8_t *tmp = (uint8_t *) lv_mem_alloc(qrcodegen_BUFFER_LEN_FOR_VERSION(maxVer));
+    uint8_t *code = (uint8_t *) lv_mem_alloc(qrcodegen_BUFFER_LEN_FOR_VERSION(maxVer));
+    bool ok = tmp && code &&
+              qrcodegen_encodeText(url, tmp, code, qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN, maxVer, qrcodegen_Mask_AUTO, true);
+    if (tmp) lv_mem_free(tmp);
+    if (!ok) {
+        if (code) lv_mem_free(code);
+        lv_label_set_text(m_qrTxt, "link too long for a QR code");
+        return false;
+    }
+    int n = qrcodegen_getSize(code);
+    const int quiet = 2;
+    int scale = 148 / (n + 2 * quiet);
+    if (scale < 1) scale = 1;
+    int img = (n + 2 * quiet) * scale;
+    m_qrBuf = (lv_color_t *) lv_mem_alloc((size_t) img * img * sizeof(lv_color_t));
+    if (!m_qrBuf) { lv_mem_free(code); return false; }
+    for (int i = 0; i < img * img; i++) m_qrBuf[i] = lv_color_white();
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) {
+            if (!qrcodegen_getModule(code, x, y)) continue;
+            for (int dy = 0; dy < scale; dy++)
+                for (int dx = 0; dx < scale; dx++)
+                    m_qrBuf[((quiet + y) * scale + dy) * img + (quiet + x) * scale + dx] = lv_color_black();
+        }
+    lv_mem_free(code);
+    m_qrCanvas = lv_canvas_create(qr);
+    if (!m_qrCanvas) { lv_mem_free(m_qrBuf); m_qrBuf = nullptr; return false; }
+    lv_canvas_set_buffer(m_qrCanvas, m_qrBuf, img, img, LV_IMG_CF_TRUE_COLOR);
+    lv_obj_align(m_qrCanvas, LV_ALIGN_RIGHT_MID, -8, 8);
+    m_qrOk = true;
+    return true;
+}
+
+void HcScreens::setBigLogo(const lv_img_dsc_t *src)
+{
+    if (!m_lImg || !src) return;
+    lv_img_set_src(m_lImg, src);
+    // the hashrate box covers the bottom ~46 px: fit the logo above it
+    lv_img_set_zoom(m_lImg, (uint16_t) hcFitZoom(src->header.w, src->header.h, 300, 116));
+    lv_img_set_antialias(m_lImg, true);
+    // zoom scales around the image centre (the object keeps its unzoomed size): centre it at y = 64
+    lv_obj_align(m_lImg, LV_ALIGN_TOP_MID, 0, 64 - (int) src->header.h / 2);
+    lv_obj_invalidate(m_lImg);
+}
+
+void HcScreens::updateV2(const HcLcdData &d)
+{
+    if (!stats || !price || !logoHr) return;
+    char buf[96];
+    char v[24];
+    const char *unit = "";
+    // stats
+    fmtGh(v, sizeof(v), d.hashGh, &unit);
+    lv_label_set_text(m_sHash, v);
+    lv_obj_update_layout(m_sHash);
+    lv_obj_set_pos(m_sHashUnit, 8 + lv_obj_get_width(m_sHash) + 5, 33);
+    lv_label_set_text(m_sHashUnit, unit);
+    lv_label_set_text(m_sSess, d.bestSession[0] ? d.bestSession : "--");
+    if (d.best.diff[4] > 0) {
+        suffixString((uint64_t) d.best.diff[4], v, sizeof(v), 3);
+        lv_label_set_text(m_sAll, v);
+    } else {
+        lv_label_set_text(m_sAll, "--");
+    }
+    snprintf(v, sizeof(v), "%.1f", d.asicT);
+    lv_label_set_text(m_sAsic, v);
+    snprintf(v, sizeof(v), "%.1f", d.vrT);
+    lv_label_set_text(m_sVr, v);
+    snprintf(v, sizeof(v), "%d", d.fanPct);
+    lv_label_set_text(m_sFan, v);
+    snprintf(v, sizeof(v), "%d rpm", d.fanRpm);
+    lv_label_set_text(m_sRpm, v);
+
+    // price + height
+    const hc::V2Coin &c = d.coin;
+    bool known = c.ticker[0] && strcmp(c.ticker, "?") && strcmp(c.ticker, "Auto");
+    snprintf(buf, sizeof(buf), "%s PRICE", known ? c.ticker : "COIN");
+    lv_label_set_text(m_pTitle, buf);
+    hcPriceText(known && c.supported ? c.price : 0, v, sizeof(v));
+    lv_label_set_text(m_pVal, v);
+    lv_obj_update_layout(m_pVal);
+    lv_obj_set_pos(m_pUnit, 8 + lv_obj_get_width(m_pVal) + 6, 36);
+    lv_label_set_text(m_pUnit, c.price > 0 && c.supported ? c.currency : "");
+    if (!known) snprintf(buf, sizeof(buf), "coin not detected yet");
+    else if (!c.supported) snprintf(buf, sizeof(buf), "no %s-%s spot price on Coinbase", c.ticker, c.currency);
+    else if (!(c.price > 0)) snprintf(buf, sizeof(buf), "fetching the Coinbase spot price ...");
+    else if (c.ageS < 120) snprintf(buf, sizeof(buf), "Coinbase spot \xC2\xB7 just now");
+    else snprintf(buf, sizeof(buf), "Coinbase spot \xC2\xB7 %u min ago", (unsigned) (c.ageS / 60));
+    lv_label_set_text(m_pSub, buf);
+    if (c.height) snprintf(v, sizeof(v), "%u", (unsigned) c.height);
+    else snprintf(v, sizeof(v), "--");
+    lv_label_set_text(m_pHeight, v);
+    snprintf(buf, sizeof(buf), "%s%sfrom the pool job", known ? c.ticker : "", known ? " \xC2\xB7 " : "");
+    lv_label_set_text(m_pHSub, buf);
+
+    // logo + hashrate
+    fmtGh(v, sizeof(v), d.hashGh, &unit);
+    lv_label_set_text(m_lHash, v);
+    lv_label_set_text(m_lUnit, unit);
+}
+
+void HcScreens::setPaused(bool paused, const char *info)
+{
+    if (!paused) {
+        if (m_paused) {
+            lv_obj_del(m_paused);
+            m_paused = nullptr;
+            m_pausedTxt = nullptr;
+        }
+        return;
+    }
+    if (!m_paused) {
+        m_paused = lv_obj_create(lv_layer_top());
+        if (!m_paused) return;
+        plain(m_paused);
+        lv_obj_set_size(m_paused, 312, 40);
+        lv_obj_align(m_paused, LV_ALIGN_CENTER, 0, 0);
+        lv_obj_set_style_radius(m_paused, 8, 0);
+        lv_obj_set_style_bg_color(m_paused, C_NAVY_DEEP, 0);
+        lv_obj_set_style_bg_opa(m_paused, LV_OPA_90, 0);
+        lv_obj_set_style_border_color(m_paused, C_ORANGE, 0);
+        lv_obj_set_style_border_width(m_paused, 2, 0);
+        m_pausedTxt = label(m_paused, &hc_font_raj16, C_TEXT, 0, 0, "");
+        if (!m_pausedTxt) return;
+        lv_label_set_recolor(m_pausedTxt, true);
+        lv_obj_set_width(m_pausedTxt, 300);
+        lv_obj_set_style_text_align(m_pausedTxt, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_long_mode(m_pausedTxt, LV_LABEL_LONG_DOT);
+        lv_obj_align(m_pausedTxt, LV_ALIGN_CENTER, 0, 0);
+    }
+    char buf[80];
+    snprintf(buf, sizeof(buf), "#f26a1b HASHING PAUSED#  %s", info ? info : "");
+    if (m_pausedTxt) lv_label_set_text(m_pausedTxt, buf);
 }

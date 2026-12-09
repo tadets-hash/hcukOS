@@ -81,10 +81,12 @@ const char *v2MinerName() { return s_minerName; }
 int v2AutoRebootHours() { return s_autoRebootH; }
 bool v2LcdRotate() { return s_lcdRotate; }
 int v2LcdRotateSec() { return s_lcdRotateSec; }
-const char *v2PoolQr()
+static volatile uint32_t s_qrGen = 1;
+uint32_t v2PoolQrGen() { return s_qrGen; }
+void v2PoolQrCopy(char *buf, size_t len)
 {
-    // the string is only replaced on a settings save; callers copy it right away
-    return s_poolQr ? s_poolQr : "";
+    PThreadGuard g(s_cfgMutex);
+    snprintf(buf, len, "%s", s_poolQr ? s_poolQr : "");
 }
 
 char *v2UserWithName(char *user)
@@ -129,43 +131,46 @@ void v2SettingsToJson(JsonObject o)
 
 bool v2SettingsFromJson(JsonObjectConst in, bool *restartRequired)
 {
-    if (in["minerName"].is<const char *>()) {
-        const char *n = in["minerName"].as<const char *>();
-        if (strlen(n) > 24) return false;
-        char clean[26];
-        bool has = sanitizeMinerName(n, clean, sizeof(clean));
-        Config::cfgSetStr("hc_mname", has ? clean : "");
-        if (has && (in["applyHostname"] | true)) {
-            char hn[40];
-            if (sanitizeHostname(clean, hn, sizeof(hn))) {
-                char *cur = Config::getHostname();
-                if (!cur || strcmp(cur, hn)) {
-                    Config::setHostname(hn);
-                    if (restartRequired) *restartRequired = true; // DHCP / mDNS name at the next boot
-                }
-                free(cur);
-            }
-        }
-    }
+    // validate everything first: a rejected request changes nothing
+    const char *name = in["minerName"].is<const char *>() ? in["minerName"].as<const char *>() : nullptr;
+    if (name && strlen(name) > 24) return false;
     if (!in["autoRebootHours"].isNull()) {
         int h = in["autoRebootHours"].as<int>();
         if (h < 0 || h > AUTOREBOOT_MAX_H) return false;
-        Config::cfgSetU16("hc_arbh", (uint16_t) h);
     }
-    if (in["poolQrUrl"].is<const char *>()) {
-        const char *u = in["poolQrUrl"].as<const char *>();
-        if (strlen(u) > 200) return false;
-        for (const char *c = u; *c; c++) if ((unsigned char) *c < 0x20) return false;
-        Config::cfgSetStr("hc_qrurl", u);
+    const char *qr = in["poolQrUrl"].is<const char *>() ? in["poolQrUrl"].as<const char *>() : nullptr;
+    if (qr) {
+        if (strlen(qr) > 200) return false;
+        for (const char *c = qr; *c; c++) if ((unsigned char) *c < 0x20) return false;
     }
+    const char *cur = in["priceCurrency"].is<const char *>() ? in["priceCurrency"].as<const char *>() : nullptr;
+    if (cur && strcmp(cur, "GBP") && strcmp(cur, "USD") && strcmp(cur, "EUR")) return false;
+
+    if (name) {
+        char clean[26];
+        bool has = sanitizeMinerName(name, clean, sizeof(clean));
+        if (strcmp(clean, s_minerName) && restartRequired) *restartRequired = true; // pool users change at reconnect
+        Config::cfgSetStr("hc_mname", has ? clean : "");
+        bool applyHost = in["applyHostname"].isNull() ? true : in["applyHostname"].as<bool>();
+        if (has && applyHost) {
+            char hn[40];
+            if (sanitizeHostname(clean, hn, sizeof(hn))) {
+                char *curHost = Config::getHostname();
+                if (!curHost || strcmp(curHost, hn)) {
+                    Config::setHostname(hn);
+                    if (restartRequired) *restartRequired = true; // DHCP / mDNS name at the next boot
+                }
+                free(curHost);
+            }
+        }
+    }
+    if (!in["autoRebootHours"].isNull()) Config::cfgSetU16("hc_arbh", (uint16_t) in["autoRebootHours"].as<int>());
+    if (qr) Config::cfgSetStr("hc_qrurl", qr);
     if (in["lcdRotate"].is<bool>()) Config::cfgSetBool("hc_lrot", in["lcdRotate"].as<bool>());
     if (!in["lcdRotateSec"].isNull()) Config::cfgSetU16("hc_lrots", (uint16_t) clampInt(in["lcdRotateSec"].as<int>(), 3, 600));
-    if (in["priceCurrency"].is<const char *>()) {
-        const char *c = in["priceCurrency"].as<const char *>();
-        if (strcmp(c, "GBP") && strcmp(c, "USD") && strcmp(c, "EUR")) return false;
-        Config::cfgSetStr("hc_pcur", c);
-    }
+    if (cur) Config::cfgSetStr("hc_pcur", cur);
     settingsLoad();
+    s_qrGen = s_qrGen + 1;
     return true;
 }
 
@@ -271,7 +276,7 @@ void v2DoFlush()
         s_bestDirty = false;
     }
     s_lastFlushUs = esp_timer_get_time();
-    if (!s_flashOk) { s_flushDone++; return; }
+    if (!s_flashOk) { s_flushDone = s_flushDone + 1; return; }
     Hist2Hdr h;
     h.magic = HIST2_HDR_MAGIC;
     h.seq = s_seq + 1;
@@ -295,7 +300,7 @@ void v2DoFlush()
         ESP_LOGE(TAG, "long history flash write failed (copy %c)", base == HIST2_FLASH_B ? 'B' : 'A');
         s_dirty = true;
     }
-    s_flushDone++;
+    s_flushDone = s_flushDone + 1;
 }
 
 void v2RequestFlush() { s_forceFlush = true; }
@@ -506,17 +511,7 @@ void v2BestToJson(JsonObject obj, uint32_t now)
     obj["oldestDay"] = oldest;
     JsonArray top = obj["top"].to<JsonArray>();
     for (int i = 0; i < TOP_N && cp->top[i].diff > 0; i++) shareJson(cp->top[i], top.add<JsonObject>());
-    JsonArray dl = obj["daily"].to<JsonArray>();
-    for (int i = 0; i < DAYS_N; i++) {
-        const DayRec &r = cp->days[i];
-        if (!r.ts || !(r.diff > 0)) continue;
-        if (now && now - r.ts > 366u * 86400u) continue;
-        JsonObject o = dl.add<JsonObject>();
-        o["diff"] = r.diff;
-        o["ts"] = r.ts;
-        o["slot"] = r.slot != 0xff ? r.slot + 1 : 0;
-        tagJson(o, r.coin, r.host);
-    }
+    // (the 31-day table / chart use the tagged NVS daily ring of /best; not repeated here: response size)
     JsonArray bl = obj["blocks"].to<JsonArray>();
     for (int i = 0; i < cp->blockCount(); i++) {
         const BlockRec &b = cp->blockAt(i);

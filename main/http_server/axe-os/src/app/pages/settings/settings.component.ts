@@ -70,6 +70,9 @@ export class SettingsComponent implements OnInit, OnDestroy {
 
   public keepConfigCtrl = new FormControl<boolean>(true);
   public includePrereleasesCtrl = new FormControl<boolean>(false);
+  /** hcukOS v2: off = hcukOS releases (default), on = official NerdQAxe releases (replaces hcukOS) */
+  public officialReleasesCtrl = new FormControl<boolean>(false);
+  public releasesLoaded = false;
   public releases$!: Observable<GithubRelease[]>;   // list shown in dropdown
   public selectedRelease: GithubRelease | null = null;
   private latestStableRelease: GithubRelease | null = null;
@@ -112,10 +115,12 @@ export class SettingsComponent implements OnInit, OnDestroy {
     // Build releases$ AFTER info$ is available, and filter by asset existence
     this.releases$ = combineLatest([
       this.includePrereleasesCtrl.valueChanges.pipe(startWith(this.includePrereleasesCtrl.value)),
+      this.officialReleasesCtrl.valueChanges.pipe(startWith(this.officialReleasesCtrl.value)),
       this.info$
     ]).pipe(
-      switchMap(([include]) =>
-        this.githubUpdateService.getReleases(include).pipe(
+      tap(() => this.releasesLoaded = false),
+      switchMap(([include, official]) =>
+        this.githubUpdateService.getReleases(!!include, !!official).pipe(
           map(list =>
             (list ?? []).filter(r =>
               r.assets?.some(a => a.name === this.buildFactoryNameFor(r))
@@ -124,6 +129,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
         )
       ),
       tap(list => {
+        this.releasesLoaded = true;
         if (!this.selectedRelease || !list.find(r => r.id === this.selectedRelease!.id)) {
           this.selectedRelease = list[0] ?? null;
           this.updateSelectedReleaseDeps();
@@ -393,6 +399,11 @@ export class SettingsComponent implements OnInit, OnDestroy {
     }
 
     const assetUrl = asset.browser_download_url;
+    // hcukOS v2: installing the official firmware replaces hcukOS - ask once more
+    if (this.officialReleasesCtrl.value &&
+        !window.confirm(`Install the official NerdQAxe release ${this.selectedRelease.tag_name}?\n\nThis overwrites hcukOS: multi-pool, schedules, best-share history, alerts and the hcukOS screens are gone. To come back, flash hcukOS again.`)) {
+      return;
+    }
 
     this.otpAuth.ensureOtp$(
       "",

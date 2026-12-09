@@ -1,10 +1,11 @@
 // hcukOS - REST client for /api/v2/hc/*
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, Subject } from 'rxjs';
 
 export interface HcBackup {
   enabled: boolean; url: string; port: number; user: string; password?: string; tls: boolean; enonceSubscribe?: boolean;
+  protocol?: number; verifyMode?: number; verifyMaxFee?: number; verifyForce?: boolean; // v2
 }
 export interface HcSlot {
   slot: number; name: string; url: string; port: number; user: string; password?: string;
@@ -12,6 +13,8 @@ export interface HcSlot {
   backup: HcBackup;
   /** beta6: 'Auto' or a ticker (manual override) */
   coin?: string;
+  /** v2: coinbase verification per pool: 0 off, 1 address, 2 address + max fee; fee in 0.1 % */
+  verifyMode?: number; verifyMaxFee?: number; verifyForce?: boolean;
 }
 /** beta3: percentage split across pools 1-6 (one pool at 100 % = single pool); each pool has its own backup */
 export interface HcProfile {
@@ -21,6 +24,7 @@ export interface HcPoolStatus {
   pool: number; connection: number; status: 'idle' | 'connecting' | 'online' | 'on_backup' | 'offline' | 'redistributed';
   statusCode: number; presetPermille: number; effectivePermille: number; gh: number;
   onBackup?: boolean; endpointPool?: number; endpointBackup?: boolean; host?: string; connected?: boolean;
+  presetCenti?: number; effectiveCenti?: number; // v2: 0.01 % steps
   accepted?: number; rejected?: number; poolDifficulty?: number; bestDiff?: number; offlineForS?: number; nextRecheckS?: number;
   name?: string; // beta4: pool display name
   uptimeS?: number;            // beta5: seconds connected (current session of this connection)
@@ -46,6 +50,7 @@ export interface HcSplashInfo {
 export interface HcSchedule {
   name: string; enabled: boolean; days: number; start: number; end: number;
   frequency: number; coreVoltage: number; profile: HcProfile;
+  pause?: boolean; // v2: stop hashing during this window
 }
 export interface HcStatus {
   enabled: boolean; managerActive: boolean; timeValid: boolean; localTime?: string; weekday?: number;
@@ -62,12 +67,34 @@ export interface HcStatus {
 export interface HcShare {
   diff: number; ts: number; pool: number; slot: number; worker?: string; workerKnown?: boolean; poolName?: string;
   uptimeS?: number; // beta5: miner session uptime when the share was found (0 / missing = recorded before beta5)
+  coin?: string;     // v2: coin ticker at the time ("?" = unknown / recorded before v2)
+  host?: string;     // v2: pool host at the time ("" = unknown)
+  workerIdx?: number; // v2 long history: index into HcBest.workers (1-based)
+}
+/** v2: long history (raw flash): windows 7..365 days, top 100, blocks found */
+export interface HcBlock {
+  diff: number; netDiff: number; ts: number; height: number; rewardSat: number; unitsPerCoin: number; uptimeS: number;
+  slot: number; workerIdx: number; coin: string; host: string;
+}
+export interface HcBestV2 {
+  flash?: boolean; error?: string; oldestDay?: number; blockTotal?: number;
+  days: { days: number; diff: number; ts: number; slot: number; coin: string; host: string }[];
+  top: HcShare[]; blocks: HcBlock[];
 }
 export interface HcBest {
   now: number; timeValid: boolean;
   windows: { day: HcShare; week: HcShare; month: HcShare; year: HcShare; allTime: HcShare; };
   top: HcShare[]; daily: HcShare[];
   history?: HcShare[]; // beta5: every distinct stored share (newest first) for the CSV export
+  v2?: HcBestV2;
+  workers?: string[];  // v2: worker names, index 1.. = workers[0]..
+}
+/** v2: miner name, auto reboot, pool QR, LCD rotation, price currency */
+export interface HcV2Settings {
+  minerName: string; minerNameClean?: string; hostnamePreview?: string; hostname?: string;
+  autoRebootHours: number; autoRebootMax?: number; poolQrUrl: string;
+  lcdRotate: boolean; lcdRotateSec: number; priceCurrency: string;
+  paused?: boolean; pauseInfo?: string;
 }
 /** beta5: block template decoded from the pool's coinbase (coinb1 / coinb2) */
 export interface HcTemplate {
@@ -112,6 +139,19 @@ export class HcService {
     return this.http.get<any>('/api/v2/hc/schedules');
   }
   getBest(): Observable<HcBest> { return this.http.get<HcBest>('/api/v2/hc/best'); }
+  /** v2: the banner listens for miner-name changes */
+  readonly v2Changed$ = new Subject<void>();
+  notifyV2Changed(minerNameClean?: string) {
+    this.v2Changed$.next();
+    if (minerNameClean !== undefined) window.dispatchEvent(new CustomEvent('hc-miner-name', { detail: minerNameClean }));
+  }
+  getV2(): Observable<HcV2Settings> { return this.http.get<HcV2Settings>('/api/v2/hc/v2'); }
+  saveV2(s: Partial<HcV2Settings> & { applyHostname?: boolean }, totp?: string) {
+    return this.http.post<{ ok: boolean; restartRequired?: boolean }>('/api/v2/hc/v2', s, { headers: this.headers(totp) });
+  }
+  simulateBlock(totp?: string) {
+    return this.http.post<any>('/api/v2/hc/alerts/simulate-block', {}, { headers: this.headers(totp) });
+  }
 
   savePools(body: any, totp?: string) {
     return this.http.post<any>('/api/v2/hc/pools', body, { headers: this.headers(totp) });
@@ -190,6 +230,14 @@ export class HcService {
 }
 
 /** beta5: "3d 4h 12m" / "5h 03m" / "12m" / "—" for unknown (shares recorded before beta5) */
+/** v2: "Found 44m after the miner last rebooted" */
+export function foundAfterReboot(s?: number | null): string {
+  if (!s || s <= 0) return 'uptime unknown (recorded before beta5)';
+  return 'Found ' + formatUptime(s) + ' after the miner last rebooted';
+}
+export const UPTIME_INFO = 'Uptime = how long the miner had been running since its last restart (reboot, power cut or ' +
+  'firmware update) when it found this share. It is not the pool connection time.';
+
 export function formatUptime(s?: number | null): string {
   if (!s || s <= 0) return '—';
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
@@ -294,8 +342,46 @@ export function defaultProfile(): HcProfile {
 }
 
 /** profile as sent to the firmware (percentages normalised) */
+/** v2: same as hc::normalizeCenti in the firmware: hundredths of a percent, enabled pools scaled so the
+ *  total is exactly 100.00; the LAST enabled pool takes the remainder (6 x 16.66 -> 5 x 16.66 + 16.70). */
+export function normalizeCentiPct(input: number[], on: boolean[]): number[] {
+  const n = NUM_POOLS;
+  const c = Array.from({ length: n }, (_, i) => {
+    const v = +input[i] || 0;
+    return v > 0 ? (v >= 100 ? 10000 : Math.round(v * 100)) : 0;
+  });
+  const out = new Array(n).fill(0);
+  let enabled = 0, last = -1, sum = 0;
+  for (let i = 0; i < n; i++) { if (!on[i]) continue; enabled++; last = i; sum += c[i]; }
+  if (!enabled) return out;
+  let given = 0;
+  if (sum === 0) {
+    const each = Math.floor(10000 / enabled);
+    for (let i = 0; i < n; i++) if (on[i]) { out[i] = each; given += each; }
+  } else if (sum === 10000) {
+    for (let i = 0; i < n; i++) if (on[i] && c[i] > 0) { out[i] = c[i]; given += c[i]; }
+  } else {
+    for (let i = 0; i < n; i++) {
+      if (!on[i] || c[i] <= 0 || i === last) continue;
+      out[i] = Math.floor(c[i] * 10000 / sum);
+      given += out[i];
+    }
+    if (c[last] <= 0) {
+      let big = -1;
+      for (let i = 0; i < n; i++) if (out[i] > 0 && (big < 0 || out[i] > out[big])) big = i;
+      if (big >= 0) { out[big] += 10000 - given; return out.map(v => v / 100); }
+    }
+    out[last] = 10000 - given;
+    return out.map(v => v / 100);
+  }
+  let tail = -1;
+  for (let i = 0; i < n; i++) if (out[i] > 0) tail = i;
+  if (tail >= 0) out[tail] += 10000 - given;
+  return out.map(v => v / 100);
+}
+
 export function profileForSave(p: HcProfile): any {
-  const percent = normalizePercents(p.percent, p.poolOn);
+  const percent = normalizeCentiPct(p.percent, p.poolOn);
   return { percent, poolOn: p.poolOn };
 }
 

@@ -1,22 +1,28 @@
 <div class="hc-page" *ngIf="best; else loadingTpl">
   <div class="hc-actions mt-0">
     <button nbButton size="small" status="primary" (click)="exportCsv()" title="date, difficulty, worker, pool, uptime - never a wallet address">Export history (CSV)</button>
-    <span class="hc-hint">{{ (best.history?.length || 0) }} stored shares · date, difficulty, worker, pool, uptime</span>
+    <span class="hc-hint">{{ (best.history?.length || 0) + (best.v2?.top?.length || 0) }} stored shares + {{ best.v2?.blocks?.length || 0 }} blocks found · date, difficulty, coin, worker, pool, uptime</span>
   </div>
   <div class="hc-stat-row">
     <div class="hc-stat hcb-card" *ngFor="let c of cards" [class.hc-stat-all]="c.all">
       <div class="hc-stat-label">{{ c.label }}</div>
       <div class="hc-stat-value hc-orb">{{ formatDiff(c.share.diff) }}</div>
-      <div class="hc-stat-sub">{{ c.share.diff ? formatTs(c.share.ts) : 'no share yet' }}</div>
+      <div class="hc-stat-sub">{{ c.share.diff ? formatTs(c.share.ts) : (c.filling ? 'history still filling' : 'no share yet') }}</div>
+      <div class="hc-hint hcb-filling" *ngIf="c.filling && c.share.diff">filling · {{ daysRecorded }} of {{ c.days }} days recorded</div>
+      <div class="hcb-tags" *ngIf="c.share.diff">
+        <span class="hc-badge hcb-ticker" [title]="'coin mined when the share was found'">{{ c.share.coin || '?' }}</span>
+        <span class="hcb-host" [title]="'pool host when the share was found'">{{ c.share.host || 'host not recorded' }}</span>
+      </div>
       <div class="hcb-who" *ngIf="c.share.diff">
         <span class="hcb-worker" [class.hcb-worker-unknown]="!c.share.workerKnown" [title]="workerTitle(c.share)">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 1.5c-2.7 0-5 1.4-5 3.2V14h10v-1.3c0-1.8-2.3-3.2-5-3.2z"/></svg>{{ worker(c.share) }}
         </span>
         <span class="hc-badge" [class.hc-badge-primary]="c.all" [class.hc-badge-gold]="!c.all" [title]="poolTitle(c.share)">{{ poolShort(c.share) }}</span>
       </div>
-      <div class="hc-stat-sub mt-2" *ngIf="c.share.diff" [title]="'miner uptime when the share was found'">uptime {{ uptime(c.share) }}</div>
+      <div class="hc-stat-sub mt-2" *ngIf="c.share.diff && c.share.uptimeS !== undefined">{{ foundAfter(c.share) }} <span class="hcb-info" [title]="uptimeInfo">ⓘ</span></div>
     </div>
   </div>
+  <div class="hc-hint" *ngIf="best.v2?.oldestDay">Daily history since {{ formatTs(best.v2!.oldestDay!) }} · the 60 – 330 day and one year cards fill up as the days pass (kept in flash, survives reboots and updates).</div>
   <div class="hc-hint" *ngIf="!best.timeValid">Clock not synced yet — shares are only placed in the day/week/month/year windows once the time is known. All Time is always tracked.</div>
 
   <nb-card class="hc-card" *ngIf="odds.rows.length">
@@ -82,23 +88,47 @@
     </nb-card-body>
   </nb-card>
 
-  <nb-card class="hc-card">
-    <nb-card-header class="hc-title">Top shares · All time</nb-card-header>
+  <nb-card class="hc-card" *ngIf="best.v2">
+    <nb-card-header class="hc-title">Blocks found · {{ best.v2.blockTotal || 0 }}</nb-card-header>
     <nb-card-body class="hc-table-wrap">
       <table class="hc-table">
-        <thead><tr><th>Rank</th><th>Difficulty</th><th>Date and time · Europe/London</th><th>Worker</th><th>Pool</th><th>Uptime</th></tr></thead>
+        <thead><tr><th>Date and time · Europe/London</th><th>Ticker</th><th>Height</th><th>Difficulty</th><th>Network</th><th>Reward</th><th>Pool</th><th>Worker</th><th>Uptime</th></tr></thead>
         <tbody>
-          <tr *ngFor="let s of best.top; let i = index">
+          <tr *ngFor="let b of best.v2.blocks">
+            <td>{{ formatTs(b.ts) }}</td><td><b>{{ b.coin }}</b></td><td>{{ b.height || '—' }}</td>
+            <td><b>{{ formatDiff(b.diff) }}</b></td><td>{{ formatDiff(b.netDiff) }}</td>
+            <td>{{ reward(b) }}</td>
+            <td [title]="b.host">{{ b.slot ? 'P' + b.slot : '' }} {{ b.host }}</td>
+            <td>{{ workerName(b.workerIdx) }}</td>
+            <td>{{ formatUptime(b.uptimeS) }}</td>
+          </tr>
+          <tr *ngIf="!best.v2.blocks.length"><td colspan="9" class="hc-hint">No block found yet. A share at or above the network difficulty of its job is logged here (and raises the POSSIBLE BLOCK alert). Only the pool can confirm the block.</td></tr>
+        </tbody>
+      </table>
+    </nb-card-body>
+  </nb-card>
+
+  <nb-card class="hc-card">
+    <nb-card-header class="hc-title">Top shares · All time · {{ topAll.length }} stored</nb-card-header>
+    <nb-card-body class="hc-table-wrap">
+      <table class="hc-table">
+        <thead><tr><th>Rank</th><th>Difficulty</th><th>Ticker</th><th>Date and time · Europe/London</th><th>Worker</th><th>Pool</th><th>Uptime <span class="hcb-info" [title]="uptimeInfo">ⓘ</span></th></tr></thead>
+        <tbody>
+          <tr *ngFor="let s of topShown; let i = index">
             <td [class.hc-orange]="i === 0">{{ i + 1 }}</td>
             <td><b>{{ formatDiff(s.diff) }}</b></td>
+            <td>{{ s.coin || '?' }}</td>
             <td>{{ formatTs(s.ts) }}</td>
             <td><span class="hcb-worker" [class.hcb-worker-unknown]="!s.workerKnown" [title]="workerTitle(s)">{{ worker(s) }}</span></td>
             <td [title]="poolTitle(s)">{{ poolName(s) }}</td>
             <td><span class="hcb-up" [class.hcb-up-unknown]="!s.uptimeS" [title]="uptimeTitle(s)">{{ uptime(s) }}</span></td>
           </tr>
-          <tr *ngIf="!best.top.length"><td colspan="6" class="hc-hint">No shares recorded yet.</td></tr>
+          <tr *ngIf="!topAll.length"><td colspan="7" class="hc-hint">No shares recorded yet.</td></tr>
         </tbody>
       </table>
+      <div class="hc-actions" *ngIf="topAll.length > topLimit">
+        <button nbButton size="small" status="basic" (click)="topLimit = topLimit + 10">Show more ({{ topAll.length - topLimit }} left)</button>
+      </div>
     </nb-card-body>
   </nb-card>
 
@@ -106,10 +136,10 @@
     <nb-card-header class="hc-title">Best share per day · last 31 days</nb-card-header>
     <nb-card-body class="hc-table-wrap">
       <table class="hc-table">
-        <thead><tr><th>Best share time</th><th>Difficulty</th><th>Worker</th><th>Uptime</th></tr></thead>
+        <thead><tr><th>Best share time</th><th>Difficulty</th><th>Ticker</th><th>Worker</th><th>Uptime</th></tr></thead>
         <tbody>
           <tr *ngFor="let s of dailySorted">
-            <td>{{ formatTs(s.ts) }}</td><td>{{ formatDiff(s.diff) }}</td>
+            <td>{{ formatTs(s.ts) }}</td><td>{{ formatDiff(s.diff) }}</td><td>{{ s.coin || '?' }}</td>
             <td><span class="hcb-worker" [class.hcb-worker-unknown]="!s.workerKnown" [title]="workerTitle(s) + ' · ' + poolTitle(s)">{{ worker(s) }}</span></td>
             <td><span class="hcb-up" [class.hcb-up-unknown]="!s.uptimeS" [title]="uptimeTitle(s)">{{ uptime(s) }}</span></td>
           </tr>
@@ -121,7 +151,8 @@
   <div class="hc-hint">
     Worker = the part of the pool username after the last dot (e.g. <b>wmu5</b>); the wallet address is never stored or shown.
     "default" means the username had no worker part; "—" marks shares recorded before beta4 (worker) or beta5 (uptime).
-    Uptime = how long the miner had been running when the share was found.
+    Uptime = how long the miner had been running since its last restart when the share was found ("Found 44m after the miner last rebooted").
+    Ticker and pool host are recorded from hcukOS v2 on ("?" = recorded earlier or coin not detected).
     Stored on the device and kept across reboots and firmware updates. Window history is saved every 30 minutes and a
     new All Time best within 5 minutes, so a power cut can lose a little recent history (All Time is also seeded from
     the stock best difficulty).

@@ -604,6 +604,8 @@
                 <div class="form-row">
                     <nb-checkbox formControlName="autoScreenOff">{{ 'MISC.AUTO_SCREEN_OFF' | translate }}</nb-checkbox>
                 </div>
+                <!-- hcukOS v2: LCD screen rotation (own save button, not part of this form) -->
+                <hc-lcd-rotate *ngIf="!uri"></hc-lcd-rotate>
                 <div class="form-row">
                     <nb-checkbox formControlName="customMempoolEnabled">{{ 'MISC.CUSTOM_MEMPOOL' | translate }}</nb-checkbox>
                 </div>
@@ -643,6 +645,9 @@
             <b>You must restart this device after saving for changes to take effect.</b>
         </div>
     </form>
+
+    <!-- hcukOS v2: miner name, auto reboot, pool QR link, LCD price currency -->
+    <div class="mt-3" *ngIf="!uri"><hc-v2-settings></hc-v2-settings></div>
 
     <ng-template #warningDialog>
         <nb-card accent="danger" style="width: 384px">

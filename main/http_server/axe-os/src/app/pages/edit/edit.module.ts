@@ -7,6 +7,7 @@ import { AdvancedToggleModule } from '../../components/advanced-toggle/advanced-
 import { FormsModule } from '@angular/forms';
 import { TranslateModule } from '@ngx-translate/core';
 import { AlertBannerModule } from 'src/app/components/alert-banner/alert-banner.module';
+import { HcukosModule } from '../hcukos/hcukos.module';
 
 @NgModule({
   declarations: [EditComponent],
@@ -25,6 +26,7 @@ import { AlertBannerModule } from 'src/app/components/alert-banner/alert-banner.
     TranslateModule,
     AlertBannerModule,
     NbTooltipModule,
+    HcukosModule,
   ],
   exports: [EditComponent]
 })

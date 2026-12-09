@@ -44,8 +44,10 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
     this.hc.getPools().subscribe({
       next: r => {
         this.enabled = this.originalEnabled = r.enabled;
-        this.slots = r.slots.map(s => ({ ...s, password: '',
-          backup: { enabled: false, url: '', port: 3333, user: '', tls: false, ...(s.backup || {}), password: '' } }));
+        // v2: older firmware / missing fields -> verification off, 3.0 % fee limit (the firmware defaults)
+        const vdef = { verifyMode: 0, verifyMaxFee: 30, verifyForce: false, enonceSubscribe: false };
+        this.slots = r.slots.map(s => ({ ...vdef, ...s, password: '',
+          backup: { enabled: false, url: '', port: 3333, user: '', tls: false, ...vdef, ...(s.backup || {}), password: '' } }));
         this.base = upgradeProfile(r.base);
         this.recheckMin = r.recheckMin || 15;
         this.status = r.status;
@@ -98,10 +100,13 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
   save(thenRestart = false) {
     const slots = this.slots.map(s => {
       const o: any = { slot: s.slot, name: s.name, url: s.url, port: +s.port, user: s.user, tls: !!s.tls,
-                       enonceSubscribe: !!s.enonceSubscribe, enabled: !!s.enabled, coin: s.coin || 'Auto' };
+                       enonceSubscribe: !!s.enonceSubscribe, enabled: !!s.enabled, coin: s.coin || 'Auto',
+                       verifyMode: +(s.verifyMode || 0), verifyMaxFee: Math.round(+(s.verifyMaxFee ?? 30)), verifyForce: !!s.verifyForce };
       if (s.password) o.password = s.password;
       const b = s.backup;
-      o.backup = { enabled: !!b.enabled, url: (b.url || '').trim(), port: +b.port || 3333, user: b.user || '', tls: !!b.tls };
+      o.backup = { enabled: !!b.enabled, url: (b.url || '').trim(), port: +b.port || 3333, user: b.user || '', tls: !!b.tls,
+                   enonceSubscribe: !!b.enonceSubscribe, verifyMode: +(b.verifyMode || 0), verifyMaxFee: Math.round(+(b.verifyMaxFee ?? 30)),
+                   verifyForce: !!b.verifyForce };
       if (b.password) o.backup.password = b.password;
       return o;
     });
@@ -162,4 +167,7 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
       error: () => this.toastr.danger('Restart failed', 'Error'),
     });
   }
+  /** v2: max pool fee shown in % (stored in 0.1 % steps) */
+  feePct(v?: number): number { return (v ?? 30) / 10; }
+  setFee(o: { verifyMaxFee?: number }, pct: any) { o.verifyMaxFee = Math.max(0, Math.min(1000, Math.round((+pct || 0) * 10))); }
 }

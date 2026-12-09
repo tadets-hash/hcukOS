@@ -21,9 +21,16 @@
     <nb-card-header class="hc-title">
       <input nbInput fieldSize="small" [(ngModel)]="s.name" maxlength="23" style="max-width: 12rem" />
       <span *ngIf="status?.activeSchedule === i" class="hc-badge hc-badge-primary">active now</span>
+      <span *ngIf="s.pause" class="hc-badge hc-badge-gold">pause</span>
     </nb-card-header>
     <nb-card-body>
       <div class="form-row"><nb-checkbox [(checked)]="s.enabled">Enabled</nb-checkbox></div>
+      <div class="form-row">
+        <nb-toggle [(checked)]="s.pause" status="danger">Pause hashing during this window</nb-toggle>
+        <small class="hc-hint" *ngIf="s.pause"> The ASICs are switched off (web interface and LCD stay on, the LCD shows
+          "HASHING PAUSED"). When the window ends the miner restarts once to resume hashing (at least 1 minute after the pause began).
+          Frequency, voltage and pool split below are ignored while paused.</small>
+      </div>
       <div class="form-row">
         <label class="form-label">Days:</label>
         <div class="form-control-wrapper hc-days">

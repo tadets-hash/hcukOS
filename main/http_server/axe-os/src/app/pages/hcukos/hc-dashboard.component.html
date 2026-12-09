@@ -38,8 +38,8 @@
       <div class="hcd-pool-body">
         <div>
           <div class="hcd-k">Share</div>
-          <div class="hcd-v">{{ (p.effectivePermille / 10) | number:'1.0-1' }}<small>%</small></div>
-          <div class="hcd-k2" *ngIf="p.presetPermille !== p.effectivePermille">set {{ (p.presetPermille / 10) | number:'1.0-1' }}%</div>
+          <div class="hcd-v">{{ effPct(p) | number:'1.0-2' }}<small>%</small></div>
+          <div class="hcd-k2" *ngIf="presetPct(p) !== effPct(p)">set {{ presetPct(p) | number:'1.0-2' }}%</div>
         </div>
         <div>
           <div class="hcd-k">Hashrate</div>
@@ -51,7 +51,7 @@
         </div>
         <div>
           <div class="hcd-k">Pool diff</div>
-          <div class="hcd-v hcd-v-sm">{{ diff(p.poolDifficulty) }}</div>
+          <div class="hcd-v hcd-v-diff">{{ diff(p.poolDifficulty) }}</div>
         </div>
       </div>
       <div class="hcd-pool-foot">
@@ -59,7 +59,7 @@
         <span *ngIf="p.uptimeS" title="connected for">up {{ uptime(p.uptimeS) }}</span>
         <span *ngIf="p.offlineForS != null">offline {{ secs(p.offlineForS) }}</span>
         <span *ngIf="p.nextRecheckS != null">recheck in {{ secs(p.nextRecheckS) }}</span>
-        <span *ngIf="p.bestDiff">best {{ diff(p.bestDiff) }}</span>
+        <span *ngIf="p.bestDiff">best <b class="hcd-foot-best">{{ diff(p.bestDiff) }}</b></span>
       </div>
     </div>
   </div>

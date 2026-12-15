@@ -1,3 +1,4 @@
+import { HcBackupPromptService } from '../hcukos/hc-backup-prompt.component';
 import { HttpErrorResponse, HttpEventType } from '@angular/common/http';
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { FormControl } from '@angular/forms';
@@ -84,6 +85,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
     private githubUpdateService: GithubUpdateService,
     private translate: TranslateService,
     private otpAuth: OtpAuthService,
+    private hcBackupPrompt: HcBackupPromptService,
   ) {
     this.info$ = this.systemService.getSettingsV2().pipe(
       shareReplay({ refCount: true, bufferSize: 1 })
@@ -200,6 +202,10 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   public uploadFirmwareFile() {
+    this.hcBackupPrompt.ask('install an update').subscribe(go => { if (go) this.uploadFirmwareFileGo(); });
+  }
+
+  private uploadFirmwareFileGo() {
     if (!this.selectedFirmwareFile) {
       this.toastrService.warning(this.translate.instant('TOAST.NO_FILE_SELECTED'), this.translate.instant('TOAST.WARNING'));
       return;
@@ -256,6 +262,10 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   public uploadWebsiteFile() {
+    this.hcBackupPrompt.ask('install an update').subscribe(go => { if (go) this.uploadWebsiteFileGo(); });
+  }
+
+  private uploadWebsiteFileGo() {
     if (!this.selectedWebsiteFile) {
       this.toastrService.warning(this.translate.instant('TOAST.NO_FILE_SELECTED'), this.translate.instant('TOAST.WARNING'));
       return;
@@ -383,6 +393,10 @@ export class SettingsComponent implements OnInit, OnDestroy {
    * Direct update from GitHub via backend proxy
    */
   public directUpdateFromGithub() {
+    this.hcBackupPrompt.ask('install an update').subscribe(go => { if (go) this.directUpdateFromGithubGo(); });
+  }
+
+  private directUpdateFromGithubGo() {
     if (!this.selectedRelease) {
       this.toastrService.warning(this.translate.instant('TOAST.NO_RELEASE_INFO'), this.translate.instant('TOAST.WARNING'));
       return;

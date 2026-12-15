@@ -1,3 +1,4 @@
+import { HcBackupPromptService } from '../hcukos/hc-backup-prompt.component';
 import {
   AfterViewInit,
   ChangeDetectionStrategy,
@@ -139,6 +140,7 @@ export class SystemComponent implements OnDestroy, AfterViewInit {
     private loadingService: LoadingService,
     private translateService: TranslateService,
     private otpAuth: OtpAuthService,
+    private hcBackupPrompt: HcBackupPromptService,
     private ngZone: NgZone,
     private cdr: ChangeDetectorRef
   ) {
@@ -541,6 +543,10 @@ export class SystemComponent implements OnDestroy, AfterViewInit {
    * Output: void
    */
   public restart() {
+    this.hcBackupPrompt.ask('restart the miner').subscribe(go => { if (go) this.restartGo(); });
+  }
+
+  private restartGo() {
     this.otpAuth
       .ensureOtp$(
         '',

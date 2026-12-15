@@ -1,4 +1,9 @@
 <div class="hcd hcd-d2" *ngIf="active && status">
+  <!-- v2 final (item 8): stock mode note -->
+  <div class="hcd-stocknote" *ngIf="stockMode">
+    <b>Multi-pool is off</b>, <a routerLink="/pages/hc-pools">turn it on</a> to mine on up to 6 pools with schedules.
+    This dashboard shows the stock pool 1 / 2.
+  </div>
   <div class="hcd-top">
     <div class="hcd-card hcd-total">
       <div class="hcd-label">Total hashrate</div>
@@ -13,10 +18,10 @@
       <div class="hcd-split-head">
         <span class="hcd-label">Hashrate split · {{ pools.length }} pool{{ pools.length === 1 ? '' : 's' }}</span>
         <span class="hcd-pill" [class.hcd-pill-base]="!status.activeScheduleName">
-          <i></i>{{ status.activeScheduleName || 'Base settings' }}<b *ngIf="status.localTime">{{ status.localTime }}</b>
+          <i></i>{{ stockMode ? 'Stock pools' : (status.activeScheduleName || 'Base settings') }}<b *ngIf="status.localTime">{{ status.localTime }}</b>
         </span>
       </div>
-      <hc-split [pools]="status.pools"></hc-split>
+      <hc-split [pools]="pools"></hc-split>
       <div class="hcd-counts">
         <span class="hc-status hc-status-online">{{ counts.online }} online</span>
         <span class="hc-status hc-status-on_backup" *ngIf="counts.backup">{{ counts.backup }} on backup</span>
@@ -83,7 +88,7 @@
   </div>
 
   <!-- v2.0.0-alpha.4: Clock + Heartbeat (default) or the classic chart, chosen per browser -->
-  <hc-graphs [pools]="poolNrs" [poolNames]="poolNames" [status]="status.pools"></hc-graphs>
+  <hc-graphs [pools]="poolNrs" [poolNames]="poolNames" [status]="pools"></hc-graphs>
 
   <div class="hcd-mid">
     <div class="hcd-card hcd-status hcd-status-wide">

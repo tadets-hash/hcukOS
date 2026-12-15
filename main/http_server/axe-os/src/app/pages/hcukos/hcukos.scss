@@ -446,3 +446,9 @@ $hc-navy-2: #13294b;
 .hc-confirm-title { font-weight: 800; color: #f2a11b; font-size: 1.05rem; margin-bottom: .5rem; }
 .hc-confirm-text { white-space: pre-line; font-size: .88rem; line-height: 1.4; }
 .hc-confirm-btns { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }
+/* v2 final (item 8): stock-mode note */
+.hcd-stocknote { margin-bottom: .8rem; padding: .55rem .9rem; border: 1px solid #f2a11b; border-left: 4px solid #f26a1b; border-radius: 8px; background: rgba(242,106,27,.08); color: #dfe7f3; font-size: .86rem; }
+.hcd-stocknote b { color: #f2a11b; }
+.hcd-stocknote a { color: #f26a1b; font-weight: 800; text-decoration: underline; }
+.hc-bkp-state { color: #3ecf6a; font-weight: 700; margin-top: .5rem; font-size: .85rem; }
+.hc-bkp-btns { flex-wrap: wrap; }

@@ -43,8 +43,15 @@ export class HcDashboardComponent implements OnInit, OnDestroy {
       const names: { [k: number]: string } = {};
       for (const p of this.pools) names[p.pool] = p.name || p.host || '';
       this.poolNames = names;
-      const a = !!st?.managerActive;
+      const a = !!st; // v2 final (item 7): shown in multi-pool AND stock mode
       if (a !== this.active) { this.active = a; this.activeChange.emit(a); }
+      if (st && !st.managerActive) {
+        const nrs = this.pools.map(p => p.pool);
+        if (nrs.join(',') !== this.poolNrs.join(',')) this.poolNrs = nrs;
+        const names: { [k: number]: string } = {};
+        for (const p of this.pools) names[p.pool] = p.name || p.host || '';
+        this.poolNames = names;
+      }
     }));
     this.subs.push(interval(10000).pipe(
       startWith(0),
@@ -60,7 +67,44 @@ export class HcDashboardComponent implements OnInit, OnDestroy {
   }
   ngOnDestroy(): void { this.subs.forEach(s => s.unsubscribe()); }
 
-  get pools(): HcPoolStatus[] { return (this.status?.pools || []).filter(p => p.connection > 0); }
+  /** v2 final (item 7): multi-pool manager off -> the hcukOS dashboard is built from the stock pool 1 / 2 info */
+  get stockMode(): boolean { return !!this.status && !this.status.managerActive; }
+  get pools(): HcPoolStatus[] {
+    if (this.stockMode) return this.stockPools;
+    return (this.status?.pools || []).filter(p => p.connection > 0);
+  }
+  /** stock dashboard: network difficulty of the decoded block header per stock pool index */
+  private stockNetDiff(idx: number): number {
+    const bh: any[] = this.info?.coinbase?.blockHeaders || [];
+    return Number(bh.find(h => h.pool === idx)?.networkDifficulty) || 0;
+  }
+  private get stockPools(): HcPoolStatus[] {
+    const st = this.info?.stratum || {};
+    const raw: any[] = Array.isArray(st.pools) ? st.pools : [];
+    const dual = Number(st.activePoolMode ?? st.poolMode) === 1;
+    const total = Number(this.info?.performance?.hashRate) || 0;
+    const bal = Math.max(0, Math.min(100, Number(st.poolBalance ?? 50)));
+    const out: HcPoolStatus[] = [];
+    const mk = (nr: number, e: any, host: string, user: string, share: number, backup: boolean): HcPoolStatus => ({
+      pool: nr, connection: nr, status: e?.connected ? (backup ? 'on_backup' : 'online') : 'offline',
+      statusCode: 0, presetPermille: Math.round(share * 10), effectivePermille: Math.round(share * 10),
+      presetCenti: Math.round(share * 100), effectiveCenti: Math.round(share * 100),
+      gh: total * share / 100, onBackup: backup, host: e?.host || host || '',
+      name: (e?.host || host || (backup ? 'Fallback pool' : 'Pool ' + nr)),
+      accepted: e?.accepted, rejected: e?.rejected, poolDifficulty: e?.poolDifficulty, bestDiff: e?.bestDiff,
+      networkDifficulty: e?.networkDifficulty || this.stockNetDiff(nr - 1) || undefined, connected: !!e?.connected,
+    });
+    if (dual) {
+      out.push(mk(1, raw[0], this.info?.stratumURL, this.info?.stratumUser, bal, false));
+      out.push(mk(2, raw[1], this.info?.fallbackStratumURL, this.info?.fallbackStratumUser, 100 - bal, false));
+    } else {
+      // failover: the stock info reports the pool in use (one entry)
+      const e = raw[0] || {};
+      const fb = !!st.usingFallback;
+      out.push(mk(fb ? 2 : 1, e, fb ? this.info?.fallbackStratumURL : this.info?.stratumURL, '', 100, fb));
+    }
+    return out;
+  }
 
   /** one tab per pool in use (P1-P6), template or not */
   get tplTabs(): { pool: number; valid: boolean; coin: string }[] {

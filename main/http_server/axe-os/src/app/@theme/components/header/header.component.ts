@@ -69,16 +69,28 @@ export class HeaderComponent implements OnInit, OnDestroy {
 
   /** v2: miner name shown in the banner (empty = hidden) */
   minerName = '';
-  private onMinerName = (e: Event) => { this.minerName = String((e as CustomEvent).detail || ''); };
+  private onMinerName = (e: Event) => { this.minerName = String((e as CustomEvent).detail || ''); this.setTabTitle(); };
+
+  /** v2 final (items 4, 8): IP + hostname / miner name in the header, browser tab "hcukOS · <name>" */
+  hostIp = '';
+  hostName = '';
+  private setTabTitle() {
+    const n = this.minerName || this.hostName;
+    document.title = n ? `hcukOS · ${n}` : 'hcukOS';
+  }
 
   ngOnInit() {
     this.loadSidebarStateFromLocalStorage();
     window.addEventListener('hc-miner-name', this.onMinerName);
     this.http.get<any>('/api/v2/hc/v2').subscribe({
-      next: r => this.minerName = String(r?.minerNameClean || ''),
+      next: r => { this.minerName = String(r?.minerNameClean || ''); this.setTabTitle(); },
       error: () => {},
     });
     window.addEventListener('hc-header-logo', this.onHeaderLogo);
+    this.http.get<any>('/api/system/info').subscribe({
+      next: r => { this.hostIp = String(r?.hostip || ''); this.hostName = String(r?.hostname || ''); this.setTabTitle(); },
+      error: () => this.setTabTitle(),
+    });
     this.http.get<any>('/api/v2/hc/splash').subscribe({
       next: r => { if (r?.logos?.headerCustom) this.headerLogoSrc = '/api/v2/hc/logo/header?v=' + r.logos.headerKey; },
       error: () => {},

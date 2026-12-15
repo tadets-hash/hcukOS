@@ -24,7 +24,9 @@
 </div>
 
 <!-- hcukOS v2: miner name, centred in the space between the logo/banner and the theme menu -->
-<div class="header-miner-wrap"><span class="header-miner" *ngIf="minerName" [title]="'Miner name: ' + minerName">{{ minerName }}</span></div>
+<div class="header-miner-wrap"><span class="header-miner-id" *ngIf="hostIp || minerName || hostName" [title]="'Miner: ' + (hostIp || '?') + ' · ' + (minerName || hostName)">
+  <span class="header-miner-ip" *ngIf="hostIp">{{ hostIp }}</span><span class="header-miner-dot" *ngIf="hostIp && (minerName || hostName)"> · </span><span class="header-miner" *ngIf="minerName || hostName">{{ minerName || hostName }}</span>
+</span></div>
 
 <div class="header-container">
   <nb-actions size="small">

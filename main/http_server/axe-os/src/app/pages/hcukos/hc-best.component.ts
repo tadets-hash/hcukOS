@@ -23,11 +23,14 @@ export class HcBestComponent implements OnInit, OnDestroy {
   pools: HcPoolStatus[] = [];
   private sub?: Subscription;
   private sub2?: Subscription;
+  minerHost = '';
 
   constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService) {}
 
   ngOnInit(): void {
     this.hc.getPools().subscribe({ next: r => this.slots = r.slots, error: () => {} });
+    // item 28: the CSV export carries the miner's hostname
+    this.hc.getV2().subscribe({ next: v => this.minerHost = String(v?.hostname || v?.hostnamePreview || v?.minerNameClean || ''), error: () => {} });
     this.sub = interval(15000).pipe(startWith(0), switchMap(() => this.hc.getBest())).subscribe({
       next: b => this.best = b,
       error: e => this.toastr.danger('Could not load best shares: ' + e.message, 'Error'),
@@ -88,12 +91,13 @@ export class HcBestComponent implements OnInit, OnDestroy {
       .filter(s => s && s.diff > 0);
     const seen = new Set<string>();
     const q = (v: string) => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
-    const lines = ['type,date_utc,date_london,difficulty,coin,worker,pool,host,uptime_s,uptime,height,network_difficulty,reward'];
+    const miner = this.minerHost || 'miner';
+    const lines = ['type,date_utc,date_london,difficulty,coin,worker,pool,host,uptime_s,uptime,height,network_difficulty,reward,miner'];
     for (const b of (this.best?.v2?.blocks || [])) {
       const iso = b.ts ? new Date(b.ts * 1000).toISOString() : '';
       lines.push(['block', iso, q(b.ts ? formatTs(b.ts) : ''), Math.round(b.diff).toString(), q(b.coin || '?'), q(this.workerName(b.workerIdx)),
         q(b.slot ? 'P' + b.slot : ''), q(b.host || ''), b.uptimeS ? String(b.uptimeS) : '', b.uptimeS ? formatUptime(b.uptimeS) : '—',
-        b.height ? String(b.height) : '', Math.round(b.netDiff).toString(), q(this.reward(b))].join(','));
+        b.height ? String(b.height) : '', Math.round(b.netDiff).toString(), q(this.reward(b)), q(miner)].join(','));
     }
     for (const s of this.topAll) {
       const k = s.ts + ':' + s.diff;
@@ -110,12 +114,15 @@ export class HcBestComponent implements OnInit, OnDestroy {
       const lon = s.ts ? formatTs(s.ts) : '';
       const w = s.workerKnown || s.worker ? workerLabel(s, 'default') : '';
       lines.push(['share', iso, q(lon), Math.round(s.diff).toString(), q(s.coin || '?'), q(w), q(this.poolName(s)), q(s.host || ''),
-        (s.uptimeS || 0) ? String(s.uptimeS) : '', s.uptimeS ? formatUptime(s.uptimeS) : '—', '', '', ''].join(','));
+        (s.uptimeS || 0) ? String(s.uptimeS) : '', s.uptimeS ? formatUptime(s.uptimeS) : '—', '', '', '', q(miner)].join(','));
     }
     const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `hcukos-best-shares-${new Date().toISOString().slice(0, 10)}.csv`;
+    const d = new Date();
+    const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const safe = miner.replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'miner';
+    a.download = `hcukos-best-shares-${safe}-${ymd}.csv`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }

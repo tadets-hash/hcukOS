@@ -272,3 +272,9 @@ nb-select {
   .header-hcukos { display: none; }
   .header-miner-wrap { display: none; }
 }
+
+/* v2 final (item 8): IP + miner name / hostname */
+.header-miner-wrap { max-width: 22rem; }
+.header-miner-id { display: inline-flex; align-items: baseline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.header-miner-ip { font-weight: 600; font-size: .85rem; color: #c9d4e8; font-variant-numeric: tabular-nums; }
+.header-miner-dot { color: #8a97ad; padding: 0 .1rem; }

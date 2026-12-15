@@ -1,3 +1,4 @@
+#include "esp_random.h"
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <time.h>
@@ -126,6 +127,13 @@ void StratumTaskBase::disconnectedCallback()
     m_manager->disconnectedCallback(m_index);
 }
 
+// v2 final (item 17): reconnect delay 1000..5000 ms with random jitter, so several miners / connections that lost
+// the pool together (router reboot, pool restart) do not reconnect in lockstep. Was a fixed 10 s.
+static uint32_t hcReconnectDelayMs()
+{
+    return 1000 + (esp_random() % 4001);
+}
+
 // Start the reconnect timer
 void StratumTaskBase::startReconnectTimer()
 {
@@ -194,7 +202,7 @@ void StratumTaskBase::task()
         char ip[INET_ADDRSTRLEN] = {0};
         if (!resolveHostname(m_config->getHost(), ip, sizeof(ip))) {
             ESP_LOGE(m_tag, "%s couldn't be resolved!", m_config->getHost());
-            vTaskDelay(pdMS_TO_TICKS(10000));
+            vTaskDelay(pdMS_TO_TICKS(hcReconnectDelayMs() + 2000)); // v2 final (item 17): 3-7 s, jittered
             continue;
         }
 
@@ -205,7 +213,7 @@ void StratumTaskBase::task()
 
         if (!m_transport->connect(m_config->getHost(), ip, m_config->getPort())) {
             ESP_LOGE(m_tag, "Socket unable to connect to %s:%d (errno %d)", m_config->getHost(), m_config->getPort(), errno);
-            vTaskDelay(pdMS_TO_TICKS(10000));
+            vTaskDelay(pdMS_TO_TICKS(hcReconnectDelayMs())); // v2 final (item 17): jittered 1-5 s
             continue;
         }
 
@@ -234,7 +242,7 @@ void StratumTaskBase::task()
         if (m_reconnect) {
             continue;
         }
-        vTaskDelay(pdMS_TO_TICKS(10000)); // Delay before attempting to reconnect
+        vTaskDelay(pdMS_TO_TICKS(hcReconnectDelayMs())); // v2 final (item 17): jittered 1-5 s before reconnecting
     }
     vTaskDelete(NULL);
 }

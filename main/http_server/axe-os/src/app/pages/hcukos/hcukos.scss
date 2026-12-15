@@ -389,3 +389,4 @@ $hc-navy-2: #13294b;
 // v2 final (item 27): 30-day and longer Best Shares cards stay dimmed until the previous milestone
 .hcb-card.hcb-dim { opacity: .42; filter: saturate(.55); transition: opacity .4s ease, filter .4s ease; }
 .hcb-card.hcb-dim:hover { opacity: .8; filter: none; }
+.hcg-sw-prev { background: rgba(242,106,27,.42); height: 3px !important; }

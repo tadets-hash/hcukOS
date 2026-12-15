@@ -48,7 +48,11 @@ export class HcGraphsComponent {
   template: `
   <div class="hcc-card hcg-clock-card">
     <div class="hcc-head">
-      <span class="hcc-ttl">24-hour clock <em>·</em> last 24 h vs 7-day average</span>
+      <span class="hcc-ttl">{{ lap === '7d' ? '7-day clock' : '24-hour clock' }} <em>·</em> {{ lap === '7d' ? 'this week vs last week' : 'last 24 h vs 7-day average' }}</span>
+      <span class="hcc-ranges hcg-lap">
+        <button type="button" class="hcc-range" [class.on]="lap === '24h'" (click)="setLap('24h')">24h</button>
+        <button type="button" class="hcc-range" [class.on]="lap === '7d'" (click)="setLap('7d')">7 days</button>
+      </span>
       <span class="hcc-note" *ngIf="h?.error">{{ h?.error }}</span>
       <span class="hcc-note" *ngIf="h && !h.error && !h.timeValid">clock not synced: hours estimated from this browser</span>
     </div>
@@ -57,7 +61,9 @@ export class HcGraphsComponent {
         <circle [attr.cx]="C" [attr.cy]="C" [attr.r]="R + 14" fill="#0b1c33" stroke="#1c2a44"></circle>
         <circle *ngFor="let g of rings" [attr.cx]="C" [attr.cy]="C" [attr.r]="g.r" fill="none" stroke="#22385a" stroke-width="1"></circle>
         <line *ngFor="let s of spokes" [attr.x1]="C" [attr.y1]="C" [attr.x2]="s.x" [attr.y2]="s.y" stroke="#1d3050" stroke-width="1"></line>
-        <path *ngIf="avgD" [attr.d]="avgD" fill="none" stroke="#9fb4d6" stroke-opacity=".35" stroke-width="10" stroke-linejoin="round"></path>
+        <path *ngIf="avgD && lap === '24h'" [attr.d]="avgD" fill="none" stroke="#9fb4d6" stroke-opacity=".35" stroke-width="10" stroke-linejoin="round"></path>
+        <!-- v2 final (item 24): previous lap in dimmed orange, fading just ahead of the now line -->
+        <path *ngFor="let s of prevSegs" [attr.d]="s.d" fill="none" [attr.stroke]="cToday" [attr.stroke-opacity]="s.o" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></path>
         <path *ngIf="fillD" [attr.d]="fillD" [attr.fill]="cToday" fill-opacity=".13" stroke="none"></path>
         <path *ngIf="lineD" [attr.d]="lineD" fill="none" [attr.stroke]="cToday" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"></path>
         <line *ngIf="nowMark" [attr.x1]="C" [attr.y1]="C" [attr.x2]="nowMark.x" [attr.y2]="nowMark.y" stroke="#f6f5f5" stroke-opacity=".55" stroke-width="1.2" stroke-dasharray="4 4"></line>
@@ -75,8 +81,9 @@ export class HcGraphsComponent {
         </g>
       </svg>
       <div class="hcg-legend">
-        <span><i class="hcg-sw-avg"></i>7-day average ({{ avgDays }})</span>
-        <span><i class="hcg-sw-today"></i>last 24 h</span>
+        <span *ngIf="lap === '24h'"><i class="hcg-sw-avg"></i>7-day average ({{ avgDays }})</span>
+        <span><i class="hcg-sw-today"></i>{{ lap === '7d' ? 'this week' : 'last 24 h' }}</span>
+        <span *ngIf="prevSegs.length"><i class="hcg-sw-prev"></i>{{ lap === '7d' ? 'last week' : 'previous 24 h' }}</span>
         <span><i class="hcg-sw-now"></i>now</span>
         <span *ngIf="peakLabel">peak {{ peakLabel }}</span>
       </div>
@@ -93,6 +100,12 @@ export class HcClockComponent implements OnInit, OnDestroy {
   spokes: { x: number; y: number }[] = [];
   hourLabels: { x: number; y: number; t: string }[] = [];
   lineD = ''; fillD = ''; avgD = '';
+  // item 2 / 24
+  lap: '24h' | '7d' = '24h';
+  prevSegs: { d: string; o: number }[] = [];
+  private month?: HcHistory;
+  private dayLabels: { x: number; y: number; t: string }[] = [];
+  private hourLab: { x: number; y: number; t: string }[] = [];
   lastPt?: { x: number; y: number };
   nowMark?: { x: number; y: number; lx: number; ly: number };
   nowLabel = ''; peakLabel = ''; avgDays = 'no data yet';
@@ -106,10 +119,28 @@ export class HcClockComponent implements OnInit, OnDestroy {
       this.spokes.push({ x: this.C + Math.cos(a) * (this.R + 14), y: this.C + Math.sin(a) * (this.R + 14) });
       this.hourLabels.push({ x: this.C + Math.cos(a) * (this.R + 34), y: this.C + Math.sin(a) * (this.R + 34), t: String(i).padStart(2, '0') });
     }
+    this.hourLab = this.hourLabels;
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * 2 * Math.PI - Math.PI / 2;
+      this.dayLabels.push({ x: this.C + Math.cos(a) * (this.R + 34), y: this.C + Math.sin(a) * (this.R + 34), t: days[i] });
+    }
+    try { if (localStorage.getItem('hcClockLap') === '7d') this.lap = '7d'; } catch { /* private mode */ }
+    this.applyLapLabels();
     this.render();
   }
 
+  setLap(l: '24h' | '7d') {
+    this.lap = l;
+    try { localStorage.setItem('hcClockLap', l); } catch { /* private mode */ }
+    this.applyLapLabels();
+    this.render();
+  }
+  private applyLapLabels() { this.hourLabels = this.lap === '7d' ? this.dayLabels : this.hourLab; }
+
   ngOnInit(): void {
+    this.subs.push(timer(3000, 600000).pipe(switchMap(() => this.hc.getHistory('30d').pipe(catchError(() => of(null)))))
+      .subscribe(h => { if (h) { this.month = h; this.render(); } }));
     this.subs.push(timer(0, 60000).pipe(switchMap(() => this.hc.getHistory('24h').pipe(catchError(() => of(null)))))
       .subscribe(h => { if (h) { this.h = h; this.render(); } }));
     this.subs.push(timer(1500, 600000).pipe(switchMap(() => this.hc.getHistory('7d').pipe(catchError(() => of(null)))))
@@ -118,13 +149,57 @@ export class HcClockComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void { this.subs.forEach(s => s.unsubscribe()); }
 
   /** seconds since local (UK) midnight -> angle, 00:00 at the top, clockwise */
-  private ang(sod: number) { return (sod / 86400) * 2 * Math.PI - Math.PI / 2; }
+  private ang(sod: number) { return (sod / (this.lap === '7d' ? 7 * 86400 : 86400)) * 2 * Math.PI - Math.PI / 2; }
+  /** position of a sample inside the current lap, in seconds */
+  private lapPos(unix: number) { return this.lap === '7d' ? this.sow(unix) : this.sod(unix); }
   /** absolute unix seconds of a history sample (relative seconds when the miner clock is not synced) */
   private abs(h: HcHistory, t: number) { return h.timeValid ? t : Date.now() / 1000 + t; }
   private sod(unix: number): number {
     const p = this.fmt.formatToParts(new Date(unix * 1000));
     const g = (k: string) => Number(p.find(x => x.type === k)?.value || 0);
     return ((g('hour') % 24) * 3600 + g('minute') * 60 + g('second'));
+  }
+  /** item 24: the lap before the current one, dimmed orange, fading over the ~1/12 lap just ahead of "now" */
+  private drawPrev(src: HcHistory | undefined, cur: HcHistory | undefined, rv: (v: number) => number, top: number) {
+    this.prevSegs = [];
+    if (!src || !(src.t || []).length) return;
+    const lapS = this.lap === '7d' ? 7 * 86400 : 86400;
+    const ref = cur || src;
+    const nowU = ref.timeValid ? ref.now : Date.now() / 1000;
+    const nowPos = this.lapPos(nowU);
+    const step = src.step || 600;
+    const gap = Math.max(180, step * 3) * (this.lap === '7d' ? 2 : 1);
+    const fade = lapS / 12;
+    let pen = false, prevT = 0, prevPos = -1;
+    let segD = '', segO = -1;
+    const push = () => { if (segD.includes('L')) this.prevSegs.push({ d: segD.trim(), o: Math.max(0, segO) }); segD = ''; };
+    for (let i = 0; i < src.t.length; i++) {
+      const v = src.total[i];
+      const u = this.abs(src, src.t[i]);
+      const age = nowU - u;
+      if (v == null || isNaN(v) || age <= lapS - step || age > 2 * lapS + step) { pen = false; continue; }
+      const pos = this.lapPos(u);
+      // break at gaps and where the lap wraps around
+      if (pen && (u - prevT > gap || pos < prevPos)) pen = false;
+      const a = this.ang(pos);
+      const pt = `${(this.C + Math.cos(a) * rv(v)).toFixed(1)},${(this.C + Math.sin(a) * rv(v)).toFixed(1)}`;
+      // distance ahead of now, clockwise, in lap seconds: small = just ahead = faded
+      const ahead = ((pos - nowPos) + lapS) % lapS;
+      const o = 0.42 * Math.min(1, ahead / fade) * (ahead > lapS - fade * 0.25 ? Math.max(0, (lapS - ahead) / (fade * 0.25)) : 1);
+      const ob = Math.round(o * 20) / 20;
+      if (!pen) { push(); segD = 'M ' + pt; segO = ob; }
+      else if (ob !== segO) { segD += ' L ' + pt; push(); segD = 'M ' + pt; segO = ob; }
+      else segD += ' L ' + pt;
+      pen = true; prevT = u; prevPos = pos;
+    }
+    push();
+  }
+
+  private wfmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short' });
+  /** seconds since Monday 00:00 UK time (0 .. 7 days) */
+  private sow(unix: number): number {
+    const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(this.wfmt.format(new Date(unix * 1000)));
+    return (wd < 0 ? 0 : wd) * 86400 + this.sod(unix);
   }
   private fmtGh(gh: number, max: number, dec = 1) {
     return max >= 1000 ? (gh / 1000).toFixed(dec) + ' TH/s' : gh.toFixed(0) + ' GH/s';
@@ -148,6 +223,10 @@ export class HcClockComponent implements OnInit, OnDestroy {
     // scale: the larger of the 24 h max and the averages, rounded to a "nice" value
     let max = 0;
     if (h) for (const v of h.total || []) if (v > max) max = v;
+    const m30 = this.month && !this.month.error ? this.month : undefined;
+    const cur: HcHistory | undefined = this.lap === '7d' ? w : h;          // current lap
+    const prevSrc: HcHistory | undefined = this.lap === '7d' ? m30 : w;    // previous lap is inside this longer history
+    if (this.lap === '7d' && w) for (const v of w.total || []) if (v > max) max = v;
     for (const v of avg) if (v != null && v > max) max = v;
     const nice = (v: number) => {
       if (v <= 0) return 1000;
@@ -175,18 +254,23 @@ export class HcClockComponent implements OnInit, OnDestroy {
     this.avgD = ap.length >= 2 ? 'M ' + ap.join(' L ') + (ap.length === 24 ? ' Z' : '') : '';
     // last 24 h, plotted at its time of day; gaps (no samples) break the line
     this.lineD = ''; this.fillD = ''; this.lastPt = undefined; this.nowMark = undefined; this.nowLabel = ''; this.peakLabel = '';
-    const n = h ? (h.t || []).length : 0;
-    if (!h || !n) return;
-    const step = h.step || 60;
+    const n = cur ? (cur.t || []).length : 0;
+    this.prevSegs = [];
+    if (!cur || !n) { this.drawPrev(prevSrc, cur, rv, top); return; }
+    const hc2 = cur;
+    const step = hc2.step || 60;
     const gap = Math.max(180, step * 3);
+    const lapS = this.lap === '7d' ? 7 * 86400 : 86400;
+    const nowU = hc2.timeValid ? hc2.now : Date.now() / 1000;
     let d = '', fill = '', pen = false, prev = 0, seg: string[] = [], peak = 0;
     const flush = () => { if (seg.length >= 2) fill += ` M ${this.C},${this.C} L ` + seg.join(' L ') + ' Z'; seg = []; };
     for (let i = 0; i < n; i++) {
-      const v = h.total[i];
+      const v = hc2.total[i];
       if (v == null || isNaN(v)) { pen = false; flush(); continue; }
-      const u = this.abs(h, h.t[i]);
+      const u = this.abs(hc2, hc2.t[i]);
+      if (u < nowU - lapS - 60) continue; // current lap only
       if (pen && u - prev > gap) { pen = false; flush(); }
-      const a = this.ang(this.sod(u));
+      const a = this.ang(this.lapPos(u));
       const x = this.C + Math.cos(a) * rv(v), y = this.C + Math.sin(a) * rv(v);
       const pt = `${x.toFixed(1)},${y.toFixed(1)}`;
       d += (pen ? ' L ' : ' M ') + pt; seg.push(pt);
@@ -196,7 +280,8 @@ export class HcClockComponent implements OnInit, OnDestroy {
     flush();
     this.lineD = d.trim(); this.fillD = fill.trim();
     this.peakLabel = peak > 0 ? this.fmtGh(peak, top, 2) : '';
-    const an = this.ang(this.sod(h.timeValid ? h.now : Date.now() / 1000));
+    const an = this.ang(this.lapPos(nowU));
+    this.drawPrev(prevSrc, cur, rv, top);
     this.nowMark = { x: this.C + Math.cos(an) * (this.R + 14), y: this.C + Math.sin(an) * (this.R + 14),
                      lx: this.C + Math.cos(an) * (this.R + 52), ly: this.C + Math.sin(an) * (this.R + 52) };
   }

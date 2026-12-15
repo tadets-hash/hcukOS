@@ -142,6 +142,7 @@ static void coinRefresh()
         }
         char name[25] = "";
         int ovr = COIN_AUTO;
+        char tagBuf[sizeof(TplView::tag)] = ""; // v2 final: coinbase text, copied under the template lock
         if (hcMgr) {
             // pool name / manual coin belong to the multi-pool slot; the name only counts while the connection is on
             // that slot's primary host (not on its backup)
@@ -162,6 +163,7 @@ static void coinRefresh()
         sg.name = name;
         sg.user = user;
         sg.override_ = ovr;
+        sg.tag = tagBuf;
         sg.nowUnix = timeValidNow(now) ? (uint32_t) now : 0;
         {
             PThreadGuard g(s_tplMutex);
@@ -171,6 +173,7 @@ static void coinRefresh()
             sg.totalSat = v.totalSat;
             sg.payoutSpkType = v.spkType;
             sg.witnessCommit = v.witnessCommit;
+            memcpy(tagBuf, v.tag, sizeof(tagBuf)); tagBuf[sizeof(tagBuf) - 1] = 0;
         }
         CoinResult r = detectCoin(sg);
         s_coinId[ch] = r.id;

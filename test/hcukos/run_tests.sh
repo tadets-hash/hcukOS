@@ -15,6 +15,7 @@ $CXX -Imain/hashchaser -Icomponents/arduinojson -Itest/hcukos test/hcukos/test_h
 $CXX -Imain/hashchaser -Icomponents/arduinojson -Itest/hcukos test/hcukos/test_hc_beta6_1.cpp -o /tmp/hc_t_beta6_1 && /tmp/hc_t_beta6_1 || fail=1
 $CXX -Imain/hashchaser test/hcukos/test_hc_v2.cpp -o /tmp/hc_t_v2 && /tmp/hc_t_v2 || fail=1
 $CXX -Imain/hashchaser -Icomponents/arduinojson test/hcukos/test_hc_alpha2.cpp -o /tmp/hc_t_alpha2 && /tmp/hc_t_alpha2 || fail=1
+$CXX -Imain/hashchaser -Icomponents/arduinojson test/hcukos/test_hc_finalcoin.cpp -o /tmp/hc_t_finalcoin && /tmp/hc_t_finalcoin || fail=1
 $CXX -Imain/hashchaser -isystem components/arduinojson test/hcukos/test_hc_alpha3_alert.cpp -o /tmp/hc_t_a3a && /tmp/hc_t_a3a || fail=1
 $CXX -Imain/hashchaser -isystem components/arduinojson -Itest/hcukos test/hcukos/test_hc_alpha3_cfg.cpp -o /tmp/hc_t_a3c && /tmp/hc_t_a3c || fail=1
 $CXX -Imain/hashchaser -isystem components/arduinojson test/hcukos/test_hc_alpha3_reset.cpp -o /tmp/hc_t_a3r && /tmp/hc_t_a3r || fail=1

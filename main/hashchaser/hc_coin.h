@@ -77,6 +77,7 @@ struct CoinSignals {
     int payoutSpkType = SPK_UNKNOWN;
     bool witnessCommit = false; // an OP_RETURN output starting aa21a9ed
     uint32_t nowUnix = 0;       // 0 = clock not synced
+    const char *tag = "";       // v2 final: printable coinbase text after the height (e.g. "/ViaBTC/")
 };
 struct CoinResult { uint8_t id = COIN_UNKNOWN; uint8_t src = CSRC_NONE; };
 
@@ -108,7 +109,7 @@ inline bool coinHasSub(const char *hay, const char *word)
 inline int coinFromLabel(const char *s)
 {
     if (!s || !s[0]) return COIN_AUTO;
-    if (coinHasSub(s, "bitcoincash") || coinHasSub(s, "bitcoin-cash") || coinHasSub(s, "bitcoin cash") || coinHasToken(s, "bch")) return COIN_BCH;
+    if (coinHasSub(s, "bitcoincash") || coinHasSub(s, "bitcoin-cash") || coinHasSub(s, "bitcoin cash") || coinHasToken(s, "bch") || coinHasToken(s, "bchn")) return COIN_BCH;
     if (coinHasSub(s, "litecoincash") || coinHasSub(s, "litecoin-cash") || coinHasToken(s, "lcc")) return COIN_LCC;
     if (coinHasSub(s, "ecash") || coinHasToken(s, "xec")) return COIN_XEC;
     if (coinHasSub(s, "digibyte") || coinHasToken(s, "dgb")) return COIN_DGB;
@@ -121,6 +122,39 @@ inline int coinFromLabel(const char *s)
 
 inline bool isB58Char(char c) { return isalnum((unsigned char) c) && c != '0' && c != 'O' && c != 'I' && c != 'l'; }
 
+// v2 final: cashaddr (BCH) without the prefix. Charset qpzry9x8gf2tvdw0s3jn54khce6mua7l, checksum polymod with the
+// "bitcoincash" prefix expansion must be 1. Checked on the part before the ".worker" suffix.
+inline uint64_t cashPolyStep(uint64_t c, uint8_t d)
+{
+    uint8_t c0 = (uint8_t) (c >> 35);
+    c = ((c & 0x07ffffffffULL) << 5) ^ d;
+    if (c0 & 0x01) c ^= 0x98f2bc8e61ULL;
+    if (c0 & 0x02) c ^= 0x79b76d99e2ULL;
+    if (c0 & 0x04) c ^= 0xf33e5fb3c4ULL;
+    if (c0 & 0x08) c ^= 0xae2eabe2a8ULL;
+    if (c0 & 0x10) c ^= 0x1e4f43e470ULL;
+    return c;
+}
+inline bool bareCashAddrIsBch(const char *u)
+{
+    if (!u) return false;
+    static const char cs[] = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+    uint8_t v[64];
+    size_t n = 0;
+    while (u[n] && u[n] != '.' && u[n] != '_') {
+        const char *q = strchr(cs, tolower((unsigned char) u[n]));
+        if (!q || n >= 60) return false;
+        v[n++] = (uint8_t) (q - cs);
+    }
+    if (n != 42 && n != 56) return false; // 160-bit (42) or 256-bit (56, token-aware P2SH32 / future) payloads + checksum
+    uint64_t c = 1;
+    const char *pre = "bitcoincash";
+    for (const char *p = pre; *p; p++) c = cashPolyStep(c, (uint8_t) (*p & 0x1f));
+    c = cashPolyStep(c, 0);
+    for (size_t i = 0; i < n; i++) c = cashPolyStep(c, v[i]);
+    return c == 1;
+}
+
 // hint from the stratum user ("<address>.<worker>"): cashaddr / bech32 prefix or a base58 first character
 inline int coinFromUser(const char *u)
 {
@@ -132,6 +166,9 @@ inline int coinFromUser(const char *u)
     if (!strncasecmp(u, "lcc1", 4)) return COIN_LCC;
     if (!strncasecmp(u, "pc1", 3)) return COIN_PPC;
     if (!strncasecmp(u, "nc1", 3)) return COIN_NMC;
+    // v2 final: a BCH cashaddr is often sent WITHOUT the "bitcoincash:" prefix ("q..." / "p...", 42 chars).
+    // Only an exact cashaddr (charset + checksum, mainnet prefix) counts, so nothing else is taken for BCH.
+    if (bareCashAddrIsBch(u)) return COIN_BCH;
     // base58check address (26..35 chars before the worker suffix)
     size_t n = 0;
     while (u[n] && u[n] != '.' && u[n] != '_' && isB58Char(u[n])) n++;
@@ -187,6 +224,12 @@ inline CoinResult detectCoin(const CoinSignals &s)
     if (c != COIN_AUTO && (a == COIN_AUTO || a == c)) { r.id = (uint8_t) c; r.src = CSRC_NAME; return r; }
     if (a != COIN_AUTO) { r.id = (uint8_t) a; r.src = CSRC_ADDR; return r; }
     if (!s.tplValid) return r;
+    // v2 final (BCH auto-detect): a legacy-address BCH pool looks exactly like BTC, but many BCH pools write the
+    // coin into the coinbase text ("/BCH/...", "Bitcoin Cash"). Only consulted when name, host and address said nothing.
+    {
+        int t = coinFromLabel(s.tag);
+        if (t != COIN_AUTO) { r.id = (uint8_t) t; r.src = CSRC_CHAIN; return r; }
+    }
     if (s.height >= 15000000) { r.id = COIN_DGB; r.src = CSRC_CHAIN; return r; } // only DGB is that tall (~25 M in 2026)
     if (aurHeightPlausible(s.height, s.nowUnix) && s.totalSat >= 50000000ULL && s.totalSat <= 100000000000ULL) {
         r.id = COIN_AUR; r.src = CSRC_CHAIN; return r;

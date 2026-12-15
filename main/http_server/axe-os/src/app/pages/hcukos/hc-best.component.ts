@@ -127,25 +127,35 @@ export class HcBestComponent implements OnInit, OnDestroy {
     const now = this.best?.now || Math.floor(Date.now() / 1000);
     return o ? Math.max(1, Math.floor((now - o) / 86400) + 1) : 0;
   }
-  get cards(): { label: string; share: HcShare; all?: boolean; filling?: boolean; days?: number }[] {
+  get cards(): { label: string; share: HcShare; all?: boolean; filling?: boolean; days?: number; dim?: boolean }[] {
     if (!this.best) return [];
     const w = this.best.windows;
-    const out: { label: string; share: HcShare; all?: boolean; filling?: boolean; days?: number }[] = [
-      { label: 'Last 24 hours', share: w.day }, { label: 'Last 7 days', share: w.week }, { label: 'Last 30 days', share: w.month },
+    const out: { label: string; share: HcShare; all?: boolean; filling?: boolean; days?: number; dim?: boolean }[] = [
+      { label: 'Last 24 hours', share: w.day }, { label: 'Last 7 days', share: w.week }, { label: 'Last 30 days', share: w.month, days: 30 },
     ];
+    // item 19: worker + uptime stored with each daily best (v2 final); unknown stays "—"
+    const who = (r: { workerIdx?: number; uptimeS?: number }): Partial<HcShare> => ({
+      workerIdx: r.workerIdx, worker: r.workerIdx && this.best?.workers ? this.best.workers[r.workerIdx - 1] : '',
+      workerKnown: !!r.workerIdx, uptimeS: r.uptimeS,
+    });
+    // item 27: a 30-day+ card stays dimmed until the previous milestone of saved history is reached
+    const recorded = this.daysRecorded;
+    const dimFor = (d: number, prev: number) => recorded < prev;
+    out[2].dim = recorded < 7; // the 30-day card lights up at 7 days of history
     const v2 = this.best.v2;
     const now = this.best.now || Math.floor(Date.now() / 1000);
     const oldest = v2?.oldestDay || 0;
     for (let d = 60; d <= 330; d += 30) {
       const r = v2?.days?.find(x => x.days === d);
-      const share: HcShare = r && r.diff > 0 ? { diff: r.diff, ts: r.ts, pool: 0, slot: r.slot, coin: r.coin, host: r.host } : { diff: 0, ts: 0, pool: 0, slot: 0 };
+      const share: HcShare = r && r.diff > 0 ? { diff: r.diff, ts: r.ts, pool: 0, slot: r.slot, coin: r.coin, host: r.host, ...who(r) }
+        : { diff: 0, ts: 0, pool: 0, slot: 0 };
       // a longer window can never be below a shorter one (the 30 d card uses the precise rolling ring)
       const best = share.diff >= (w.month?.diff || 0) ? share : w.month;
-      out.push({ label: `Last ${d} days`, share: best, days: d, filling: !oldest || now - oldest < d * 86400 });
+      out.push({ label: `Last ${d} days`, share: best, days: d, filling: !oldest || now - oldest < d * 86400, dim: dimFor(d, d - 30) });
     }
     const y = v2?.days?.find(x => x.days === 365);
-    const ys: HcShare = y && y.diff > (w.year?.diff || 0) ? { diff: y.diff, ts: y.ts, pool: 0, slot: y.slot, coin: y.coin, host: y.host } : w.year;
-    out.push({ label: 'One year', share: ys, days: 365, filling: !oldest || now - oldest < 365 * 86400 });
+    const ys: HcShare = y && y.diff > (w.year?.diff || 0) ? { diff: y.diff, ts: y.ts, pool: 0, slot: y.slot, coin: y.coin, host: y.host, ...who(y) } : w.year;
+    out.push({ label: 'One year', share: ys, days: 365, filling: !oldest || now - oldest < 365 * 86400, dim: dimFor(365, 330) });
     out.push({ label: 'All time', share: w.allTime, all: true });
     return out;
   }

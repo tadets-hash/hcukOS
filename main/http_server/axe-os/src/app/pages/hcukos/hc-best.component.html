@@ -4,7 +4,8 @@
     <span class="hc-hint">{{ (best.history?.length || 0) + (best.v2?.top?.length || 0) }} stored shares + {{ best.v2?.blocks?.length || 0 }} blocks found · date, difficulty, coin, worker, pool, uptime</span>
   </div>
   <div class="hc-stat-row">
-    <div class="hc-stat hcb-card" *ngFor="let c of cards" [class.hc-stat-all]="c.all">
+    <div class="hc-stat hcb-card" *ngFor="let c of cards" [class.hc-stat-all]="c.all" [class.hcb-dim]="c.dim"
+        [title]="c.dim ? 'Lights up when the miner has ' + (c.days === 30 ? 7 : (c.days === 365 ? 330 : c.days! - 30)) + ' days of saved history' : ''">
       <div class="hc-stat-label">{{ c.label }}</div>
       <div class="hc-stat-value hc-orb">{{ formatDiff(c.share.diff) }}</div>
       <div class="hc-stat-sub">{{ c.share.diff ? formatTs(c.share.ts) : (c.filling ? 'history still filling' : 'no share yet') }}</div>

@@ -233,6 +233,9 @@ static bool flashRead(uint32_t addr, void *dst, size_t len)
     return esp_flash_read(esp_flash_default_chip, dst, addr, len) == ESP_OK;
 }
 
+static bool s_migrated = false;
+static const size_t HIST2_V1_SIZE = offsetof(Hist2, dayWorker);
+
 static void histLoad()
 {
     uint32_t size = 0;
@@ -245,21 +248,37 @@ static void histLoad()
     Hist2Hdr hdr[2] = {};
     bool valid[2] = {false, false};
     const uint32_t base[2] = {HIST2_FLASH_A, HIST2_FLASH_B};
+    // v2 final (item 19): copies written by alpha.1-4 are HIST2_V1_SIZE bytes (no day worker / uptime arrays)
+    bool oldFmt[2] = {false, false};
     for (int i = 0; i < 2; i++) {
         if (!flashRead(base[i], &hdr[i], sizeof(Hist2Hdr))) continue;
-        if (hdr[i].magic != HIST2_HDR_MAGIC || hdr[i].len != sizeof(Hist2)) continue;
-        if (!flashRead(base[i] + sizeof(Hist2Hdr), s_copy, sizeof(Hist2))) continue;
-        valid[i] = crc32(s_copy, sizeof(Hist2)) == hdr[i].crc && s_copy->valid();
+        bool isNew = hdr[i].len == sizeof(Hist2);
+        bool isOld = hdr[i].len == HIST2_V1_SIZE && HIST2_V1_SIZE < sizeof(Hist2);
+        if (hdr[i].magic != HIST2_HDR_MAGIC || !(isNew || isOld)) continue;
+        memset(s_copy, 0, sizeof(Hist2));
+        if (!flashRead(base[i] + sizeof(Hist2Hdr), s_copy, hdr[i].len)) continue;
+        valid[i] = crc32(s_copy, hdr[i].len) == hdr[i].crc && s_copy->valid();
+        oldFmt[i] = isOld;
     }
     int pick = hist2Pick(hdr, valid);
     if (pick < 0) {
         ESP_LOGI(TAG, "no long history in flash yet");
         return;
     }
-    flashRead(base[pick] + sizeof(Hist2Hdr), s_h, sizeof(Hist2));
-    if (!s_h->valid() || crc32(s_h, sizeof(Hist2)) != hdr[pick].crc) {
+    memset(s_h, 0, sizeof(Hist2));
+    flashRead(base[pick] + sizeof(Hist2Hdr), s_h, hdr[pick].len);
+    if (!s_h->valid() || crc32(s_h, hdr[pick].len) != hdr[pick].crc) {
         s_h->reset();
         return;
+    }
+    if (oldFmt[pick]) {
+        // keep every daily best, top share and block; the new arrays start empty (unknown) and are
+        // filled from matching stored shares below. The next save writes the new format.
+        memset(s_h->dayWorker, 0, sizeof(s_h->dayWorker));
+        memset(s_h->dayUpMin, 0, sizeof(s_h->dayUpMin));
+        s_migrated = true;
+        ESP_LOGI(TAG, "long history: migrated the alpha.x format (%u -> %u bytes), daily bests kept",
+                 (unsigned) hdr[pick].len, (unsigned) sizeof(Hist2));
     }
     s_seq = hdr[pick].seq;
     s_nextCopy = pick ^ 1;
@@ -342,12 +361,36 @@ void v2Seed(const BestStore &b)
     PThreadGuard g(s_mutex);
     bool any = s_h->topCount() > 0;
     for (int i = 0; i < DAYS_N && !any; i++) any = s_h->days[i].ts != 0;
+    // item 19: daily bests saved by alpha.x have no worker / uptime - recover them from the same share
+    // if it is still stored (top 100, block log, NVS best records). Runs on every boot, only fills unknowns.
+    {
+        static ShareRec recs[TOP_N + BLOCKS_N + 1 + BEST_TOP + BEST_HOURS + BEST_DAYS + BEST_WEEKS];
+        int n = 0;
+        for (int i = 0; i < TOP_N; i++) recs[n++] = s_h->top[i];
+        for (int i = 0; i < s_h->blockCount(); i++) {
+            const BlockRec &bl = s_h->blockAt(i);
+            ShareRec r{};
+            r.diff = bl.diff; r.ts = bl.ts; r.worker = bl.worker; r.uptime = bl.uptime;
+            recs[n++] = r;
+        }
+        recs[n++] = b.allTime;
+        for (int i = 0; i < BEST_TOP; i++) recs[n++] = b.top[i];
+        for (int i = 0; i < BEST_HOURS; i++) recs[n++] = b.hourly[i];
+        for (int i = 0; i < BEST_DAYS; i++) recs[n++] = b.daily[i];
+        for (int i = 0; i < BEST_WEEKS; i++) recs[n++] = b.weekly[i];
+        int got = s_h->dayRecoverWho(recs, n);
+        if (got) {
+            s_dirty = true;
+            ESP_LOGI(TAG, "daily bests: worker / uptime recovered for %d day(s)", got);
+        }
+        if (s_migrated) s_dirty = true; // write the new format once
+    }
     if (any) return;
     int n = 0;
     auto add = [&](const ShareRec &r) {
         if (!(r.diff > 0)) return;
         s_h->topRecord(r);
-        if (r.ts) s_h->dayRecord(r.diff, r.ts, r.slot, (uint8_t) (r.rsv & 0xff), shareHost(r));
+        if (r.ts) s_h->dayRecord(r.diff, r.ts, r.slot, (uint8_t) (r.rsv & 0xff), shareHost(r), r.worker, r.uptime);
         n++;
     };
     add(b.allTime);
@@ -390,7 +433,7 @@ void v2Share(int ch, int slot, double diff, double netDiff, uint32_t ts, uint16_
             }
         }
         if (diff > s_dayBest) {
-            if (s_h->dayRecord(diff, ts, sl, (uint8_t) (tag & 0xff), (uint8_t) ((tag >> 8) & 0xff))) s_dirty = true;
+            if (s_h->dayRecord(diff, ts, sl, (uint8_t) (tag & 0xff), (uint8_t) ((tag >> 8) & 0xff), worker, up)) s_dirty = true;
             s_dayBest = diff;
         }
     }
@@ -512,13 +555,19 @@ void v2BestToJson(JsonObject obj, uint32_t now)
     static const int days[] = {7, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 365};
     JsonArray w = obj["days"].to<JsonArray>();
     for (int d : days) {
-        DayRec r = cp->bestDays(now, d);
+        int bi = cp->bestDaysIdx(now, d);
+        DayRec r = bi >= 0 ? cp->days[bi] : DayRec{};
         JsonObject o = w.add<JsonObject>();
         o["days"] = d;
         o["diff"] = r.diff;
         o["ts"] = r.ts;
         o["slot"] = (r.diff > 0 && r.slot != 0xff) ? r.slot + 1 : 0;
         tagJson(o, r.coin, r.host);
+        // item 19 (additive fields): worker + uptime of that daily best
+        if (bi >= 0 && r.diff > 0) {
+            o["workerIdx"] = cp->dayWorker[bi];
+            o["uptimeS"] = cp->dayUptimeS((size_t) bi);
+        }
     }
     // how far back the daily record goes (cards beyond it are "still filling")
     uint32_t oldest = 0;

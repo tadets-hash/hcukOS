@@ -88,7 +88,7 @@ export interface HcBlock {
 }
 export interface HcBestV2 {
   flash?: boolean; error?: string; oldestDay?: number; blockTotal?: number;
-  days: { days: number; diff: number; ts: number; slot: number; coin: string; host: string }[];
+  days: { days: number; diff: number; ts: number; slot: number; coin: string; host: string; workerIdx?: number; uptimeS?: number }[];
   top: HcShare[]; blocks: HcBlock[];
 }
 export interface HcBest {

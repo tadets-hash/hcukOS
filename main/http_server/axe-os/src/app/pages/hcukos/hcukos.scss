@@ -385,3 +385,7 @@ $hc-navy-2: #13294b;
   .hcg-hb-row { grid-template-columns: 5rem 1fr 4rem; gap: .35rem; }
   .hcg-hb-axis { margin: .2rem 4.35rem 0 5.35rem; }
 }
+
+// v2 final (item 27): 30-day and longer Best Shares cards stay dimmed until the previous milestone
+.hcb-card.hcb-dim { opacity: .42; filter: saturate(.55); transition: opacity .4s ease, filter .4s ease; }
+.hcb-card.hcb-dim:hover { opacity: .8; filter: none; }

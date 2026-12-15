@@ -113,6 +113,10 @@ struct Hist2 {
     uint32_t hrLastHour;
     uint16_t hrHead, hrCount;
     HrRec hr[HR30_N];
+    // v2 final (item 19): worker + uptime of each daily best, parallel to days[] (same index).
+    // Appended at the end so an alpha.1-4 copy (the bytes before these arrays) loads unchanged.
+    uint8_t dayWorker[DAYS_N];    // WorkerTable index 1..BEST_WORKERS, 0 = unknown
+    uint8_t dayUpMin[DAYS_N][3];  // uptime in whole minutes when the share was found, 24 bit LE, 0 = unknown
 
     void reset()
     {
@@ -127,16 +131,67 @@ struct Hist2 {
     }
 
     // ---- daily bests (Europe/London calendar days, 366-entry ring)
-    bool dayRecord(double diff, uint32_t ts, uint8_t slot, uint8_t coin1, uint8_t host)
+    void daySetWho(size_t idx, uint16_t worker, uint32_t uptimeS)
+    {
+        dayWorker[idx] = (uint8_t) (worker <= 255 ? worker : 0);
+        uint32_t m = uptimeS / 60;
+        if (uptimeS && !m) m = 1; // found in the first minute: still "known"
+        if (m > 0xffffffu) m = 0xffffffu;
+        dayUpMin[idx][0] = (uint8_t) (m & 0xff);
+        dayUpMin[idx][1] = (uint8_t) ((m >> 8) & 0xff);
+        dayUpMin[idx][2] = (uint8_t) ((m >> 16) & 0xff);
+    }
+    uint32_t dayUptimeS(size_t idx) const
+    {
+        uint32_t m = (uint32_t) dayUpMin[idx][0] | ((uint32_t) dayUpMin[idx][1] << 8) | ((uint32_t) dayUpMin[idx][2] << 16);
+        return m * 60;
+    }
+    bool dayRecord(double diff, uint32_t ts, uint8_t slot, uint8_t coin1, uint8_t host, uint16_t worker = 0,
+                   uint32_t uptimeS = 0)
     {
         if (!(diff > 0) || ts < 1700000000u) return false;
         int64_t key = ukDayKey(ts);
-        DayRec &d = days[(size_t) (key % DAYS_N)];
+        size_t idx = (size_t) (key % DAYS_N);
+        DayRec &d = days[idx];
         if (d.ts == 0 || ukDayKey(d.ts) != key || diff > d.diff) {
             d.diff = diff; d.ts = ts; d.slot = slot; d.coin = coin1; d.host = host; d.rsv = 0;
+            daySetWho(idx, worker, uptimeS);
             return true;
         }
         return false;
+    }
+    // index of the daily best of the last n calendar days (-1 = none)
+    int bestDaysIdx(uint32_t now, int n) const
+    {
+        int bi = -1;
+        if (now < 1700000000u || n <= 0) return -1;
+        int64_t today = ukDayKey(now);
+        for (int i = 0; i < DAYS_N; i++) {
+            const DayRec &d = days[i];
+            if (!d.ts || !(d.diff > 0) || d.ts > now + 300) continue;
+            int64_t k = ukDayKey(d.ts);
+            if (k > today || today - k >= n) continue;
+            if (bi < 0 || d.diff > days[bi].diff) bi = i;
+        }
+        return bi;
+    }
+    // migration (item 19): a daily best recorded before this version has no worker / uptime; take them
+    // from the same share if it is still in the top 100, the block log or one of the NVS best records.
+    int dayRecoverWho(const ShareRec *recs, int n)
+    {
+        int got = 0;
+        for (int i = 0; i < DAYS_N; i++) {
+            const DayRec &d = days[i];
+            if (!d.ts || !(d.diff > 0) || dayWorker[i] || dayUptimeS(i)) continue;
+            for (int j = 0; j < n; j++) {
+                const ShareRec &r = recs[j];
+                if (r.ts != d.ts || r.diff != d.diff || (!r.worker && !r.uptime)) continue;
+                daySetWho((size_t) i, r.worker, r.uptime);
+                got++;
+                break;
+            }
+        }
+        return got;
     }
     // best of the last n calendar days including today (n = 1 -> today only)
     DayRec bestDays(uint32_t now, int n) const
@@ -253,6 +308,8 @@ struct Hist2 {
     {
         ShareRec keep = top[0];
         memset(days, 0, sizeof(days));
+        memset(dayWorker, 0, sizeof(dayWorker));
+        memset(dayUpMin, 0, sizeof(dayUpMin));
         memset(top, 0, sizeof(top));
         if (keepBest) top[0] = keep;
     }

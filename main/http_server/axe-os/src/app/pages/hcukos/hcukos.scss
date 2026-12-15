@@ -440,3 +440,9 @@ $hc-navy-2: #13294b;
 .hc-brand-foot .hc-bf-shufps { display: flex; align-items: center; gap: .5rem; color: #c7d3e6; cursor: default; }
 .hc-brand-foot .hc-bf-shufps svg { color: #c7d3e6; }
 .hc-brand-foot .hc-bf-shufps b { display: block; color: #f6f5f5; }
+
+/* v2 final (item 6): Yes / No confirm dialog */
+.hc-confirm { background: #0b1a30; border: 1px solid #f26a1b; border-radius: 10px; padding: 1rem 1.2rem; max-width: 30rem; color: #dfe7f3; }
+.hc-confirm-title { font-weight: 800; color: #f2a11b; font-size: 1.05rem; margin-bottom: .5rem; }
+.hc-confirm-text { white-space: pre-line; font-size: .88rem; line-height: 1.4; }
+.hc-confirm-btns { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }

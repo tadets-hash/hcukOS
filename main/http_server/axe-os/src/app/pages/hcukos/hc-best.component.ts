@@ -1,6 +1,7 @@
 // hcukOS - Best Shares page (last 24 h / 7 / 30 / 365 days / all time, top shares, beta5: uptime, CSV export, odds)
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { NbToastrService } from '@nebular/theme';
+import { HcConfirmService } from './hc-confirm.component';
 import { Subscription, interval, startWith, switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
 import { HcBest, HcBlock, HcPoolStatus, HcService, HcShare, HcSlot, SPLIT_COLORS, UPTIME_INFO, blockChance, formatDiff, formatGh, formatTs, formatUptime, foundAfterReboot, oddsLabel, workerLabel } from './hc.service';
@@ -25,7 +26,7 @@ export class HcBestComponent implements OnInit, OnDestroy {
   private sub2?: Subscription;
   minerHost = '';
 
-  constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService) {}
+  constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService, private askYes: HcConfirmService) {}
 
   ngOnInit(): void {
     this.hc.getPools().subscribe({ next: r => this.slots = r.slots, error: () => {} });
@@ -272,7 +273,8 @@ export class HcBestComponent implements OnInit, OnDestroy {
 
   /** beta6: separate button + confirm, clears the all-time best only */
   resetAllTime() {
-    if (!confirm('Reset the ALL TIME best share?\n\nThis erases your all-time record (and the stock best difficulty). It cannot be undone.')) return;
+    this.askYes.ask('Reset the ALL TIME best share?', 'This erases your all-time record (and the stock best difficulty). It cannot be undone.', true).subscribe(yes => {
+    if (!yes) return;
     this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
       switchMap(({ totp }: EnsureOtpResult) => this.hc.resetBestAllTime(totp)),
       switchMap(() => this.hc.getBest()),
@@ -280,13 +282,16 @@ export class HcBestComponent implements OnInit, OnDestroy {
       next: b => { this.best = b; this.toastr.success('All-time best reset', 'Best Shares'); },
       error: e => this.toastr.danger('Reset failed: ' + e.message, 'Error'),
     });
+    });
   }
 
   /** alpha.3: danger button - wipes the period cards (24 h … One Year) and the daily history as well */
   resetHistory() {
-    if (!confirm('WIPE THE PERIOD HISTORY?\n\nThis erases the 24 h … 330 d / One Year cards, the daily history and the Top Shares. ' +
-      'The All Time best and Blocks Found are kept. It cannot be undone.')) return;
-    if (!confirm('Last check: really wipe the period cards and daily history?')) return;
+    this.askYes.ask('Wipe the period history?', 'This erases the 24 h … 330 d / One Year cards, the daily history and the Top Shares. ' +
+      'The All Time best and Blocks Found are kept. It cannot be undone.', true).subscribe(yes => {
+    if (!yes) return;
+    this.askYes.ask('Last check', 'Really wipe the period cards and daily history?', true).subscribe(yes2 => {
+    if (!yes2) return;
     this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
       switchMap(({ totp }: EnsureOtpResult) => this.hc.resetBestHistory(totp)),
       switchMap(() => this.hc.getBest()),
@@ -294,16 +299,19 @@ export class HcBestComponent implements OnInit, OnDestroy {
       next: b => { this.best = b; this.toastr.success('Period history wiped', 'Best Shares'); },
       error: e => this.toastr.danger('Reset failed: ' + e.message, 'Error'),
     });
+    }); });
   }
 
   reset() {
-    if (!confirm('Reset best shares?\n\nThis clears the Top Shares list and the session best only. The period cards (24 h … One Year, All Time), the daily history and Blocks Found are kept.')) return;
+    this.askYes.ask('Reset best shares?', 'This clears the Top Shares list and the session best only. The period cards (24 h … One Year, All Time), the daily history and Blocks Found are kept.').subscribe(yes => {
+    if (!yes) return;
     this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
       switchMap(({ totp }: EnsureOtpResult) => this.hc.resetBest(totp)),
       switchMap(() => this.hc.getBest()),
     ).subscribe({
       next: b => { this.best = b; this.toastr.success('Top shares and session best reset', 'Best Shares'); },
       error: e => this.toastr.danger('Reset failed: ' + e.message, 'Error'),
+    });
     });
   }
 }

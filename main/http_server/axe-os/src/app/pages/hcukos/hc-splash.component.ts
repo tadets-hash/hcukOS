@@ -1,6 +1,7 @@
 // hcukOS - custom LCD boot splash images (converted in the browser to the LCD's native RGB565)
 import { Component, OnInit } from '@angular/core';
 import { NbToastrService } from '@nebular/theme';
+import { HcConfirmService } from './hc-confirm.component';
 import { switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
 import { SystemService } from '../../services/system.service';
@@ -37,7 +38,7 @@ export class HcSplashComponent implements OnInit {
   restartRequired = false;
 
   constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService,
-              private systemService: SystemService) {}
+              private systemService: SystemService, private askYes: HcConfirmService) {}
 
   ngOnInit(): void { this.load(); }
 
@@ -123,13 +124,15 @@ export class HcSplashComponent implements OnInit {
   }
 
   restoreDefault() {
-    if (!confirm('Delete all custom splash images and go back to the hcukOS splash?')) return;
+    this.askYes.ask('Delete all custom splash images?', 'Go back to the hcukOS splash?').subscribe(yes => {
+    if (!yes) return;
     this.busy = true;
     this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
       switchMap(({ totp }: EnsureOtpResult) => this.hc.resetSplash(totp)),
     ).subscribe({
       next: () => { this.busy = false; this.toastr.success('Default hcukOS splash restored', 'Splash'); this.load(); },
       error: e => { this.busy = false; this.toastr.danger('Reset failed: ' + e.message, 'Error'); },
+    });
     });
   }
 

@@ -1,3 +1,4 @@
+import { HcConfirmComponent } from './hc-confirm.component';
 import { HttpClientModule } from '@angular/common/http';
 // hcukOS pages module (Pools, Schedules, Best Shares, Splash images)
 import { NgModule } from '@angular/core';
@@ -24,7 +25,7 @@ import { HcBrandFooterComponent } from './hc-brand-footer.component';
 
 import { HcCoffeeCardComponent, HcLcdRotateComponent, HcV2SettingsComponent } from './hc-v2-settings.component';
 @NgModule({
-  declarations: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcProfileEditorComponent, HcSplashComponent,
+  declarations: [HcConfirmComponent, HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcProfileEditorComponent, HcSplashComponent,
                  HcSplitComponent, HcDashboardComponent, HcBrandFooterComponent,
                  HcChartComponent, HcGraphsComponent, HcClockComponent, HcHeartbeatComponent, HcAlertToastComponent, HcAlertsCardComponent, HcQuietCardComponent, HcBackupCardComponent, HcLogosCardComponent, HcHeaderLogoCardComponent,
                  HcV2SettingsComponent, HcLcdRotateComponent, HcCoffeeCardComponent, HcStorageCardComponent],

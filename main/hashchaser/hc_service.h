@@ -28,5 +28,6 @@ bool serviceFlushAll(int timeoutMs);
 
 const char *activeScheduleName();         // "" when no schedule is active
 int activeScheduleIndex();
+int activePerfIndex();            // item 12a: -1 when no hashing-profile schedule is active
 
 } // namespace hc

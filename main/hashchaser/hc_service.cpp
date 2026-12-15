@@ -51,6 +51,7 @@ static StratumManagerHC *s_mgr = nullptr;
 static volatile int s_activeSlot[STRATUM_MAX_CONN] = {0, 1, 2, 3, 4, 5};
 
 static HcState s_state;
+static char s_activePerfName[24] = ""; // item 12a
 static volatile bool s_reload = true;
 static int s_activeSched = -2; // -2 = never evaluated
 static char s_activeName[24] = "";
@@ -371,6 +372,8 @@ void statusToJson(JsonObject obj)
     }
     obj["activeSchedule"] = activeScheduleIndex();
     obj["activeScheduleName"] = s_activeName;
+    obj["activePerf"] = hc::activePerfIndex();
+    obj["activePerfName"] = s_activePerfName;
     guardToJson(obj["safe"].to<JsonObject>());
     Board *board = SYSTEM_MODULE.getBoard();
     if (board) {
@@ -420,13 +423,30 @@ static int findActiveSchedule(time_t now)
     return -1;
 }
 
+// item 12a: active hashing-profile / pause schedule (first enabled match), -1 = none
+static int s_activePerf = -1;
+
+static int findActivePerf(time_t now)
+{
+    if (now < 1700000000) return -1;
+    LocalTime lt = ukLocal(now);
+    for (int i = 0; i < s_state.numPerf; i++) {
+        const PerfCfg &s = s_state.perf[i];
+        if (!s.enabled) continue;
+        if (scheduleMatches(s.days, s.start, s.end, lt.wday, lt.minuteOfDay)) return i;
+    }
+    return -1;
+}
+int activePerfIndex() { return s_activePerf; }
+
 static void evaluateSchedules(bool force)
 {
     time_t now = 0;
     time(&now);
     // safe mode: no schedules (no frequency/voltage override, base settings only)
     int idx = safeMode() ? -1 : findActiveSchedule(now);
-    if (!force && idx == s_activeSched) return;
+    int pidx = safeMode() ? -1 : findActivePerf(now);
+    if (!force && idx == s_activeSched && pidx == s_activePerf) return;
 
     // safety: never touch frequency/voltage while the board reports a fault (overheat,
     // VR fault, ...). The stock protection stays in charge; we retry on the next tick.
@@ -441,17 +461,21 @@ static void evaluateSchedules(bool force)
         return;
     }
     s_activeSched = idx;
+    s_activePerf = pidx;
 
     Board *board = SYSTEM_MODULE.getBoard();
     const ScheduleCfg *s = idx >= 0 ? &s_state.sched[idx] : nullptr;
     snprintf(s_activeName, sizeof(s_activeName), "%s", s ? s->name : "");
     ESP_LOGI(TAG, "schedule: %s", s ? s->name : "(base settings)");
 
-    if (board && !(s && s->pause)) {
-        board->setHcOverride(s ? s->freq : 0, s ? s->mv : 0);
+    // item 12a: frequency / voltage / pause come from the hashing-profile schedules, independent of the pool split
+    const PerfCfg *pf = pidx >= 0 ? &s_state.perf[pidx] : nullptr;
+    snprintf(s_activePerfName, sizeof(s_activePerfName), "%s", pf ? pf->name : "");
+    if (board && !(pf && pf->pause)) {
+        board->setHcOverride(pf ? pf->freq : 0, pf ? pf->mv : 0);
     }
     // v2: pause-hashing schedule (ASICs off, web UI + LCD on; resumes with a clean restart)
-    v2PauseEvaluate(s && s->pause, s ? s->name : "", s ? s->end : 0);
+    v2PauseEvaluate(pf && pf->pause, pf ? pf->name : "", pf ? pf->end : 0);
     if (s_mgr) {
         const PoolProfile &p = (s && s->hasProfile) ? s->profile : s_state.base;
         s_mgr->applyProfile(p);
@@ -513,8 +537,8 @@ static void task(void *)
             if (v2Paused() && tick % 3 == 0) {
                 time_t now = 0;
                 time(&now);
-                int idx = findActiveSchedule(now);
-                const ScheduleCfg *s = idx >= 0 ? &s_state.sched[idx] : nullptr;
+                int pi = findActivePerf(now); // item 12a
+                const PerfCfg *s = pi >= 0 ? &s_state.perf[pi] : nullptr;
                 v2PauseEvaluate(s && s->pause, s ? s->name : "", s ? s->end : 0);
             }
             tick++;

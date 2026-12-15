@@ -53,11 +53,27 @@ struct ScheduleCfg {
     PoolProfile profile;
 };
 
+// v2 final (item 12a): separate hashing-profile / pause schedules (frequency, core voltage, pause), up to 4,
+// running side by side with the 8 pool-split schedules.
+static const int MAX_PERF_SCHEDULES = 4;
+struct PerfCfg {
+    char name[24] = {0};
+    bool enabled = false;
+    uint8_t days = 0x7f;
+    uint16_t start = 0;
+    uint16_t end = 0;
+    uint16_t freq = 0;
+    uint16_t mv = 0;
+    bool pause = false;
+};
+
 struct HcState {
     bool enabled = false; // hc_en: HashChaser multi-pool manager active
     PoolProfile base;
     ScheduleCfg sched[MAX_SCHEDULES];
     int numSched = 0;
+    PerfCfg perf[MAX_PERF_SCHEDULES]; // item 12a
+    int numPerf = 0;
     int recheckMin = RECHECK_DEFAULT_MIN; // hc_rchk: offline / backup recheck interval (minutes)
 };
 
@@ -74,5 +90,8 @@ bool parseSchedule(JsonVariantConst v, ScheduleCfg &s);
 // store (validated) base profile / schedules
 void saveBase(const PoolProfile &p);
 void saveSchedules(const ScheduleCfg *s, int n);
+void perfToJson(const PerfCfg &s, JsonObject obj);
+bool parsePerf(JsonVariantConst v, PerfCfg &s);
+void savePerf(const PerfCfg *s, int n);
 
 } // namespace hc

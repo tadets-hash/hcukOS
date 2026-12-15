@@ -245,6 +245,10 @@ esp_err_t GET_hc(httpd_req_t *req)
             hc::scheduleToJson(st.sched[i], arr.add<JsonObject>());
         }
         doc["maxSchedules"] = hc::MAX_SCHEDULES;
+        // item 12a (additive): hashing-profile / pause schedules
+        JsonArray parr = doc["perfSchedules"].to<JsonArray>();
+        for (int i = 0; i < st.numPerf; i++) hc::perfToJson(st.perf[i], parr.add<JsonObject>());
+        doc["maxPerfSchedules"] = hc::MAX_PERF_SCHEDULES;
         hc::statusToJson(doc["status"].to<JsonObject>());
     } else if (pathIs(p, "best")) {
         hc::bestToJson(doc.to<JsonObject>());
@@ -498,6 +502,15 @@ esp_err_t POST_hc(httpd_req_t *req)
             if (hc::parseSchedule(v, tmp[n])) n++;
         }
         hc::saveSchedules(tmp, n);
+        if (doc["perfSchedules"].is<JsonArrayConst>()) { // item 12a: only replaced when sent
+            static hc::PerfCfg ptmp[hc::MAX_PERF_SCHEDULES];
+            int pn = 0;
+            for (JsonVariantConst v : doc["perfSchedules"].as<JsonArrayConst>()) {
+                if (pn >= hc::MAX_PERF_SCHEDULES) break;
+                if (hc::parsePerf(v, ptmp[pn])) pn++;
+            }
+            hc::savePerf(ptmp, pn);
+        }
     } else {
         return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not found");
     }

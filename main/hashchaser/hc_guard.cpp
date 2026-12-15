@@ -62,6 +62,7 @@ void recoveryClear(uint8_t reason)
     setEnabled(false);
     Config::cfgSetStr("hc_base", "");
     Config::cfgSetStr("hc_sched", "");
+    Config::cfgSetStr("hc_perf", "[]"); // item 12a
     Config::flush();
     s_safe = reason;
     nvsSet("safe", reason);

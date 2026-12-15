@@ -1,4 +1,7 @@
 <div class="hc-page" *ngIf="loaded; else loadingTpl">
+  <div class="hc-sched-cols">
+  <div class="hc-sched-col">
+  <h5 class="hc-col-title">Pool-split schedules <small>(up to {{ max }})</small></h5>
   <nb-card class="hc-card">
     <nb-card-header class="hc-title">Schedules</nb-card-header>
     <nb-card-body>
@@ -21,16 +24,9 @@
     <nb-card-header class="hc-title">
       <input nbInput fieldSize="small" [(ngModel)]="s.name" maxlength="23" style="max-width: 12rem" />
       <span *ngIf="status?.activeSchedule === i" class="hc-badge hc-badge-primary">active now</span>
-      <span *ngIf="s.pause" class="hc-badge hc-badge-gold">pause</span>
     </nb-card-header>
     <nb-card-body>
       <div class="form-row"><nb-checkbox [(checked)]="s.enabled">Enabled</nb-checkbox></div>
-      <div class="form-row">
-        <nb-toggle [(checked)]="s.pause" status="danger">Pause hashing during this window</nb-toggle>
-        <small class="hc-hint" *ngIf="s.pause"> The ASICs are switched off (web interface and LCD stay on, the LCD shows
-          "HASHING PAUSED"). When the window ends the miner restarts once to resume hashing (at least 1 minute after the pause began).
-          Frequency, voltage and pool split below are ignored while paused.</small>
-      </div>
       <div class="form-row">
         <label class="form-label">Days:</label>
         <div class="form-control-wrapper hc-days">
@@ -48,6 +44,46 @@
           <small class="hc-hint"> (same time = all day)</small>
         </div>
       </div>
+      <hc-profile-editor [maxPools]="maxPools" [profile]="s.profile" [slots]="slots"></hc-profile-editor>
+      <div class="mt-2"><button nbButton size="tiny" status="basic" (click)="remove(i)">Remove schedule</button></div>
+    </nb-card-body>
+  </nb-card>
+
+  </div>
+  <div class="hc-sched-col">
+  <h5 class="hc-col-title">Hashing-profile &amp; pause schedules <small>(up to {{ perfMax }})</small></h5>
+  <p class="hc-hint">Runs side by side with the pool-split schedules: the first enabled profile that matches sets frequency and core voltage
+    (or pauses hashing); outside all of them the Settings values are used.</p>
+  <nb-card class="hc-card" *ngFor="let s of perf; let i = index" [class.hc-active]="status?.activePerf === i">
+    <nb-card-header class="hc-title">
+      <input nbInput fieldSize="small" [(ngModel)]="s.name" maxlength="23" style="max-width: 12rem" />
+      <span *ngIf="status?.activePerf === i" class="hc-badge hc-badge-primary">active now</span>
+      <span *ngIf="s.pause" class="hc-badge hc-badge-gold">pause</span>
+    </nb-card-header>
+    <nb-card-body>
+      <div class="form-row"><nb-checkbox [(checked)]="s.enabled">Enabled</nb-checkbox></div>
+      <div class="form-row">
+        <nb-toggle [(checked)]="s.pause" status="danger">Pause hashing during this window</nb-toggle>
+        <small class="hc-hint" *ngIf="s.pause"> The ASICs are switched off (web interface and LCD stay on, the LCD shows
+          "HASHING PAUSED"). When the window ends the miner restarts once to resume hashing (at least 1 minute after the pause began).</small>
+      </div>
+      <div class="form-row">
+        <label class="form-label">Days:</label>
+        <div class="form-control-wrapper hc-days">
+          <button *ngFor="let d of dayNames; let di = index" nbButton size="tiny"
+            [status]="hasDay(s, di) ? 'warning' : 'basic'" (click)="toggleDay(s, di)">{{ d }}</button>
+        </div>
+      </div>
+      <div class="form-row hc-nodays" *ngIf="s.enabled && (s.days % 128) === 0">⚠ This schedule is enabled but no day is selected, so it will never run. Pick at least one day.</div>
+      <div class="form-row">
+        <label class="form-label">From / to:</label>
+        <div class="form-control-wrapper">
+          <input nbInput fieldSize="small" type="time" [(ngModel)]="s.startStr" style="max-width: 8rem" /> –
+          <input nbInput fieldSize="small" type="time" [(ngModel)]="s.endStr" style="max-width: 8rem" />
+          <small class="hc-hint"> (same time = all day)</small>
+        </div>
+      </div>
+      <ng-container *ngIf="!s.pause">
       <div class="form-row">
         <label class="form-label">Frequency (MHz):</label>
         <div class="form-control-wrapper">
@@ -63,14 +99,19 @@
         </div>
       </div>
       <div class="hc-warn" *ngIf="warn(s)">⚠ {{ warn(s) }}</div>
-      <hc-profile-editor [maxPools]="maxPools" [profile]="s.profile" [slots]="slots"></hc-profile-editor>
-      <div class="mt-2"><button nbButton size="tiny" status="basic" (click)="remove(i)">Remove schedule</button></div>
+      </ng-container>
+      <div class="mt-2"><button nbButton size="tiny" status="basic" (click)="removePerf(i)">Remove profile schedule</button></div>
     </nb-card-body>
   </nb-card>
+  <div class="hc-actions">
+    <button nbButton size="small" status="info" (click)="addPerf()" [disabled]="perf.length >= perfMax">Add profile schedule</button>
+  </div>
+  </div>
+  </div>
 
   <div class="hc-actions">
-    <button nbButton size="small" status="info" (click)="add()" [disabled]="schedules.length >= max">Add schedule</button>
-    <button nbButton size="small" status="danger" (click)="save()" [disabled]="saving">Save schedules</button>
+    <button nbButton size="small" status="info" (click)="add()" [disabled]="schedules.length >= max">Add split schedule</button>
+    <button nbButton size="small" status="danger" (click)="save()" [disabled]="saving">Save all schedules</button>
   </div>
   <div class="hc-warn mt-2">⚠ Overclock schedules raise heat and power. Watch ASIC and VR temperatures after any change.</div>
   <!-- beta5: LCD quiet hours -->

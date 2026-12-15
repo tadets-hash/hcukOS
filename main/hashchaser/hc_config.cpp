@@ -389,6 +389,42 @@ void loadState(HcState &st)
         }
     }
     free(sch);
+
+    // item 12a: hashing-profile schedules. Migration from alpha.x / earlier v2 builds: while "hc_perf" was never
+    // written, the frequency / voltage / pause settings of the existing pool-split schedules become profile
+    // schedules with the same name, days and window (first 4 that set any of them). Nothing in hc_sched is changed.
+    for (int i = 0; i < MAX_PERF_SCHEDULES; i++) st.perf[i] = PerfCfg();
+    st.numPerf = 0;
+    char *pf = Config::cfgGetStrAlloc("hc_perf", "\x01");
+    bool havePerf = pf && strcmp(pf, "\x01") != 0;
+    if (havePerf && pf[0]) {
+        JsonDocument doc(&allocator);
+        if (deserializeJson(doc, pf) == DeserializationError::Ok) {
+            for (JsonVariantConst v : doc.as<JsonArrayConst>()) {
+                if (st.numPerf >= MAX_PERF_SCHEDULES) break;
+                if (parsePerf(v, st.perf[st.numPerf])) st.numPerf++;
+            }
+        } else {
+            ESP_LOGW(TAG, "hc_perf parse error, ignoring profile schedules");
+        }
+    } else if (!havePerf) {
+        for (int i = 0; i < st.numSched && st.numPerf < MAX_PERF_SCHEDULES; i++) {
+            const ScheduleCfg &o = st.sched[i];
+            if (!o.freq && !o.mv && !o.pause) continue;
+            PerfCfg &d = st.perf[st.numPerf++];
+            memcpy(d.name, o.name, sizeof(d.name));
+            d.enabled = o.enabled;
+            d.days = o.days;
+            d.start = o.start;
+            d.end = o.end;
+            d.freq = o.freq;
+            d.mv = o.mv;
+            d.pause = o.pause;
+        }
+        if (st.numPerf) ESP_LOGI(TAG, "item 12a: %d hashing profile(s) taken over from the existing schedules", st.numPerf);
+        savePerf(st.perf, st.numPerf); // remember that the split was done (writes "[]" when there was nothing)
+    }
+    free(pf);
 }
 
 void saveBase(const PoolProfile &p)
@@ -414,4 +450,47 @@ void saveSchedules(const ScheduleCfg *s, int n)
     Config::cfgSetStr("hc_sched", out.c_str());
 }
 
+// ---------------------------------------------------------------- item 12a: hashing-profile / pause schedules
+bool parsePerf(JsonVariantConst v, PerfCfg &s)
+{
+    if (!v.is<JsonObjectConst>()) return false;
+    PerfCfg n;
+    const char *name = v["name"].is<const char *>() ? v["name"].as<const char *>() : "Profile";
+    snprintf(n.name, sizeof(n.name), "%s", name);
+    for (char *c = n.name; *c; c++) if ((unsigned char) *c < 0x20) *c = ' ';
+    n.enabled = v["enabled"].as<bool>();
+    n.days = (uint8_t) (v["days"].as<int>() & 0x7f);
+    n.start = (uint16_t) clampInt(v["start"].as<int>(), 0, 1439);
+    n.end = (uint16_t) clampInt(v["end"].as<int>(), 0, 1439);
+    n.freq = (uint16_t) clampInt(v["frequency"].as<int>(), 0, 2000);
+    n.mv = (uint16_t) clampInt(v["coreVoltage"].as<int>(), 0, 2000);
+    n.pause = v["pause"] | false;
+    s = n;
+    return true;
+}
+
+void perfToJson(const PerfCfg &s, JsonObject o)
+{
+    o["name"] = s.name;
+    o["enabled"] = s.enabled;
+    o["days"] = s.days;
+    o["start"] = s.start;
+    o["end"] = s.end;
+    o["frequency"] = s.freq;
+    o["coreVoltage"] = s.mv;
+    o["pause"] = s.pause;
+}
+
+void savePerf(const PerfCfg *s, int n)
+{
+    PSRAMAllocator allocator;
+    JsonDocument doc(&allocator);
+    JsonArray arr = doc.to<JsonArray>();
+    for (int i = 0; i < n && i < MAX_PERF_SCHEDULES; i++) perfToJson(s[i], arr.add<JsonObject>());
+    std::string out;
+    serializeJson(doc, out);
+    Config::cfgSetStr("hc_perf", out.c_str());
+}
+
 } // namespace hc
+

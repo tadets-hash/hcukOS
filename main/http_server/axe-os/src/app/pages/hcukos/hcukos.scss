@@ -454,3 +454,8 @@ $hc-navy-2: #13294b;
 .hc-bkp-btns { flex-wrap: wrap; }
 .hc-defaultpool { margin-bottom: .8rem; }
 .hc-nodays { color: #ffb547; font-weight: 700; font-size: .82rem; }
+/* v2 final (item 12a): split and hashing-profile schedules side by side */
+.hc-sched-cols { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.hc-col-title { color: #f2a11b; font-weight: 800; margin: .2rem 0 .6rem; }
+.hc-col-title small { color: #8aa0b8; font-weight: 600; }
+@media (max-width: 1100px) { .hc-sched-cols { grid-template-columns: 1fr; } }

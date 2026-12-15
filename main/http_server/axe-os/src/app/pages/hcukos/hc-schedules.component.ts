@@ -6,6 +6,9 @@ import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service
 import { DAY_NAMES, HcProfile, HcSchedule, HcService, HcSlot, HcStatus, hhmmToMin, minToHHMM, profileForSave } from './hc.service';
 
 interface UiSchedule extends HcSchedule { startStr: string; endStr: string; }
+/** item 12a */
+export interface HcPerf { name: string; enabled: boolean; days: number; start: number; end: number; frequency: number; coreVoltage: number; pause?: boolean; }
+interface UiPerf extends HcPerf { startStr: string; endStr: string; }
 
 @Component({
   selector: 'hc-schedules',
@@ -20,6 +23,8 @@ export class HcSchedulesComponent implements OnInit {
   /** item 11: 4 on the NerdQAxe++, 6 on the NerdQX (from the status, additive field) */
   get maxPools(): number { return this.status?.maxPools || 6; }
   max = 8;
+  perf: UiPerf[] = [];
+  perfMax = 4;
   saving = false;
   dayNames = DAY_NAMES;
 
@@ -35,6 +40,8 @@ export class HcSchedulesComponent implements OnInit {
           profile: s.profile || this.defaultProfile() }));
         this.max = r.maxSchedules;
         this.status = r.status;
+        this.perf = ((r as any).perfSchedules || []).map((s: HcPerf) => ({ ...s, startStr: minToHHMM(s.start), endStr: minToHHMM(s.end) }));
+        this.perfMax = (r as any).maxPerfSchedules || 4;
         this.loaded = true;
       },
       error: e => this.toastr.danger('Could not load schedules: ' + e.message, 'Error'),
@@ -55,12 +62,19 @@ export class HcSchedulesComponent implements OnInit {
     });
   }
 
+  addPerf() {
+    if (this.perf.length >= this.perfMax) return;
+    this.perf.push({ name: `Profile ${this.perf.length + 1}`, enabled: false, days: 0x7f, start: 22 * 60, end: 7 * 60,
+      startStr: '22:00', endStr: '07:00', frequency: this.status?.baseFrequency || 0, coreVoltage: this.status?.baseCoreVoltage || 0, pause: false });
+  }
+  removePerf(i: number) { this.perf.splice(i, 1); }
+
   remove(i: number) { this.schedules.splice(i, 1); }
 
-  hasDay(s: UiSchedule, d: number) { return (s.days >> d) & 1; }
-  toggleDay(s: UiSchedule, d: number) { s.days ^= (1 << d); }
+  hasDay(s: { days: number }, d: number) { return (s.days >> d) & 1; }
+  toggleDay(s: { days: number }, d: number) { s.days ^= (1 << d); }
 
-  warn(s: UiSchedule): string {
+  warn(s: { frequency: number; coreVoltage: number }): string {
     if (!this.status) return '';
     const w: string[] = [];
     if (s.frequency && s.frequency > this.status.maxFrequency) w.push(`frequency will be clamped to ${this.status.maxFrequency} MHz`);
@@ -74,6 +88,10 @@ export class HcSchedulesComponent implements OnInit {
       schedules: this.schedules.map(s => ({
         name: s.name, enabled: s.enabled, days: s.days, start: hhmmToMin(s.startStr), end: hhmmToMin(s.endStr),
         frequency: +s.frequency || 0, coreVoltage: +s.coreVoltage || 0, profile: profileForSave(s.profile), pause: !!s.pause,
+      })),
+      perfSchedules: this.perf.map(s => ({
+        name: s.name, enabled: s.enabled, days: s.days, start: hhmmToMin(s.startStr), end: hhmmToMin(s.endStr),
+        frequency: +s.frequency || 0, coreVoltage: +s.coreVoltage || 0, pause: !!s.pause,
       })),
     };
     this.saving = true;

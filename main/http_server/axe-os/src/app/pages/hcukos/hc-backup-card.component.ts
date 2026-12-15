@@ -23,7 +23,7 @@ const MAX_RESTORE_BYTES = 16000; // firmware POST body limit (16 KB)
         <label class="hc-file-btn">Restore from file…<input type="file" accept=".json,application/json" (change)="pick($event)" [disabled]="busy"></label>
       </div>
       <div class="hc-restart-box" *ngIf="pending">
-        <span>Restore <b>{{ pendingName }}</b> ({{ pendingKeys }} settings from {{ pendingFw || 'unknown firmware' }}{{ pendingDate ? ', ' + pendingDate : '' }})?</span>
+        <span>Restore <b>{{ pendingName }}</b> ({{ pendingKeys }} settings from {{ pendingFw || 'unknown firmware' }}{{ pendingHost ? ', from miner ' + pendingHost : '' }}{{ pendingDate ? ', ' + pendingDate : '' }})?</span>
         <button nbButton size="tiny" status="danger" [disabled]="busy" (click)="restore()">Restore now</button>
         <button nbButton size="tiny" ghost (click)="pending = null">Cancel</button>
       </div>
@@ -35,7 +35,7 @@ const MAX_RESTORE_BYTES = 16000; // firmware POST body limit (16 KB)
 export class HcBackupCardComponent {
   busy = false;
   pending: any = null;
-  pendingName = ''; pendingKeys = 0; pendingFw = ''; pendingDate = '';
+  pendingName = ''; pendingKeys = 0; pendingFw = ''; pendingHost = ''; pendingDate = '';
   restartNeeded = false; restoredKeys = 0;
 
   constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService) {}
@@ -50,7 +50,8 @@ export class HcBackupCardComponent {
         const blob = new Blob([JSON.stringify(doc, null, 1)], { type: 'application/json' });
         const d = new Date();
         const stamp = d.toISOString().slice(0, 10);
-        const host = (location.hostname || 'miner').replace(/[^a-z0-9.-]/gi, '_');
+        // item 28b: the miner's hostname, not the address typed in the browser (often an IP)
+        const host = String(doc?.hostname || doc?.config?.hostname || location.hostname || 'miner').replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'miner';
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         a.download = `hcukos-settings-${host}-${stamp}.json`;
@@ -75,7 +76,7 @@ export class HcBackupCardComponent {
         this.toastr.danger('Not an hcukOS settings backup', 'Restore'); return;
       }
       this.pending = doc; this.pendingName = f.name; this.pendingKeys = Object.keys(doc.config).length;
-      this.pendingFw = doc.firmware || ''; this.pendingDate = doc.created ? new Date(doc.created * 1000).toLocaleString('en-GB', { timeZone: 'Europe/London' }) : '';
+      this.pendingFw = doc.firmware || ''; this.pendingHost = String(doc.hostname || doc.config?.hostname || ''); this.pendingDate = doc.created ? new Date(doc.created * 1000).toLocaleString('en-GB', { timeZone: 'Europe/London' }) : '';
     });
   }
 

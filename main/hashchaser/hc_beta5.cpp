@@ -1090,6 +1090,13 @@ void backupToJson(JsonDocument &doc)
     doc["firmware"] = HCUKOS_NAME " " HCUKOS_VERSION;
     doc["created"] = timeValidNow(now) ? (uint32_t) now : 0;
     doc["note"] = "Contains WiFi, pool and alert settings incl. passwords - keep it private.";
+    // v2 final (item 28b): the miner this backup came from (top level, outside "config": shown on restore,
+    // never written by itself; the restore behaviour of the config keys is unchanged)
+    {
+        char *h = Config::getHostname();
+        doc["hostname"] = h ? h : "";
+        free(h);
+    }
     Config::cfgExport(doc["config"].to<JsonObject>());
 }
 

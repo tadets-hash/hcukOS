@@ -39,7 +39,7 @@ export class HcBackupPromptComponent {
         this.downloaded = true;
         const blob = new Blob([JSON.stringify(doc, null, 1)], { type: 'application/json' });
         const stamp = new Date().toISOString().slice(0, 10);
-        const host = (location.hostname || 'miner').replace(/[^a-z0-9.-]/gi, '_');
+        const host = String(doc?.hostname || doc?.config?.hostname || location.hostname || 'miner').replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'miner';
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         a.download = `hcukos-settings-${host}-${stamp}.json`;

@@ -1,6 +1,7 @@
 // hcukOS (HashChaser) beta3 - multi-pool manager (percentage split across pools 1-6)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "stratum_manager_hc.h"
+#include <cstring>
 #include "hashchaser/hc_v2fw.h"
 #include "../hashchaser/hc_beta5.h"
 
@@ -139,9 +140,41 @@ void StratumManagerHC::applyEndpointLocked(int ch)
 void StratumManagerHC::applyProfile(const hc::PoolProfile &p)
 {
     PThreadGuard lock(m_mutex);
+    // v2 final (item 26): a schedule switch that only changes the weights must not drop the pool
+    // connections (pool uptime and vardiff carry over). Remember the candidate lists and the
+    // failover state of every connection; a connection whose candidate list (pool + backup) is
+    // unchanged afterwards keeps its state, and reloadConfig() below only reconnects a connection
+    // whose endpoint (host / port / user / password / TLS) really changed.
+    Cand oldCand[STRATUM_MAX_CONN][MAX_CAND];
+    hc::ChannelFsm oldFsm[STRATUM_MAX_CONN];
+    uint32_t oldSelDiff[STRATUM_MAX_CONN];
+    for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) {
+        memcpy(oldCand[ch], m_cand[ch], sizeof(m_cand[ch]));
+        oldFsm[ch] = m_fsm[ch];
+        oldSelDiff[ch] = m_selDiff[ch];
+    }
     buildChannels(p);
+    int kept = 0;
+    for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) {
+        const hc::ChannelFsm &o = oldFsm[ch];
+        hc::ChannelFsm &n = m_fsm[ch];
+        if (o.numCand <= 0 || n.numCand <= 0 || o.numCand != n.numCand) continue;
+        bool same = true;
+        for (int i = 0; i < n.numCand; i++) {
+            if (oldCand[ch][i].slot != m_cand[ch][i].slot || oldCand[ch][i].backup != m_cand[ch][i].backup) same = false;
+        }
+        if (!same) continue;
+        if (o.candIdx >= n.numCand) continue;
+        // same pool and backup as before: keep candidate (primary / backup), offline state and timers
+        int nc = n.numCand;
+        n = o;
+        n.numCand = nc;
+        m_selDiff[ch] = oldSelDiff[ch];
+        kept++;
+    }
     ESP_LOGI(TAG, "apply profile: %d %d %d %d %d %d %% (on mask 0x%02x), active connections=%d", p.pct[0], p.pct[1],
              p.pct[2], p.pct[3], p.pct[4], p.pct[5], p.onMask, (int) m_activeCount);
+    ESP_LOGI(TAG, "apply profile: %d connection(s) keep their state (weights changed in place)", kept);
     StratumManager::loadSettings(false);
     for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) {
         if (m_stratumTasks[ch] && m_fsm[ch].numCand == 0) {

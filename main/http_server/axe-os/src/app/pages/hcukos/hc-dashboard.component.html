@@ -65,6 +65,23 @@
     </div>
   </div>
 
+  <!-- v2 final (item 21/21b): compact Odds of a block row (Any pool + one tile per active pool) -->
+  <div class="hcd-card hcd-odds" *ngIf="odds.rows.length as _n">
+    <div class="hcd-odds-head"><span class="hcd-label">Odds of a block</span><span class="hcd-odds-note">· at the current hashrate</span></div>
+    <div class="hcd-odds-grid" [style.--n]="odds.rows.length + 1">
+      <div class="hcd-odds-tile hcd-odds-any">
+        <div class="hcd-odds-k">Any pool <small>· {{ formatGh(odds.totalGh) }}</small></div>
+        <div class="hcd-odds-v"><small>{{ oddsParts(odds.day).pre }}</small> <b>{{ oddsParts(odds.day).val }}</b> <small>per day</small></div>
+        <div class="hcd-odds-sub"><b>{{ oddsLabel(odds.year) }}</b> per year · expected time <b>{{ odds.expected }}</b></div>
+      </div>
+      <div class="hcd-odds-tile" *ngFor="let r of odds.rows" [style.--pc]="r.color">
+        <div class="hcd-odds-k" [style.color]="r.color">P{{ r.pool }} <span>{{ r.name }}</span> <small>· {{ r.coin }}</small></div>
+        <div class="hcd-odds-v"><small>{{ oddsParts(r.day).pre }}</small> <b>{{ oddsParts(r.day).val }}</b> <small>per day</small></div>
+        <div class="hcd-odds-sub"><b>{{ oddsLabel(r.year) }}</b> per year · {{ formatGh(r.gh) }} vs network <b>{{ diff(r.net) }}</b></div>
+      </div>
+    </div>
+  </div>
+
   <!-- v2.0.0-alpha.4: Clock + Heartbeat (default) or the classic chart, chosen per browser -->
   <hc-graphs [pools]="poolNrs" [poolNames]="poolNames" [status]="status.pools"></hc-graphs>
 
@@ -80,6 +97,8 @@
         <div class="hcd-row"><span>Frequency</span><b>{{ status.frequency }}<small>MHz</small></b></div>
         <div class="hcd-row"><span>Voltage</span><b>{{ status.coreVoltage }}<small>mV</small></b></div>
         <div class="hcd-row"><span>Best ever</span><b>{{ diff(info?.performance?.bestDiff) }}</b></div>
+        <div class="hcd-row"><span>Uptime</span><b>{{ uptimeStr }}</b></div>
+        <div class="hcd-row"><span>Session best</span><b>{{ diff(info?.performance?.bestSessionDiff) }}</b></div>
       </div>
       <div class="hcd-label mt hcd-shares">Shares</div>
       <div class="hcd-shares-grid">
@@ -108,6 +127,10 @@
             <div class="hcd-tmpl-k">Reward with fees</div>
             <div class="hcd-tmpl-v" [title]="t.outputs + ' outputs'">{{ amt(t.rewardSat) }}<small [title]="'detected from: ' + (t.coinSource || '—')">{{ t.coin || '?' }}</small></div>
           </div>
+          <div>
+            <div class="hcd-tmpl-k">Network difficulty</div>
+            <div class="hcd-tmpl-v">{{ diff(tplNetDiff) }}</div>
+          </div>
           <div class="full">
             <div class="hcd-tmpl-k">Coinbase message</div>
             <div class="hcd-code" [title]="t.tag || ''">{{ t.tag || '—' }}</div>
@@ -131,33 +154,45 @@
       <ng-template #noTpl><div class="hc-hint mt-2">{{ tplTabs.length ? 'No job from this pool yet.' : 'Waiting for the first job…' }}</div></ng-template>
     </div>
 
-    <div class="hcd-card hcd-fans">
-      <div class="hcd-label">Fans</div>
-      <div class="pbar-list">
-        <div class="pbar" *ngIf="info?.thermal?.vrTemp > 0" [class.pbar--max]="info.thermal.vrTemp >= vrCrit">
-          <div class="pbar__fill" [style.width.%]="pct(info.thermal.vrTemp, 20, 120)"></div>
-          <div class="pbar__label">Voltage Regulator</div>
-          <div class="pbar__value">
-            <span class="pbar__vr">
-              <span class="pbar__vrmeta" *ngIf="info.thermal.vrTempInt > 0">
-                <span>VRT ext <b>{{ info.thermal.vrTemp | number:'1.1-1' }}</b><span class="unit">°C</span></span>
-                <span>VRT int <b>{{ info.thermal.vrTempInt | number:'1.1-1' }}</b><span class="unit">°C</span></span>
-              </span>
-              <span class="pbar__sep" *ngIf="info.thermal.vrTempInt > 0">/</span>
-              <span class="pbar__main">{{ info.thermal.vrTemp | number:'1.1-1' }}<span class="unit">°C</span></span>
-            </span>
+    <div class="hcd-card hcd-fans hcd-ft">
+      <div class="hcd-ft-head"><div class="hcd-label">Fans &amp; temps</div>
+        <span class="hcd-ft-ok" *ngIf="(info?.thermal?.asicTemp || 0) < 70 && (info?.thermal?.vrTemp || 0) < vrCrit">Cooling OK</span></div>
+      <div class="hcd-ft-body">
+        <div class="hcd-ft-left">
+          <div class="hcd-ft-row" *ngIf="info?.thermal?.vrTemp > 0">
+            <span class="hcd-ft-ico">VR</span>
+            <span class="hcd-ft-name">Voltage regulator<small *ngIf="info.thermal.vrTempInt > 0">VRT ext {{ info.thermal.vrTemp | number:'1.1-1' }} °C · VRT int {{ info.thermal.vrTempInt | number:'1.1-1' }} °C</small></span>
+            <span class="hcd-ft-bar"><i [style.width.%]="pct(info.thermal.vrTemp, 20, 120)"></i></span>
+            <b class="hcd-ft-val">{{ info.thermal.vrTemp | number:'1.1-1' }}<small>°C</small></b>
+          </div>
+          <div class="hcd-ft-row" *ngFor="let f of fans; let i = index">
+            <span class="hcd-ft-ico">FAN</span>
+            <span class="hcd-ft-name">{{ fans.length > 1 ? (i === 0 ? 'ASIC fan' : 'VR fan') : 'Fan' }}</span>
+            <span class="hcd-ft-bar"><i [style.width.%]="pct(f.speed, 0, 100)"></i></span>
+            <b class="hcd-ft-val"><span *ngIf="f.rpm > 0">{{ f.rpm | number:'1.0-0' }}<small>RPM</small> </span>{{ f.speed | number:'1.0-0' }}<small>%</small></b>
           </div>
         </div>
-        <div class="pbar" *ngFor="let f of fans; let i = index" [class.pbar--max]="f.speed >= 100">
-          <div class="pbar__fill" [style.width.%]="pct(f.speed, 0, 100)"></div>
-          <div class="pbar__label">{{ fanLabel(i) }}</div>
-          <div class="pbar__value">
-            <span *ngIf="f.rpm > 0">{{ f.rpm | number:'1.0-0' }}<span class="unit">&nbsp;RPM</span></span>
-            <span class="pbar__sep" *ngIf="f.rpm > 0">/</span>
-            <span class="pbar__main">{{ f.speed | number:'1.0-0' }}<span class="unit">&nbsp;%</span></span>
+        <div class="hcd-ft-asic">
+          <div class="hcd-k">ASIC temp</div>
+          <div class="hcd-ft-asicv">{{ info?.thermal?.asicTemp | number:'1.1-1' }}<small>°C</small></div>
+          <div class="hcd-ft-chips" *ngIf="chipTemps.length">
+            <div *ngFor="let c of chipTemps; let i = index"><span>A{{ i + 1 }}</span><b>{{ c | number:'1.1-1' }}</b></div>
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- v2 final (item 20): full-width Power strip -->
+  <div class="hcd-card hcd-power">
+    <div class="hcd-power-head"><span class="hcd-label">Power</span>
+      <span class="hcd-power-note">Input {{ info?.power?.voltage | number:'1.1-1' }} V · {{ info?.power?.currentA | number:'1.2-2' }} A · ASIC rail {{ info?.power?.coreVoltageActual | number:'1.2-2' }} V</span></div>
+    <div class="hcd-power-grid">
+      <div class="hcd-power-tile" style="--pc:#f26a1b"><span class="hcd-k">Current ASIC voltage</span><b>{{ info?.power?.coreVoltageActual | number:'1.2-2' }}<small>V</small></b></div>
+      <div class="hcd-power-tile" style="--pc:#f2a11b"><span class="hcd-k">Current input</span><b>{{ info?.power?.currentA | number:'1.2-2' }}<small>A</small></b></div>
+      <div class="hcd-power-tile" style="--pc:#3d8bfd"><span class="hcd-k">Current voltage</span><b>{{ info?.power?.voltage | number:'1.1-1' }}<small>V</small></b></div>
+      <div class="hcd-power-tile" style="--pc:#2ec4b6"><span class="hcd-k">Power usage</span><b>{{ info?.power?.watts | number:'1.1-1' }}<small>W</small></b></div>
+      <div class="hcd-power-tile" style="--pc:#b45cf2"><span class="hcd-k">Efficiency</span><b>{{ efficiency !== null ? (efficiency | number:'1.2-2') : '—' }}<small>J/TH</small></b></div>
     </div>
   </div>
 </div>

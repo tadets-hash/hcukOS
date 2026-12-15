@@ -4,7 +4,7 @@
 // Shown on the stock dashboard while the multi-pool manager is running.
 import { Component, EventEmitter, Input, OnDestroy, OnInit, Output } from '@angular/core';
 import { Subscription, catchError, interval, of, startWith, switchMap } from 'rxjs';
-import { HcPoolStatus, HcService, HcStatus, HcTemplate, SPLIT_COLORS, STATUS_LABEL, formatGh, formatUptime, satToBtc, unitsToCoin } from './hc.service';
+import { HcPoolStatus, HcService, HcStatus, HcTemplate, SPLIT_COLORS, STATUS_LABEL, blockChance, formatGh, formatUptime, oddsLabel, satToBtc, unitsToCoin } from './hc.service';
 
 @Component({
   selector: 'hc-dashboard',
@@ -18,6 +18,8 @@ export class HcDashboardComponent implements OnInit, OnDestroy {
   status?: HcStatus;
   active = false;
   formatGh = formatGh;
+  formatUptime = formatUptime;
+  oddsLabel = oddsLabel;
   templates: HcTemplate[] = [];
   tplSel = 0;
   readonly vrCrit = 105;
@@ -67,6 +69,8 @@ export class HcDashboardComponent implements OnInit, OnDestroy {
     for (const t of this.templates) if (t.pool >= 1 && t.pool <= 6 && (seen.has(t.pool) || t.valid)) seen.set(t.pool, (seen.get(t.pool) || false) || t.valid);
     return Array.from(seen.entries()).sort((a, b) => a[0] - b[0]).map(([pool, valid]) => ({ pool, valid, coin: this.coinOf(pool) }));
   }
+  /** item 21: network difficulty of the selected pool's current job */
+  get tplNetDiff(): number { return this.pools.find(p => p.pool === this.tplSel)?.networkDifficulty || 0; }
   get tpl(): HcTemplate | undefined { return this.templates.find(t => t.pool === this.tplSel && t.valid); }
 
   get hashGh(): number { return this.info?.performance?.hashRate ?? this.status?.hashrateGh ?? 0; }
@@ -121,6 +125,33 @@ export class HcDashboardComponent implements OnInit, OnDestroy {
     return (v >= 100 ? v.toFixed(0) : v.toFixed(v >= 10 ? 1 : 2)) + u[i];
   }
   trackPool(_: number, p: HcPoolStatus) { return p.pool; }
+
+  /** v2 final (item 21): compact odds of a block - same maths as the Best Shares page */
+  get odds(): { rows: { pool: number; name: string; coin: string; gh: number; net: number; day: number; year: number; color: string }[];
+                totalGh: number; day: number; year: number; expected: string } {
+    const rows = this.pools.filter(p => (p.networkDifficulty || 0) > 0).map(p => {
+      const h = (p.gh || 0) * 1e9, net = p.networkDifficulty || 0;
+      return { pool: p.pool, name: p.name || p.host || 'Pool ' + p.pool, coin: p.coin || '?', gh: p.gh || 0, net,
+        day: blockChance(h, net, 86400), year: blockChance(h, net, 365.25 * 86400), color: this.color(p.pool) };
+    });
+    const totalGh = rows.reduce((a, r) => a + r.gh, 0);
+    const day = 1 - rows.reduce((a, r) => a * (1 - r.day), 1);
+    const year = 1 - rows.reduce((a, r) => a * (1 - r.year), 1);
+    let expected = '—';
+    if (day > 0 && day < 1) {
+      const days = -1 / Math.log(1 - day);
+      expected = days > 365.25 * 2 ? Math.round(days / 365.25).toLocaleString('en-GB') + ' years' : Math.round(days).toLocaleString('en-GB') + ' days';
+    } else if (day >= 1) expected = 'under 1 day';
+    return { rows, totalGh, day, year, expected };
+  }
+  /** odds as "1 in N" split for bold values: returns [prefix, value] */
+  oddsParts(p: number): { pre: string; val: string } {
+    const t = oddsLabel(p);
+    const m = /^(.*?)([\d.,]+\s*[kMGTPE]?)$/.exec(t);
+    return m ? { pre: m[1], val: m[2] } : { pre: '', val: t };
+  }
+  get chipTemps(): number[] { return (this.info?.thermal?.asicTemps || []).slice(0, 8); }
+  get uptimeStr(): string { const u = this.info?.system?.uptime ?? this.info?.uptime; return u ? formatUptime(u) : '—'; }
   /** v2: shares in 0.01 % steps (presetCenti / effectiveCenti), permille for older firmware */
   effPct(p: HcPoolStatus): number { return p.effectiveCenti != null ? p.effectiveCenti / 100 : p.effectivePermille / 10; }
   presetPct(p: HcPoolStatus): number { return p.presetCenti != null ? p.presetCenti / 100 : p.presetPermille / 10; }

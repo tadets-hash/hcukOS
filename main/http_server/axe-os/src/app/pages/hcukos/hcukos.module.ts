@@ -1,3 +1,4 @@
+import { HttpClientModule } from '@angular/common/http';
 // hcukOS pages module (Pools, Schedules, Best Shares, Splash images)
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -27,7 +28,7 @@ import { HcCoffeeCardComponent, HcLcdRotateComponent, HcV2SettingsComponent } fr
                  HcSplitComponent, HcDashboardComponent, HcBrandFooterComponent,
                  HcChartComponent, HcGraphsComponent, HcClockComponent, HcHeartbeatComponent, HcAlertToastComponent, HcAlertsCardComponent, HcQuietCardComponent, HcBackupCardComponent, HcLogosCardComponent, HcHeaderLogoCardComponent,
                  HcV2SettingsComponent, HcLcdRotateComponent, HcCoffeeCardComponent, HcStorageCardComponent],
-  imports: [CommonModule, FormsModule, NbCardModule, NbButtonModule, NbCheckboxModule, NbInputModule, NbSelectModule, NbToggleModule],
+  imports: [CommonModule, FormsModule, NbCardModule, NbButtonModule, NbCheckboxModule, NbInputModule, NbSelectModule, NbToggleModule, HttpClientModule],
   exports: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcSplashComponent, HcSplitComponent, HcDashboardComponent, HcBrandFooterComponent,
             HcChartComponent, HcGraphsComponent, HcClockComponent, HcHeartbeatComponent, HcAlertToastComponent, HcAlertsCardComponent, HcQuietCardComponent, HcBackupCardComponent, HcLogosCardComponent, HcHeaderLogoCardComponent,
                  HcV2SettingsComponent, HcLcdRotateComponent, HcCoffeeCardComponent, HcStorageCardComponent],

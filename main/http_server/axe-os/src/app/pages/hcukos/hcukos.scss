@@ -390,3 +390,53 @@ $hc-navy-2: #13294b;
 .hcb-card.hcb-dim { opacity: .42; filter: saturate(.55); transition: opacity .4s ease, filter .4s ease; }
 .hcb-card.hcb-dim:hover { opacity: .8; filter: none; }
 .hcg-sw-prev { background: rgba(242,106,27,.42); height: 3px !important; }
+
+/* ===== v2 final: dashboard items 13, 20, 21, 21b ===== */
+.hcd-odds { margin-top: 1rem; padding: .7rem .9rem .8rem; }
+.hcd-odds-head { display: flex; align-items: baseline; gap: .4rem; margin-bottom: .5rem; }
+.hcd-odds-note { color: #8aa0b8; font-size: .75rem; }
+.hcd-odds-grid { display: grid; grid-template-columns: repeat(var(--n, 7), minmax(0, 1fr)); gap: .55rem; }
+.hcd-odds-tile { border: 1px solid #1f3354; border-top: 2px solid var(--pc, #f26a1b); border-radius: 8px; padding: .45rem .6rem; background: rgba(7,21,37,.45); min-width: 0; }
+.hcd-odds-any { border-color: rgba(242,106,27,.55); border-top-color: #f26a1b; }
+.hcd-odds-k { font-size: .72rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #f26a1b; }
+.hcd-odds-k span { color: inherit; }
+.hcd-odds-k small { color: #8aa0b8; font-weight: 600; }
+.hcd-odds-v { font-size: 1.05rem; margin-top: .15rem; color: #dfe7f3; }
+.hcd-odds-v b { font-weight: 800; color: #fff; font-size: 1.25rem; }
+.hcd-odds-v small { font-size: .72rem; color: #a9b8cf; }
+/* 21b: sub-line brighter / larger, values bold accent */
+.hcd-odds-sub { font-size: .8rem; color: #c7d3e6; margin-top: .1rem; }
+.hcd-odds-sub b { color: #f2a11b; font-weight: 800; }
+@media (max-width: 1200px) { .hcd-odds-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .hcd-odds-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.hcd-ft-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: .5rem; }
+.hcd-ft-ok { color: #3ecf6a; font-size: .72rem; font-weight: 700; }
+.hcd-ft-body { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: .7rem; }
+.hcd-ft-row { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) 3.2rem auto; align-items: center; gap: .45rem; padding: .3rem 0; }
+.hcd-ft-ico { font-size: .62rem; font-weight: 800; color: #f2a11b; border: 1px solid #2a4066; border-radius: 5px; text-align: center; padding: .15rem 0; }
+.hcd-ft-name { font-size: .8rem; color: #dfe7f3; display: flex; flex-direction: column; }
+.hcd-ft-name small { color: #8aa0b8; font-size: .66rem; }
+.hcd-ft-bar { height: 5px; background: #16294a; border-radius: 3px; overflow: hidden; }
+.hcd-ft-bar i { display: block; height: 100%; background: linear-gradient(90deg, #f2a11b, #f26a1b); }
+.hcd-ft-val { font-size: .9rem; color: #fff; white-space: nowrap; }
+.hcd-ft-val small { font-size: .62rem; color: #a9b8cf; margin-left: 1px; }
+.hcd-ft-asic { border: 1px solid #1f3354; border-radius: 8px; padding: .5rem .6rem; text-align: center; }
+.hcd-ft-asicv { font-size: 1.6rem; font-weight: 800; color: #fff; }
+.hcd-ft-asicv small { font-size: .8rem; color: #a9b8cf; }
+.hcd-ft-chips { display: grid; grid-template-columns: repeat(2, 1fr); gap: .25rem .5rem; margin-top: .35rem; }
+.hcd-ft-chips div { display: flex; justify-content: space-between; font-size: .75rem; color: #c7d3e6; }
+.hcd-ft-chips span { color: #8aa0b8; }
+@media (max-width: 600px) { .hcd-ft-body { grid-template-columns: 1fr; } }
+
+.hcd-power { margin-top: 1rem; }
+.hcd-power-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .5rem; }
+.hcd-power-note { color: #8aa0b8; font-size: .72rem; }
+.hcd-power-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .6rem; }
+.hcd-power-tile { border: 1px solid #1f3354; border-left: 3px solid var(--pc); border-radius: 8px; padding: .5rem .7rem; display: flex; flex-direction: column; gap: .15rem; background: rgba(7,21,37,.45); }
+.hcd-power-tile b { font-size: 1.35rem; color: #fff; font-weight: 800; }
+.hcd-power-tile small { font-size: .7rem; color: #a9b8cf; margin-left: 2px; }
+@media (max-width: 900px) { .hcd-power-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.hc-brand-foot .hc-bf-shufps { display: flex; align-items: center; gap: .5rem; color: #c7d3e6; cursor: default; }
+.hc-brand-foot .hc-bf-shufps svg { color: #c7d3e6; }
+.hc-brand-foot .hc-bf-shufps b { display: block; color: #f6f5f5; }

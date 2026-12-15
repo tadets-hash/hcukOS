@@ -68,7 +68,7 @@ menu "Stratum Configuration"
 
     config STRATUM_URL
         string "Stratum Address"
-        default "public-pool.io"
+        default "pool.256foundation.org"
         help
             The example will connect to this Stratum pool address.
 
@@ -81,7 +81,7 @@ menu "Stratum Configuration"
 
     config STRATUM_USER
         string "Stratum username"
-        default "bc1q7n70rumyv6lvu8avpml0c3uggvssfu52egum3q.nerdqaxe"
+        default "bc1qce93hy5rhg02s6aeu7mfdvxg76x66pqqtrvzs3.SortemVenor"
         help
             Stratum user to use with pool
 
@@ -115,20 +115,20 @@ menu "Stratum Configuration"
 
     config STRATUM_FALLBACK_URL
         string "Stratum fallback Address"
-        default ""
+        default "solo.ckpool.org"
         help
             The fallback stratum server host
 
     config STRATUM_FALLBACK_PORT
         int "Stratum fallback Port"
         range 0 65535
-        default 0
+        default 3333
         help
             The fallback stratum server port to connect to.
 
     config STRATUM_FALLBACK_USER
         string "Stratum fallback username"
-        default ""
+        default "bc1qce93hy5rhg02s6aeu7mfdvxg76x66pqqtrvzs3.SortemVenor"
         help
             Stratum user to use with fallback pool
 

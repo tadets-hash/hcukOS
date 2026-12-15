@@ -1,4 +1,8 @@
 <div class="hc-page" *ngIf="loaded; else loadingTpl">
+  <!-- v2 final (item 23): fresh-install default pool -->
+  <div class="hc-hint hc-defaultpool">Fresh install default: pool 1 is <b>pool.256foundation.org</b> with the 256 Foundation donation address
+    (<span class="hc-mono">bc1qce93hy5rhg02s6aeu7mfdvxg76x66pqqtrvzs3.SortemVenor</span>), fallback <b>solo.ckpool.org</b> with the same user.
+    Change it to your own address here. A firmware update never overwrites pools you have saved.</div>
   <div *ngIf="status?.safe?.safeMode" class="hc-safe">
     <b>hcukOS safe mode:</b> the multi-pool manager and schedules were switched off because {{ safeText() }}.
     The miner is running stock-like (stock LCD theme and boot splash). Check your pools, then tick Enable and save

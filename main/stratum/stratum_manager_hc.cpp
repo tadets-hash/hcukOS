@@ -4,6 +4,7 @@
 #include <cstring>
 #include "hashchaser/hc_v2fw.h"
 #include "../hashchaser/hc_beta5.h"
+#include "../hashchaser/hc_profile.h"
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -153,7 +154,29 @@ void StratumManagerHC::applyProfile(const hc::PoolProfile &p)
         oldFsm[ch] = m_fsm[ch];
         oldSelDiff[ch] = m_selDiff[ch];
     }
-    buildChannels(p);
+    hc::PoolProfile lim = p;
+    if (hc::MAX_POOLS_BOARD < hc::NUM_POOLS) {
+        // item 11: pools above the board limit never get a share on this board (stored profile untouched)
+        bool cut = false;
+        for (int i = hc::MAX_POOLS_BOARD; i < hc::NUM_POOLS; i++) {
+            if (((lim.onMask >> i) & 1) || lim.centi[i]) cut = true;
+            lim.onMask &= (uint8_t) ~(1u << i);
+            lim.centi[i] = 0;
+            lim.pct[i] = 0;
+        }
+        if (cut) {
+            int in[hc::NUM_POOLS], out[hc::NUM_POOLS];
+            bool on[hc::NUM_POOLS];
+            for (int i = 0; i < hc::NUM_POOLS; i++) { in[i] = lim.centi[i]; on[i] = (lim.onMask >> i) & 1; }
+            if (hc::normalizeCenti(in, on, hc::NUM_POOLS, out) == 0) {
+                for (int i = 0; i < hc::NUM_POOLS; i++) { out[i] = i == 0 ? 10000 : 0; on[i] = i == 0; }
+                lim.onMask |= 1;
+            }
+            for (int i = 0; i < hc::NUM_POOLS; i++) { lim.centi[i] = (uint16_t) out[i]; lim.pct[i] = (uint8_t) ((out[i] + 50) / 100); }
+            ESP_LOGW(TAG, "pools above %d are not used on this board; split renormalised", hc::MAX_POOLS_BOARD);
+        }
+    }
+    buildChannels(lim);
     int kept = 0;
     for (int ch = 0; ch < STRATUM_MAX_CONN; ch++) {
         const hc::ChannelFsm &o = oldFsm[ch];

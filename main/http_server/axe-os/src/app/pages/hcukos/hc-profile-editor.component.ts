@@ -16,7 +16,9 @@ export class HcProfileEditorComponent {
   @Input() slots: HcSlot[] = [];
   @Input() live?: HcPoolStatus[];   // live status (base profile on the Pools page only)
 
-  readonly pools = Array.from({ length: NUM_POOLS }, (_, i) => i);
+  /** item 11: rows shown = board limit (4 on the NerdQAxe++, 6 on the NerdQX); hidden pools keep their stored values */
+  @Input() maxPools = NUM_POOLS;
+  get pools(): number[] { return Array.from({ length: Math.max(1, Math.min(NUM_POOLS, this.maxPools || NUM_POOLS)) }, (_, i) => i); }
 
   slot(i: number): HcSlot | undefined { return this.slots.find(s => s.slot === i + 1); }
   usable(i: number): boolean { const s = this.slot(i); return !!s && s.enabled && !!s.url; }

@@ -17,6 +17,8 @@ export class HcSchedulesComponent implements OnInit {
   schedules: UiSchedule[] = [];
   slots: HcSlot[] = [];
   status?: HcStatus;
+  /** item 11: 4 on the NerdQAxe++, 6 on the NerdQX (from the status, additive field) */
+  get maxPools(): number { return this.status?.maxPools || 6; }
   max = 8;
   saving = false;
   dayNames = DAY_NAMES;

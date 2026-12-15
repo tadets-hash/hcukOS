@@ -359,6 +359,7 @@ void statusToJson(JsonObject obj)
     time(&now);
     obj["enabled"] = s_state.enabled;
     obj["managerActive"] = s_mgr != nullptr;
+    obj["maxPools"] = hc::MAX_POOLS_BOARD; // v2 final (item 11), additive
     obj["timeValid"] = now >= 1700000000;
     if (now >= 1700000000) {
         LocalTime lt = ukLocal(now);

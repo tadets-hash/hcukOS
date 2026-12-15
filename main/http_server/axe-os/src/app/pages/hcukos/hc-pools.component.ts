@@ -16,6 +16,8 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
   enabled = false;
   originalEnabled = false;
   slots: HcSlot[] = [];
+  /** item 11: 4 on the NerdQAxe++, 6 on the NerdQX (from the status, additive field) */
+  get maxPools(): number { return this.status?.maxPools || 6; }
   base!: HcProfile;
   status?: HcStatus;
   saving = false;

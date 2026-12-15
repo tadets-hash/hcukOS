@@ -63,7 +63,7 @@ export interface HcSchedule {
   pause?: boolean; // v2: stop hashing during this window
 }
 export interface HcStatus {
-  enabled: boolean; managerActive: boolean; timeValid: boolean; localTime?: string; weekday?: number;
+  enabled: boolean; managerActive: boolean; maxPools?: number; timeValid: boolean; localTime?: string; weekday?: number;
   activeSchedule: number; activeScheduleName: string;
   frequency: number; coreVoltage: number; baseFrequency: number; baseCoreVoltage: number;
   maxFrequency: number; minCoreVoltage: number; maxCoreVoltage: number;

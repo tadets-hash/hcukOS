@@ -10,6 +10,13 @@
 namespace hc {
 
 static const int NUM_SLOTS = 6;
+// v2 final (item 11): the NerdQAxe++ (BM1370, rev 5.1 / 6.1 / 5.1 Hydro) runs at most 4 pools, the NerdQX 6.
+// Storage keeps all 6 slots, so settings of pools 5/6 survive and come back after a rollback.
+#if defined(NERDQAXEPLUS2)
+static const int MAX_POOLS_BOARD = 4;
+#else
+static const int MAX_POOLS_BOARD = 6;
+#endif
 static const int MAX_SCHEDULES = 8;
 
 // ---------------------------------------------------------------- UK time

@@ -64,14 +64,14 @@
     <nb-card class="hc-card">
       <nb-card-header class="hc-title">Base profile (when no schedule is active)</nb-card-header>
       <nb-card-body>
-        <hc-profile-editor [profile]="base" [slots]="slots"
+        <hc-profile-editor [maxPools]="maxPools" [profile]="base" [slots]="slots"
           [live]="status?.activeSchedule === -1 ? status?.pools : undefined"></hc-profile-editor>
       </nb-card-body>
     </nb-card>
   </div>
 
   <nb-card class="hc-card">
-    <nb-card-header class="hc-title">Pools 1-6 · each with an optional dedicated backup</nb-card-header>
+    <nb-card-header class="hc-title">Pools 1-{{ maxPools }} · each with an optional dedicated backup</nb-card-header>
     <nb-card-body class="hc-table-wrap">
       <table class="hc-table hc-pool-table">
         <thead>
@@ -79,7 +79,7 @@
             <th>TLS</th><th title="Extranonce Subscribe">ESub</th><th title="Coinbase verification">Verify</th><th>On</th><th>Role</th><th>Status</th></tr>
         </thead>
         <tbody>
-          <ng-container *ngFor="let s of slots">
+          <ng-container *ngFor="let s of slots"><ng-container *ngIf="s.slot <= maxPools">
             <tr class="hc-primary-row">
               <td rowspan="2" class="hc-pool-nr">{{ s.slot }}<small *ngIf="s.stock" class="hc-hint"><br />{{ s.slot === 1 ? 'stock primary' : 'stock fallback' }}</small></td>
               <td class="hc-hint">pool</td>
@@ -139,7 +139,7 @@
               <td></td>
               <td><span class="hc-badge hc-badge-backup" *ngIf="s.backup.enabled && s.backup.url">backup</span></td>
             </tr>
-          </ng-container>
+          </ng-container></ng-container>
         </tbody>
       </table>
       <div class="hc-warn" *ngFor="let d of dupWorkers()">

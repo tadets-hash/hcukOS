@@ -37,6 +37,8 @@
           <button *ngFor="let d of dayNames; let di = index" nbButton size="tiny"
             [status]="hasDay(s, di) ? 'warning' : 'basic'" (click)="toggleDay(s, di)">{{ d }}</button>
         </div>
+      <!-- v2 final (item 12c): enabled schedule with no day selected never runs -->
+      <div class="form-row hc-nodays" *ngIf="s.enabled && (s.days % 128) === 0">⚠ This schedule is enabled but no day is selected, so it will never run. Pick at least one day.</div>
       </div>
       <div class="form-row">
         <label class="form-label">From / to:</label>

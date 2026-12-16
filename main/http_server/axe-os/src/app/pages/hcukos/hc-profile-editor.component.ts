@@ -33,8 +33,14 @@ export class HcProfileEditorComponent {
   get normalized(): number[] { return normalizeCentiPct(this.profile.percent, this.profile.poolOn); }
   get normalizedText(): string { return this.normalized.filter((_, i) => this.profile.poolOn[i]).map(v => v.toFixed(2)).join(' / '); }
   get enabledCount(): number { return this.profile.poolOn.filter(x => x).length; }
-  normalize() { this.profile.percent = this.normalized; }
+  /** rc.3 (item 8): pools without a host (empty / placeholder) are switched off and get no share */
+  private dropUnusable() {
+    if (!this.slots?.length) return;
+    this.pools.forEach(i => { if (this.profile.poolOn[i] && !this.usable(i)) { this.profile.poolOn[i] = false; this.profile.percent[i] = 0; } });
+  }
+  normalize() { this.dropUnusable(); this.profile.percent = this.normalized; }
   equal() {
+    this.dropUnusable();
     const on = this.profile.poolOn;
     const n = on.filter(x => x).length || 1;
     this.profile.percent = normalizeCentiPct(this.pools.map(i => on[i] ? Math.floor(10000 / n) / 100 : 0), on);

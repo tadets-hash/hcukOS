@@ -88,7 +88,8 @@ export class HeaderComponent implements OnInit, OnDestroy {
     });
     window.addEventListener('hc-header-logo', this.onHeaderLogo);
     this.http.get<any>('/api/system/info').subscribe({
-      next: r => { this.hostIp = String(r?.hostip || ''); this.hostName = String(r?.hostname || ''); this.setTabTitle(); },
+      // rc.3 (item 9): in setup (AP) mode the station IP is 0.0.0.0: show the address this page was opened on
+      next: r => { const ip = String(r?.hostip || ''); this.hostIp = ip && ip !== '0.0.0.0' ? ip : (/^\d+\.\d+\.\d+\.\d+$/.test(location.hostname) ? location.hostname : ''); this.hostName = String(r?.hostname || ''); this.setTabTitle(); },
       error: () => this.setTabTitle(),
     });
     this.http.get<any>('/api/v2/hc/splash').subscribe({

@@ -366,12 +366,16 @@ void factoryDefaults(JsonDocument &doc)
     doc["hc_base"] = "{\"percent\":[50,50,0,0,0,0],\"poolOn\":[true,true,false,false,false,false]}";
     doc["hc_en"] = 1;
     doc["hc_dflt"] = 1;
+    // rc.3 (item 4): the stock pool mode (manager off / safe mode) also splits 50/50 between the same two pools
+    doc[NVS_CONFIG_POOL_MODE] = 1;          // dual pool
+    doc[NVS_CONFIG_POOL_MODE_BALANCE] = 50; // 50 % primary / 50 % fallback
     ESP_LOGI(TAG, "fresh install: donation defaults set (50 %% 256 Foundation / 50 %% Justice for Fury)");
 }
 
 bool defaultsActive()
 {
-    if (Config::cfgGetU16("hc_dflt", 0) == 0 || !isEnabled()) return false;
+    // rc.3: also true with the manager off when the stock dual-pool mode splits between the two default pools
+    if (Config::cfgGetU16("hc_dflt", 0) == 0 || (!isEnabled() && Config::getPoolMode() != 1)) return false;
     char *a = Config::getStratumUser();
     char *b = Config::getStratumFallbackUser();
     bool same = a && b && !strcmp(a, DFLT_A_USER) && !strcmp(b, DFLT_B_USER);

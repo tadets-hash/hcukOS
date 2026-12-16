@@ -1,7 +1,7 @@
 <div class="hcd hcd-d2" *ngIf="active && status">
   <!-- v2 final (item 8): stock mode note -->
   <div class="hcd-stocknote" *ngIf="stockMode">
-    <b>Multi-pool is off</b>, <a routerLink="/pages/hc-pools">turn it on</a> to mine on up to 6 pools with schedules.
+    <b>Multi-pool is off</b>, <a routerLink="/pages/hc-pools" [queryParams]="{ enable: 1 }">turn it on</a> to mine on up to {{ status?.maxPools || 6 }} pools with schedules.
     This dashboard shows the stock pool 1 / 2.
   </div>
   <!-- rc.2 (item 14): donation default note -->

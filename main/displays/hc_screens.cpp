@@ -789,12 +789,12 @@ bool HcScreens::initV2()
     lv_obj_t *a = titled(stats, 4, 18, 312, 60, C_ORANGE, "HASHRATE", true);
     NN(a);
     // rc.2 (item 1): the miner's IP on the hcukOS stats screen (the default screen), right of the title
-    NN(m_sIp = label(a, &hc_font_raj13, C_TEXT, 0, 3, ""));
+    NN(m_sIp = label(a, &hc_font_raj16, C_TEXT, 0, 2, "")); // rc.3 (item 10): bigger
     lv_label_set_recolor(m_sIp, true);
     lv_obj_set_width(m_sIp, 200);
     lv_obj_set_style_text_align(m_sIp, LV_TEXT_ALIGN_RIGHT, 0);
     lv_label_set_long_mode(m_sIp, LV_LABEL_LONG_CLIP);
-    lv_obj_set_pos(m_sIp, 312 - 8 - 200, 3);
+    lv_obj_set_pos(m_sIp, 312 - 8 - 200, 2);
     NN(m_sHash = label(a, &hc_font_orb36, C_TEXT, 8, 17, "--"));
     NN(m_sHashUnit = label(a, &hc_font_raj16, C_GOLD, 0, 33, "TH/s"));
     lv_obj_t *b = titled(stats, 4, 81, 154, 42, C_GOLD, "SESSION BEST", false);

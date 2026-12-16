@@ -267,7 +267,7 @@ extern "C" void app_main(void)
     mbedtls_platform_set_calloc_free(psram_calloc, free_psram);
 
     ESP_LOGI(TAG, "Welcome to the Nerd*Axe - hack the planet!");
-    ESP_LOGI(TAG, "hcukOS v2.0.0-rc.2 - based on NerdOS by shufps (GPL-3.0)");
+    ESP_LOGI(TAG, "hcukOS v2.0.0-rc.3 - based on NerdOS by shufps (GPL-3.0)");
     ESP_ERROR_CHECK(nvs_flash_init());
 
     // shows and saves last reset reason
@@ -431,8 +431,14 @@ extern "C" void app_main(void)
         setup_network(board->hasEthernet());
 
         // when a username is configured we will continue with startup and start mining
-        char *username = Config::cfgGetStrAlloc(NVS_CONFIG_STRATUM_USER, "");
+        // rc.3: same getter as the stratum code (stored value, else the built-in default). rc.2 read the raw key
+        // with an empty fallback, so a fresh install whose defaults were never stored skipped the whole mining
+        // start (no ASIC init, no stratum) while the web UI showed the built-in pools.
+        char *username = Config::getStratumUser();
         MemoryGuard gUsername(username);
+        if (!username || username[0] == '\0') {
+            ESP_LOGW(TAG, "no stratum user configured: mining not started (set a pool on the Pools / Settings page)");
+        }
         if (username && username[0] != '\0') {
             // wifi is connected, switch the AP off (no-op if already done by NetworkManager)
             NETWORK.shutdownApOnce();

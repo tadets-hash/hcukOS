@@ -171,16 +171,20 @@ export class SwarmComponent implements OnInit, OnDestroy {
     const { start, end } = this.calculateIpRange(this.ipAddress, '255.255.255.0');
     const ips = Array.from({ length: end - start + 1 }, (_, i) => this.intToIp(start + i));
 
+    // rc.3 (item 11): 128 parallel hosts x 2 requests (256 browser connections, the browser's global limit)
+    // queued real miners behind the connect timeouts of empty addresses, so slow ESP32 miners (hcukOS / NerdOS /
+    // ForgeOS) hit the 5 s timeout while still waiting in the browser queue. Now: 32 hosts at a time, /info
+    // first (8 s), /asic only for hosts that answered as a miner.
     from(ips).pipe(
       mergeMap(ipAddr =>
-        // get /info and /asic in parallel
-        forkJoin({
-          info: this.httpClient.get<any>(`http://${ipAddr}/api/system/info`).pipe(timeout(5000)),
-          asic: this.httpClient.get<any>(`http://${ipAddr}/api/system/asic`).pipe(
-            timeout(5000),
-            catchError(() => of(null)) // /asic can be missing (302 etc.)
-          )
-        }).pipe(
+        this.httpClient.get<any>(`http://${ipAddr}/api/system/info`).pipe(timeout(8000),
+          mergeMap(info => !this.isMinerInfo(info) ? of({ info, asic: null as any }) :
+            this.httpClient.get<any>(`http://${ipAddr}/api/system/asic`).pipe(
+              timeout(5000),
+              catchError(() => of(null)), // /asic can be missing (302 etc.)
+              map(asic => ({ info, asic }))
+            ))
+        ).pipe(
           map(({ info, asic }) => {
             if (this.isMinerInfo(info)) {
               const supportsAsicApi = this.isValidAsicPayload(asic);
@@ -206,7 +210,7 @@ export class SwarmComponent implements OnInit, OnDestroy {
           }),
           catchError(() => of(null))
         ),
-        128
+        32
       ),
       toArray()
     ).pipe(take(1)).subscribe({
@@ -519,7 +523,9 @@ export class SwarmComponent implements OnInit, OnDestroy {
         return { x1: prev.x, y1: prev.y, x2: s.x, y2: s.y };
       });
       const ths = axes.reduce((s, a) => s + (a.hashRate || 0), 0) / 1000;
-      return { host, label: host === 'offline' ? 'Offline' : (host.length > 26 ? host.slice(0, 25) + '…' : host), x: cx, y: Math.min(VH - 44, cy + rad + 36), stars, ths,
+      // rc.3 (item 11): the pool label sits below the lowest star's name + hashrate text (3-miner clusters overlapped)
+      const lowest = Math.max(...stars.map(s => s.y + s.r + 24));
+      return { host, label: host === 'offline' ? 'Offline' : (host.length > 26 ? host.slice(0, 25) + '…' : host), x: cx, y: Math.min(VH - 24, Math.max(cy + rad + 36, lowest + 20)), stars, ths,
                online: stars.filter(s => s.online).length, lines };
     });
     if (!this.bgStars.length) {

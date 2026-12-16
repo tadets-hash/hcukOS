@@ -14,7 +14,7 @@
     <nb-card class="hc-card">
       <nb-card-header class="hc-title">hcukOS multi-pool</nb-card-header>
       <nb-card-body>
-        <nb-checkbox [(checked)]="enabled">Enable hcukOS multi-pool manager (pools 1-6, percentage split, per-pool backups)</nb-checkbox>
+        <nb-checkbox [(checked)]="enabled">Enable hcukOS multi-pool manager (pools 1-{{ maxPools }}, percentage split, per-pool backups)</nb-checkbox>
         <p class="hc-hint">
           When off, mining uses the stock pool mode from Settings (pools 1 and 2 are the stock primary/fallback pools).
           Changing this needs a restart.

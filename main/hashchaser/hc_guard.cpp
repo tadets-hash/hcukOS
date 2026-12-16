@@ -243,7 +243,10 @@ static void guardTask(void *)
         // start-up / liveness
         bool shutdown = POWER_MANAGEMENT_MODULE.isShutdown(); // the system task suspends itself on shutdown
         int64_t sysHb = shutdown ? 0 : s_hb[HB_SYSTEM];
-        switch (boot.step(now, bootReached(BOOT_WEB), sysHb, bootReached(BOOT_DISPLAY), s_hb[HB_LVGL])) {
+        // rc.3: the LCD watch is paused while the miner is shut down (OTA update: long flash erase / write, then a
+        // reboot). rc.2 could record a display fault during a GitHub update, so the next boot used the stock LCD theme.
+        int64_t lvglHb = shutdown ? 0 : s_hb[HB_LVGL];
+        switch (boot.step(now, bootReached(BOOT_WEB), sysHb, bootReached(BOOT_DISPLAY), lvglHb)) {
         case BootWatch::RESTART_NO_WEB:
             forceRestart(SAFE_HANG, "start-up hang: web server not started within 90 s");
             break;

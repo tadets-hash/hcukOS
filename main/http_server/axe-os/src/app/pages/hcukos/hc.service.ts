@@ -60,6 +60,7 @@ export function blockExplorerUrl(coin: string | undefined, height: number | unde
   if (c === 'BCH') return 'https://blockchair.com/bitcoin-cash/block/' + height;
   if (c === 'XEC') return 'https://explorer.e.cash/block-height/' + height;
   if (c === 'DGB') return 'https://chainz.cryptoid.info/dgb/block.dws?' + height + '.htm';
+  if (c === 'AUR') return 'https://chainz.cryptoid.info/aur/block.dws?' + height + '.htm'; // rc.3 (item 12)
   return '';
 }
 

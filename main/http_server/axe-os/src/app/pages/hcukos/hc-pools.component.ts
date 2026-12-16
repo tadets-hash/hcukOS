@@ -1,5 +1,6 @@
 // hcukOS - Pools page (6 slots, base pool profile, live split)
 import { Component, OnDestroy, OnInit } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
 import { NbToastrService } from '@nebular/theme';
 import { Subscription, interval, switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
@@ -32,9 +33,15 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
   private sub?: Subscription;
 
   constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService,
-              private systemService: SystemService) {}
+              private systemService: SystemService, private route: ActivatedRoute, private router: Router) {}
+
+  /** rc.3 (item 6): "turn it on" on the dashboard opens this page with ?enable=1: switch the manager on and save
+   *  (the restart box below then offers the restart). Done once; the query parameter is removed. */
+  private enableRequested = false;
 
   ngOnInit(): void {
+    this.enableRequested = this.route.snapshot.queryParamMap.get('enable') === '1';
+    if (this.enableRequested) this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
     this.load();
     this.sub = interval(5000).pipe(switchMap(() => this.hc.getStatus())).subscribe({
       next: r => { if (r.status?.busy && this.status?.pools) r.status.pools = this.status.pools; this.status = r.status; }, error: () => {},
@@ -61,6 +68,10 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
         this.recheckMin = r.recheckMin || 15;
         this.status = r.status;
         this.loaded = true;
+        if (this.enableRequested) {
+          this.enableRequested = false;
+          if (!this.enabled) { this.enabled = true; this.save(false); }
+        }
       },
       error: e => this.toastr.danger('Could not load pools: ' + e.message, 'Error'),
     });

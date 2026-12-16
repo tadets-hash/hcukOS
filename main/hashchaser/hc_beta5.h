@@ -58,6 +58,19 @@ struct AlertLcd {
 // latest alert for the LCD (false = none newer than `afterSeq`)
 bool alertLcdLatest(uint32_t afterSeq, AlertLcd &out);
 bool alertLcdWake(uint8_t type);               // possible block wakes the LCD even in quiet hours
+// rc.2 (item 9): POSSIBLE BLOCK! and NEW ALL-TIME BEST stay on the LCD until dismissed (button or web)
+inline bool alertLatches(uint8_t type) { return type == ALERT_POSSIBLE_BLOCK || type == ALERT_BEST_ALL; }
+// a new alert may replace the one on screen unless a latched one has a higher priority (block > all-time > rest)
+inline bool alertMayReplace(uint8_t shown, uint8_t incoming)
+{
+    if (shown == ALERT_POSSIBLE_BLOCK) return incoming == ALERT_POSSIBLE_BLOCK;
+    if (shown == ALERT_BEST_ALL) return incoming == ALERT_POSSIBLE_BLOCK || incoming == ALERT_BEST_ALL;
+    return true;
+}
+void lcdAlertSetShown(uint8_t type, uint32_t seq); // LVGL task: what is on the LCD now (ALERT_NONE = nothing)
+uint8_t lcdAlertShown(uint32_t *seq = nullptr);
+void lcdAlertDismissRequest();                   // web "Dismiss": closes it on the next LVGL tick
+bool lcdAlertDismissTake();                      // LVGL task
 
 // ------------------------------------------------------------- quiet hours (LCD)
 bool quietNow();            // updated by the service task every 5 s

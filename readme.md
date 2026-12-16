@@ -14,6 +14,12 @@
 > Credits: **shufps** and the NerdOS / ESP-Miner-NerdQAxePlus contributors (BitAxe devs @skot, @ben, @jhonny; NerdAxe dev @BitMaker), **phil31**, **IxTech** (powered by IxTech), and **plebbase**.
 > Flash files and release notes: [docs/hcukos/FLASHING.md](docs/hcukos/FLASHING.md). Sources are in this repository (branch `hashchaser-beta6`).
 
+> [!NOTE]
+> **Fresh-install pools (hcukOS v2.0.0-rc.2 and later):** 💛 Until you add your own pools, this miner donates its hashrate: 50% to the [256 Foundation](https://www.256foundation.org/) and 50% to [Justice for Fury](https://x.com/justiceforfury).
+>
+> Pool 1 (256 Foundation): `pool.256foundation.org:3333`, backup `solo.ckpool.org:3333`. Pool 2 (Justice for Fury): `stratum.directpool.io:3333` to `bc1qjrgp…w6p84`, backup `public-pool.io:13333`.
+> This only applies to a fresh install or a factory reset (blank settings). A firmware update never changes pools you have saved. While the donation pools are active, a banner on the Pools page and the dashboard says so; it disappears once you set your own pools.
+
 # NerdOS (ESP-Miner-NerdQAxePlus)
 
 Firmware for the NerdAxe and NerdQAxe family of Bitcoin miners (ESP32-S3, ESP-IDF 5.3). It started as a fork of the NerdAxe firmware, modified for the [NerdQAxe+](https://github.com/shufps/qaxe).

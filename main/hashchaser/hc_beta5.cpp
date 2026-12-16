@@ -850,6 +850,13 @@ void alertsToJson(JsonObject obj, uint32_t sinceSeq)
         }
         obj["seq"] = upto;
     }
+    {
+        // rc.2 (item 9): the alert latched on the LCD (web shows a Dismiss button)
+        uint32_t ls = 0;
+        uint8_t lt = lcdAlertShown(&ls);
+        obj["lcdAlert"] = alertTypeName(lt);
+        obj["lcdAlertSeq"] = ls;
+    }
     time_t now = 0;
     time(&now);
     obj["now"] = timeValidNow(now) ? (uint32_t) now : 0;
@@ -893,6 +900,35 @@ bool alertLcdLatest(uint32_t afterSeq, AlertLcd &out)
     snprintf(out.coin, sizeof(out.coin), "%s", a->coin[0] ? a->coin : "?");
     fmtClock(a->ts, out.clock, sizeof(out.clock));
     out.uptimeS = a->uptimeS;
+    return true;
+}
+
+// rc.2 (item 9): latched LCD alert state, shared between the LVGL task and the web server
+static volatile uint8_t s_lcdShown = ALERT_NONE;
+static volatile uint32_t s_lcdShownSeq = 0;
+static volatile bool s_lcdDismiss = false;
+
+void lcdAlertSetShown(uint8_t type, uint32_t seq)
+{
+    s_lcdShownSeq = seq;
+    s_lcdShown = type;
+}
+
+uint8_t lcdAlertShown(uint32_t *seq)
+{
+    if (seq) *seq = s_lcdShownSeq;
+    return s_lcdShown;
+}
+
+void lcdAlertDismissRequest()
+{
+    s_lcdDismiss = true;
+}
+
+bool lcdAlertDismissTake()
+{
+    if (!s_lcdDismiss) return false;
+    s_lcdDismiss = false;
     return true;
 }
 

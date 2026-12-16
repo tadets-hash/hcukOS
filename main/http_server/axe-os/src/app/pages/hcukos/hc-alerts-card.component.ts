@@ -29,6 +29,12 @@ import { HcAlertConfig, HcService } from './hc.service';
         <nb-checkbox [(ngModel)]="cfg.lcd">Show on the LCD</nb-checkbox>
         <nb-checkbox [(ngModel)]="cfg.web">Show in the web interface</nb-checkbox>
       </div>
+      <div class="hc-hint">On the LCD, <b>Possible Block!</b> and <b>New All-Time Best</b> stay until you press the button on the miner
+        or Dismiss here; Possible Block! always has priority. Other alerts close by themselves.</div>
+      <div class="hc-form-row hc-lcd-latched" *ngIf="lcdAlert === 'possible_block' || lcdAlert === 'best_all_time'">
+        <span>LCD is holding <b>{{ lcdAlert === 'possible_block' ? 'Possible Block!' : 'New All-Time Best' }}</b></span>
+        <button nbButton size="tiny" status="warning" (click)="dismissLcd()">Dismiss</button>
+      </div>
       <div class="hc-form-row mt-2">
         <nb-toggle [(ngModel)]="cfg.webhook">Webhook (Telegram / Discord)</nb-toggle>
       </div>
@@ -66,6 +72,7 @@ import { HcAlertConfig, HcService } from './hc.service';
 })
 export class HcAlertsCardComponent implements OnInit {
   cfg?: HcAlertConfig;
+  lcdAlert = 'none';
   url = '';
   clearUrl = false;
   saving = false;
@@ -75,8 +82,14 @@ export class HcAlertsCardComponent implements OnInit {
   ngOnInit(): void { this.load(); }
   load() {
     this.hc.getAlerts(1 << 30).subscribe({
-      next: r => { this.cfg = r.config; this.url = ''; this.clearUrl = false; },
+      next: r => { this.cfg = r.config; this.lcdAlert = r.lcdAlert || 'none'; this.url = ''; this.clearUrl = false; },
       error: e => this.toastr.danger('Could not load hcukOS alerts: ' + e.message, 'Error'),
+    });
+  }
+  dismissLcd() {
+    this.hc.dismissLcdAlert().subscribe({
+      next: () => { this.lcdAlert = 'none'; this.toastr.success('LCD alert dismissed', 'Alerts'); },
+      error: e => this.toastr.danger('Could not dismiss: ' + e.message, 'Alerts'),
     });
   }
   save() {

@@ -4,7 +4,7 @@ import { NbToastrService } from '@nebular/theme';
 import { HcConfirmService } from './hc-confirm.component';
 import { Subscription, interval, startWith, switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
-import { HcBest, HcBlock, HcPoolStatus, HcService, HcShare, HcSlot, SPLIT_COLORS, UPTIME_INFO, blockChance, formatDiff, formatGh, formatTs, formatUptime, foundAfterReboot, oddsLabel, workerLabel } from './hc.service';
+import { HcBest, HcBlock, HcPoolStatus, HcService, HcShare, HcSlot, SPLIT_COLORS, UPTIME_INFO, blockChance, formatDiff, formatGh, formatTs, formatUptime, foundAfterReboot, oddsLabel, workerLabel, blockExplorerUrl } from './hc.service';
 
 @Component({
   selector: 'hc-best',
@@ -28,7 +28,12 @@ export class HcBestComponent implements OnInit, OnDestroy {
 
   constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService, private askYes: HcConfirmService) {}
 
+  /** rc.2 (item 10): clickable block heights */
+  mempoolBase = '';
+  heightUrl(coin: string | undefined, height: number): string { return blockExplorerUrl(coin, height, this.mempoolBase); }
+
   ngOnInit(): void {
+    this.hc.getMempoolBase().subscribe({ next: b => this.mempoolBase = b, error: () => {} });
     this.hc.getPools().subscribe({ next: r => this.slots = r.slots, error: () => {} });
     // item 28: the CSV export carries the miner's hostname
     this.hc.getV2().subscribe({ next: v => this.minerHost = String(v?.hostname || v?.hostnamePreview || v?.minerNameClean || ''), error: () => {} });

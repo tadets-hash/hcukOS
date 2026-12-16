@@ -120,7 +120,7 @@ $hc-navy-2: #13294b;
 .hcd-big { display: flex; align-items: baseline; gap: .5rem; margin: .35rem 0 .55rem; line-height: 1; }
 .hcd-big .hc-orb { font-size: 3rem; }
 .hcd-big small { color: $hc-gold; font-weight: 700; font-size: 1rem; }
-.hcd-sub { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .8rem; color: #a3b2cc; padding-top: .45rem; border-top: 1px solid rgba($hc-gold, .2); }
+.hcd-sub { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .84rem; font-weight: 700; color: #d6e0f0; letter-spacing: .01em; padding-top: .45rem; border-top: 1px solid rgba($hc-gold, .2); } /* rc.2 (item 4): bolder */
 .hcd-split-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .2rem; }
 .hcd-pill { display: inline-flex; align-items: center; gap: .45rem; border: 1px solid $hc-orange; border-radius: 999px; padding: .15rem .75rem;
   font-size: .72rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: $hc-orange; }
@@ -434,7 +434,7 @@ $hc-navy-2: #13294b;
 .hcd-power-note { color: #8aa0b8; font-size: .72rem; }
 .hcd-power-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .6rem; }
 .hcd-power-tile { border: 1px solid #1f3354; border-left: 3px solid var(--pc); border-radius: 8px; padding: .5rem .7rem; display: flex; flex-direction: column; gap: .15rem; background: rgba(7,21,37,.45); }
-.hcd-power-tile b { font-size: 1.35rem; color: #fff; font-weight: 800; }
+.hcd-power-tile b { font-size: 1.25rem; color: #fff; font-weight: 800; font-family: 'HcOrbitron', 'Open Sans', sans-serif; letter-spacing: .02em; } /* rc.2 (item 13) */
 .hcd-power-tile small { font-size: .7rem; color: #a9b8cf; margin-left: 2px; }
 @media (max-width: 900px) { .hcd-power-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .hc-brand-foot .hc-bf-shufps { display: flex; align-items: center; gap: .5rem; color: #c7d3e6; cursor: default; }
@@ -459,3 +459,51 @@ $hc-navy-2: #13294b;
 .hc-col-title { color: #f2a11b; font-weight: 800; margin: .2rem 0 .6rem; }
 .hc-col-title small { color: #8aa0b8; font-weight: 600; }
 @media (max-width: 1100px) { .hc-sched-cols { grid-template-columns: 1fr; } }
+
+/* ---------------- rc.2 ---------------- */
+/* item 14: donation transparency banner */
+.hc-donate { border: 1px solid rgba($hc-gold, .55); border-left: 4px solid $hc-gold; border-radius: 10px; background: linear-gradient(90deg, rgba($hc-gold, .13), rgba(7, 26, 55, .55));
+  padding: .7rem 1rem; margin: 0 0 1rem; color: #e6ecf5; }
+.hc-donate-main { font-weight: 700; font-size: .95rem; }
+.hc-donate a { color: $hc-orange; font-weight: 800; }
+.hc-donate-pools { display: flex; flex-wrap: wrap; gap: .25rem 1.4rem; font-size: .78rem; color: #b8c6dc; margin-top: .4rem; }
+.hc-donate-pools b { color: #f0c674; } .hc-donate-pools i { color: #8a9bb8; }
+.hc-donate-pools code, .hc-donate-foot code { color: #8fc1ff; font-size: .76rem; }
+.hc-donate-foot { font-size: .76rem; color: #8a9bb8; margin-top: .35rem; }
+/* item 7: stratum card on the Pools page */
+.hc-strat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.2rem; }
+.hc-strat-col { display: flex; flex-direction: column; gap: .4rem; min-width: 0; }
+.hc-strat-h { font-size: .74rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: $hc-orange; }
+.hc-strat-h small { text-transform: none; letter-spacing: 0; color: #8a9bb8; font-weight: 600; }
+.hc-strat-row { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.hc-strat-actions { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+@media (max-width: 991px) { .hc-strat-grid { grid-template-columns: 1fr; } }
+/* item 10: clickable block height */
+.hcd-height-link { color: inherit; text-decoration: none; border-bottom: 1px dashed rgba($hc-orange, .7); }
+.hcd-height-link:hover { color: $hc-orange; text-decoration: none; }
+/* item 9: latched LCD alert */
+.hca-lcd { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-top: .6rem; font-size: .8rem; color: #e6ecf5; }
+.hca-dismiss { border: 1px solid rgba($hc-orange, .8); background: rgba($hc-orange, .15); color: #ffb27a; font-weight: 800; font-size: .76rem;
+  border-radius: 7px; padding: .2rem .7rem; cursor: pointer; }
+.hca-dismiss:hover { background: $hc-orange; color: #1a0c02; }
+.hca-chip { position: fixed; right: 1rem; bottom: 1rem; z-index: 1050; display: flex; align-items: center; gap: .55rem; padding: .45rem .7rem;
+  border-radius: 999px; border: 1px solid rgba($hc-orange, .7); background: rgba(5, 21, 52, .95); color: #e6ecf5; font-size: .8rem; box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }
+.hca-chip b { color: #f0c674; }
+.hca-chip-dot { width: 9px; height: 9px; border-radius: 50%; background: #f0c674; box-shadow: 0 0 8px #f0c674; }
+.hca-chip-dot.hca-chip-block { background: $hc-orange; box-shadow: 0 0 10px $hc-orange; }
+.hc-lcd-latched { align-items: center; gap: .8rem; padding: .45rem .7rem; border: 1px solid rgba($hc-orange, .55); border-radius: 8px; background: rgba($hc-orange, .08); margin-top: .5rem; }
+
+/* item 13: fans / VR / temps / ASIC in the hcukOS look */
+.hcd-ft2-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.hcd-ft2-tile { border: 1px solid rgba($hc-gold, .22); border-radius: 8px; padding: .45rem .6rem .5rem; background: rgba(5, 21, 52, .45); display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
+.hcd-ft2-tile .hcd-k { display: flex; justify-content: space-between; gap: .3rem; }
+.hcd-ft2-tile .hcd-k em { font-style: normal; color: #f6f5f5; font-weight: 800; }
+.hcd-ft2-tile b { font-size: 1.2rem; color: #fff; line-height: 1.1; white-space: nowrap; }
+.hcd-ft2-tile b small { font-family: 'Open Sans', sans-serif; font-size: .62rem; color: $hc-gold-hi; margin-left: .2rem; font-weight: 700; }
+.hcd-ft2-bar { height: 4px; background: #16294a; border-radius: 3px; overflow: hidden; margin-top: .15rem; }
+.hcd-ft2-bar i { display: block; height: 100%; background: linear-gradient(90deg, $hc-gold, $hc-orange); }
+.hcd-ft2-bar i.hot { background: linear-gradient(90deg, $hc-orange, #ff4b3e); }
+.hcd-ft2-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: .35rem .6rem; margin-top: .55rem; padding-top: .45rem; border-top: 1px solid rgba($hc-gold, .2); }
+.hcd-ft2-chips div { display: flex; justify-content: space-between; align-items: baseline; font-size: .7rem; color: #8aa0b8; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+.hcd-ft2-chips b { font-size: .85rem; color: #f6f5f5; letter-spacing: .02em; }
+.hcd-ft2-chips b small { font-size: .55rem; color: $hc-gold-hi; margin-left: 1px; }

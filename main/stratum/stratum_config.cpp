@@ -125,6 +125,7 @@ void StratumConfig::copyInto(StratumConfig *dst)
     dst->m_enonceSub = m_enonceSub;
     dst->m_tls       = m_tls;
     dst->m_protocol  = m_protocol;
+    dst->m_suggestDiff = m_suggestDiff;
 }
 
 

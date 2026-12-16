@@ -68,9 +68,12 @@ export class SettingsComponent implements OnInit, OnDestroy {
   private rebootCheckInterval?: any;
 
   private normalizedModel: string = '';
+  /** rc.2 (item 12): board name used in the asset file name (shown under the update source) */
+  get normalizedModelName(): string { return this.normalizedModel; }
 
   public keepConfigCtrl = new FormControl<boolean>(true);
   public includePrereleasesCtrl = new FormControl<boolean>(false);
+  private prereleaseAutoSet = false;
   /** hcukOS v2: off = hcukOS releases (default), on = official NerdQAxe releases (replaces hcukOS) */
   public officialReleasesCtrl = new FormControl<boolean>(false);
   public releasesLoaded = false;
@@ -96,6 +99,11 @@ export class SettingsComponent implements OnInit, OnDestroy {
     this.info$.pipe(this.loadingService.lockUIUntilComplete())
       .subscribe(info => {
         this.currentVersion = info.version;
+        // rc.2 (item 12): a pre-release build (rc / alpha / beta) lists pre-releases by default, once per page load
+        if (!this.prereleaseAutoSet && /-(rc|alpha|beta)/i.test(info.version || '') && !this.includePrereleasesCtrl.value) {
+          this.prereleaseAutoSet = true;
+          this.includePrereleasesCtrl.setValue(true);
+        }
         this.currentWebVersion = this.getAppVersion();
         //this.deviceModel = "NerdQAxe++";
         this.deviceModel = info.deviceModel;

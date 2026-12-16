@@ -9,7 +9,7 @@ Web-UI: {{ currentWebVersion }}<br/>
 <nb-card>
   <nb-card-header>{{ 'SETTINGS.TITLE' | translate }}</nb-card-header>
   <nb-card-body>
-    <app-edit></app-edit>
+    <app-edit [hidePoolCard]="true"></app-edit>
   </nb-card-body>
 </nb-card>
 
@@ -66,23 +66,28 @@ Web-UI: {{ currentWebVersion }}<br/>
 
       <!-- hcukOS v2: no releases (e.g. the hcukOS repo is still private) -->
       <div class="hc-hint" *ngIf="releasesLoaded && !((releases$ | async)?.length)" style="margin-top: .5rem">
-        <ng-container *ngIf="!officialReleasesCtrl.value">No hcukOS releases found yet{{ includePrereleasesCtrl.value ? '' : ' (try "Show pre-releases")' }}.
+        <ng-container *ngIf="!officialReleasesCtrl.value">No hcukOS releases found yet{{ includePrereleasesCtrl.value ? '' : ' (try "Include pre-releases")' }}.
           You can always update with a .bin file below.</ng-container>
         <ng-container *ngIf="officialReleasesCtrl.value">No official NerdQAxe releases found for this device.</ng-container>
       </div>
 
-      <!-- Row: Prerelease checkbox -->
+      <!-- rc.2 (item 12): update source + include pre-releases (same logic as before) -->
+      <div class="release-checkbox-row hc-upd-source">
+        <label class="release-label" for="hcUpdSource"><strong>Update source:</strong></label>
+        <select id="hcUpdSource" class="hc-upd-select" [disabled]="isOneClickUpdate"
+                [value]="officialReleasesCtrl.value ? 'official' : 'hcukos'"
+                (change)="officialReleasesCtrl.setValue($any($event.target).value === 'official')">
+          <option value="hcukos">hcukOS (default) · tadets-hash/hcukOS</option>
+          <option value="official">Upstream NerdOS · shufps/ESP-Miner-NerdQAxePlus</option>
+        </select>
+      </div>
       <div class="release-checkbox-row">
         <nb-checkbox class="prerelease-toggle" [formControl]="includePrereleasesCtrl" [disabled]="isOneClickUpdate">
-          {{ 'UPDATE.SHOW_PRERELEASES' | translate }}
+          Include pre-releases
         </nb-checkbox>
       </div>
-      <!-- hcukOS v2: official firmware switch -->
-      <div class="release-checkbox-row">
-        <nb-checkbox class="prerelease-toggle" status="warning" [formControl]="officialReleasesCtrl" [disabled]="isOneClickUpdate">
-          Show official NerdQAxe releases
-        </nb-checkbox>
-      </div>
+      <div class="hc-hint hc-upd-board" *ngIf="normalizedModelName">Only releases with a file for this board are listed
+        (<code>esp-miner-factory-{{ normalizedModelName }}-&lt;version&gt;.bin</code>).</div>
       <div *ngIf="officialReleasesCtrl.value" class="text-warning" style="font-size: .85rem; margin: .25rem 0 .5rem">
         <b>Warning:</b> installing an official NerdQAxe release <b>overwrites hcukOS</b>. Multi-pool, schedules, best-share history,
         alerts and the hcukOS screens are gone (the official firmware ignores their saved settings). To come back, flash hcukOS again.

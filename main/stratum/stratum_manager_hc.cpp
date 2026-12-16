@@ -117,6 +117,7 @@ bool StratumManagerHC::reloadConfig(int ch)
     // v2: miner name appended as wallet.name (a user with its own ".worker" is left as typed)
     char *u = hc::v2UserWithName(s.user ? strdup(s.user) : nullptr);
     bool changed = m_stratumConfig[ch]->assign(s.host, s.port, u, s.pass, s.enonceSub, s.tls, STRATUM_V1);
+    changed |= m_stratumConfig[ch]->setSuggestDiff(s.suggestDiff); // rc.2 (item 17)
     free(u);
     hc::freeSlot(s);
     return changed;

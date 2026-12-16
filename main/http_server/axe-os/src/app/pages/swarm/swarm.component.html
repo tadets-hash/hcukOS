@@ -68,8 +68,119 @@
     </nb-card>
   </div>
 
+  <!-- rc.2 (item 8): view switcher (saved on the miner) -->
+  <div class="sw-viewbar">
+    <div class="sw-seg" role="tablist">
+      <button type="button" role="tab" [class.on]="view === 'table'" (click)="setView('table')">Table</button>
+      <button type="button" role="tab" [class.on]="view === 'cards'" (click)="setView('cards')">Cards</button>
+      <button type="button" role="tab" [class.on]="view === 'pools'" (click)="setView('pools')">Pool Swarms</button>
+    </div>
+    <span class="sw-viewnote"><i></i>View, list and groups saved on this miner · default: Table</span>
+    <button type="button" class="sw-btn" *ngIf="view === 'cards'" (click)="newGroup()">+ New group</button>
+    <span class="sw-online" *ngIf="swarm.length"><b class="ok">{{ onlineCount }} online</b><ng-container *ngIf="swarm.length - onlineCount"> · <b class="off">{{ swarm.length - onlineCount }} offline</b></ng-container></span>
+  </div>
+
+  <!-- rc.2 (item 8): Cards view, grouped by your own groups -->
+  <ng-container *ngIf="view === 'cards'">
+    <div *ngIf="!swarm.length" class="p-4 text-center text-secondary">{{ 'SWARM.EMPTY_LIST' | translate }}</div>
+    <div class="sw-group" *ngFor="let g of cardGroups">
+      <div class="sw-group-head">
+        <span class="sw-group-name">{{ g.name }}</span>
+        <span class="sw-group-meta">{{ g.axes.length }} miner{{ g.axes.length === 1 ? '' : 's' }}<ng-container *ngIf="g.offline"> · {{ g.offline }} offline</ng-container></span>
+        <span class="sw-pill o">{{ g.ths | number:'1.2-2' }} TH/s</span>
+        <span class="sw-pill">{{ g.watts | number:'1.0-0' }} W</span>
+        <span class="sw-group-act" *ngIf="g.idx >= 0">
+          <button type="button" class="sw-link" (click)="renameGroup(g.idx)">✎ Rename</button>
+          <button type="button" class="sw-link danger" (click)="deleteGroup(g.idx)">Delete</button>
+        </span>
+      </div>
+      <div class="sw-empty-group" *ngIf="!g.axes.length">No miners yet: pick this group on a miner card.</div>
+      <div class="sw-cards">
+        <div class="sw-card" *ngFor="let axe of g.axes" [class.off]="!isOnline(axe)">
+          <div class="sw-card-top">
+            <span class="sw-dot" [class.ok]="isOnline(axe)"></span>
+            <a class="sw-card-name" [href]="'http://' + axe.IP" target="_blank" rel="noopener">{{ axe.hostname || axe.IP }}</a>
+            <span class="sw-fw" [class.hc]="(axe.version || '').indexOf('hcukOS') >= 0">{{ firmware(axe) }}</span>
+          </div>
+          <div class="sw-card-sub"><span>{{ axe.deviceModel || axe.ASICModel || '—' }}</span><a [href]="'http://' + axe.IP" target="_blank" rel="noopener">{{ axe.IP }}</a></div>
+          <ng-container *ngIf="isOnline(axe); else offTpl">
+            <div class="sw-card-hash">{{ fmtHash(axe.hashRate).v }}<small>{{ fmtHash(axe.hashRate).u }}</small></div>
+            <div class="sw-card-stats">
+              <span><i>ASIC</i>{{ axe.temp | number:'1.0-0' }}°C</span>
+              <span><i>Power</i>{{ axe.power | number:'1.0-0' }} W</span>
+              <span><i>Best</i>{{ axe.bestDiff | humanReadable }}</span>
+            </div>
+          </ng-container>
+          <ng-template #offTpl><div class="sw-card-off">Offline · not responding</div></ng-template>
+          <div class="sw-card-foot">
+            <select class="sw-select" [ngModel]="groupIdx(axe)" (ngModelChange)="setGroup(axe, $event)" [ngModelOptions]="{standalone: true}" title="Group">
+              <option [ngValue]="-1">Ungrouped</option>
+              <option *ngFor="let n of groups; let gi = index" [ngValue]="gi">{{ n }}</option>
+            </select>
+            <span class="sw-card-btns">
+              <button type="button" class="sw-ico" title="Edit settings" (click)="edit(axe)">✎</button>
+              <button type="button" class="sw-ico warn" title="Restart" (click)="restart(axe)">⟳</button>
+              <button type="button" class="sw-ico" title="Remove from list" (click)="remove(axe)">🗑</button>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </ng-container>
+
+  <!-- rc.2 (item 8): Pool Swarms, one constellation per pool the miners are mining on -->
+  <div class="sw-map-wrap" *ngIf="view === 'pools'">
+    <div *ngIf="!swarm.length" class="p-4 text-center text-secondary">{{ 'SWARM.EMPTY_LIST' | translate }}</div>
+    <ng-container *ngIf="swarm.length">
+      <div class="sw-map">
+        <svg viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Pool swarms star map">
+          <defs>
+            <radialGradient id="swSky" cx="50%" cy="45%" r="75%"><stop offset="0" stop-color="#0d2a5c"/><stop offset="1" stop-color="#030f26"/></radialGradient>
+            <radialGradient id="swGlow"><stop offset="0" stop-color="#fff6dc" stop-opacity=".95"/><stop offset=".35" stop-color="#ffd78a" stop-opacity=".45"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient>
+          </defs>
+          <rect x="0" y="0" width="1000" height="600" fill="url(#swSky)"/>
+          <circle *ngFor="let s of bgStars" [attr.cx]="s.x" [attr.cy]="s.y" [attr.r]="s.r" fill="#cfe0ff" [attr.opacity]="s.o"/>
+          <g *ngFor="let c of clusters" class="sw-cluster">
+            <line *ngFor="let l of c.lines" [attr.x1]="l.x1" [attr.y1]="l.y1" [attr.x2]="l.x2" [attr.y2]="l.y2" class="sw-line" [class.dim]="c.host === 'offline'"/>
+            <g *ngFor="let s of c.stars" class="sw-star" [class.sel]="selected?.IP === s.axe.IP" (mouseenter)="hovered = s.axe" (mouseleave)="hovered = null" (click)="selected = s.axe">
+              <circle *ngIf="s.online" [attr.cx]="s.x" [attr.cy]="s.y" [attr.r]="s.r * 3.2" fill="url(#swGlow)"/>
+              <circle [attr.cx]="s.x" [attr.cy]="s.y" [attr.r]="s.r" [attr.fill]="s.online ? '#fffaf0' : 'none'" [attr.stroke]="s.online ? 'none' : '#f5b53a'" [attr.stroke-dasharray]="s.online ? null : '2 2'"/>
+              <circle *ngIf="selected?.IP === s.axe.IP" [attr.cx]="s.x" [attr.cy]="s.y" [attr.r]="s.r + 12" class="sw-selring"/>
+              <text [attr.x]="s.x" [attr.y]="s.y + s.r + 13" class="sw-star-name">{{ s.name }}</text>
+              <text [attr.x]="s.x" [attr.y]="s.y + s.r + 24" class="sw-star-hash">{{ s.ths }}</text>
+            </g>
+            <text [attr.x]="c.x" [attr.y]="c.y" class="sw-cl-name" [class.off]="c.host === 'offline'">{{ c.label }}</text>
+            <text [attr.x]="c.x" [attr.y]="c.y + 15" class="sw-cl-meta">{{ c.stars.length }} miner{{ c.stars.length === 1 ? '' : 's' }}<tspan *ngIf="c.host !== 'offline'"> · {{ c.ths | number:'1.2-2' }} TH/s</tspan></text>
+          </g>
+        </svg>
+        <div class="sw-map-legend">Star size &amp; glow = hashrate · <span class="ok">●</span> online · <span class="off">◌</span> offline · one constellation per pool host</div>
+      </div>
+      <div class="sw-side" *ngIf="detail as d">
+        <div class="sw-side-k">{{ hovered ? 'Hovered miner' : 'Selected miner' }}</div>
+        <div class="sw-side-name">{{ d.hostname || d.IP }}</div>
+        <div class="sw-side-sub">{{ d.deviceModel || d.ASICModel || '—' }} · {{ poolHost(d) }}</div>
+        <div class="sw-side-big"><i>Hashrate</i>{{ fmtHash(d.hashRate).v }}<small>{{ fmtHash(d.hashRate).u }}</small></div>
+        <div class="sw-side-grid">
+          <div><i>ASIC temp</i>{{ d.temp | number:'1.0-0' }}°C</div>
+          <div><i>Power</i>{{ d.power | number:'1.0-0' }} W</div>
+          <div><i>Best diff</i>{{ d.bestDiff | humanReadable }}</div>
+          <div><i>Efficiency</i>{{ d.hashRate ? ((d.power || 0) / (d.hashRate / 1000) | number:'1.1-1') + ' J/TH' : '—' }}</div>
+        </div>
+        <div class="sw-side-row"><span>Firmware</span><b class="o">{{ firmware(d) }}</b></div>
+        <div class="sw-side-row"><span>IP address</span><a [href]="'http://' + d.IP" target="_blank" rel="noopener">{{ d.IP }}</a></div>
+        <div class="sw-side-row"><span>Group</span><b>{{ groupName(d) || '—' }}</b></div>
+        <div class="sw-side-row"><span>Uptime</span><b>{{ isOnline(d) ? fmtUptime(d.uptimeSeconds) : 'offline' }}</b></div>
+        <div class="sw-side-hint">Hover a star to see it here, click to pin it. Miners are grouped by the pool host they are mining on.</div>
+        <div class="sw-side-btns">
+          <a class="sw-btn pri" [href]="'http://' + d.IP" target="_blank" rel="noopener">Open dashboard ↗</a>
+          <button type="button" class="sw-btn danger" (click)="restart(d)">Restart</button>
+        </div>
+      </div>
+    </ng-container>
+  </div>
+
   <!-- Swarm Overview Table -->
-  <nb-card class="mb-0">
+  <nb-card class="mb-0" *ngIf="view === 'table'">
     <nb-card-header>{{ 'SWARM.OVERVIEW' | translate }}</nb-card-header>
 
     <nb-card-body *ngIf="swarm.length; else empty">
@@ -124,6 +235,7 @@
                   {{ axe.IP }}
                 </a>
                 <div class="text-sm">{{ axe.hostname }}</div>
+                <span class="sw-groupchip" *ngIf="groupName(axe)">{{ groupName(axe) }}</span>
               </td>
 
               <!-- Hash Rate -->

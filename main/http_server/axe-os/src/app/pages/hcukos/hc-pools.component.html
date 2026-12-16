@@ -1,8 +1,6 @@
 <div class="hc-page" *ngIf="loaded; else loadingTpl">
-  <!-- v2 final (item 23): fresh-install default pool -->
-  <div class="hc-hint hc-defaultpool">Fresh install default: pool 1 is <b>pool.256foundation.org</b> with the 256 Foundation donation address
-    (<span class="hc-mono">bc1qce93hy5rhg02s6aeu7mfdvxg76x66pqqtrvzs3.SortemVenor</span>), fallback <b>solo.ckpool.org</b> with the same user.
-    Change it to your own address here. A firmware update never overwrites pools you have saved.</div>
+  <!-- rc.2 (item 14): transparency banner while the fresh-install donation pools are in use -->
+  <hc-donate-banner *ngIf="status?.defaultsActive" [showLink]="false"></hc-donate-banner>
   <div *ngIf="status?.safe?.safeMode" class="hc-safe">
     <b>hcukOS safe mode:</b> the multi-pool manager and schedules were switched off because {{ safeText() }}.
     The miner is running stock-like (stock LCD theme and boot splash). Check your pools, then tick Enable and save
@@ -76,7 +74,7 @@
       <table class="hc-table hc-pool-table">
         <thead>
           <tr><th>Pool</th><th></th><th>Name</th><th>Coin</th><th>Protocol</th><th>Stratum host</th><th>Port</th><th>Worker / user</th><th>Password</th>
-            <th>TLS</th><th title="Extranonce Subscribe">ESub</th><th title="Coinbase verification">Verify</th><th>On</th><th>Role</th><th>Status</th></tr>
+            <th>TLS</th><th title="Extranonce Subscribe">ESub</th><th title="Coinbase verification">Verify</th><th title="mining.suggest_difficulty sent to this pool (empty = the Settings value; the backup uses its pool's value)">Start diff</th><th>On</th><th>Role</th><th>Status</th></tr>
         </thead>
         <tbody>
           <ng-container *ngFor="let s of slots"><ng-container *ngIf="s.slot <= maxPools">
@@ -94,7 +92,7 @@
                 <option>SV1</option></select></td>
               <td><input nbInput fieldSize="small" [(ngModel)]="s.url" placeholder="pool.example.com" /></td>
               <td><input nbInput fieldSize="small" type="number" [(ngModel)]="s.port" style="max-width: 6rem" /></td>
-              <td><input nbInput fieldSize="small" [(ngModel)]="s.user" placeholder="address.worker" /></td>
+              <td><input nbInput fieldSize="small" [(ngModel)]="s.user" [placeholder]="s.userMasked ? maskedUser : 'address.worker'" /></td>
               <td><input nbInput fieldSize="small" type="password" [(ngModel)]="s.password" placeholder="unchanged" style="max-width: 7rem" /></td>
               <td><nb-checkbox [(checked)]="s.tls"></nb-checkbox></td>
               <td><nb-checkbox [(checked)]="s.enonceSubscribe" title="mining.extranonce.subscribe"></nb-checkbox></td>
@@ -105,12 +103,14 @@
                   [ngModel]="feePct(s.verifyMaxFee)" (ngModelChange)="setFee(s, $event)" [ngModelOptions]="{standalone: true}" />%</span>
                 <nb-checkbox *ngIf="s.verifyMode" [(checked)]="s.verifyForce" title="Force: stop sending shares to this pool while the check fails">force</nb-checkbox>
               </td>
+              <td><input nbInput fieldSize="small" type="number" min="0" step="1" style="max-width: 6.5rem"
+                [ngModel]="s.suggestDiff || null" (ngModelChange)="s.suggestDiff = +$event || 0" placeholder="Settings" /></td>
               <td><nb-checkbox [(checked)]="s.enabled"></nb-checkbox></td>
               <td><span class="hc-badge hc-badge-{{ role(s.slot) }}">{{ roleLabel(s.slot) }}</span></td>
               <td rowspan="2">
                 <ng-container *ngIf="live(s.slot) as l; else noLive">
                   <span class="hc-status hc-status-{{ l.status }}">{{ statusLabel[l.status] }}</span>
-                  <div class="hc-hint" *ngIf="l.effectivePermille > 0">{{ (l.effectivePermille / 10) | number:'1.0-1' }}% · {{ formatGh(l.gh) }}</div>
+                  <div class="hc-hint" *ngIf="l.effectivePermille > 0">{{ (l.effectiveCenti != null ? l.effectiveCenti / 100 : l.effectivePermille / 10) | number:'1.2-2' }}% · {{ formatGh(l.gh) }}</div>
                   <div class="hc-hint" *ngIf="l.status === 'redistributed' || l.status === 'on_backup'">
                     recheck in {{ secs(l.nextRecheckS) }}</div>
                   <div class="hc-hint" *ngIf="l.connected">{{ l.accepted }}/{{ l.rejected }} shares</div>
@@ -125,7 +125,7 @@
               <td><select class="hc-select" disabled title="Backups connect with Stratum V1 (multi-pool)."><option>SV1</option></select></td>
               <td><input nbInput fieldSize="small" [(ngModel)]="s.backup.url" placeholder="backup.example.com" [disabled]="!s.backup.enabled" /></td>
               <td><input nbInput fieldSize="small" type="number" [(ngModel)]="s.backup.port" style="max-width: 6rem" [disabled]="!s.backup.enabled" /></td>
-              <td><input nbInput fieldSize="small" [(ngModel)]="s.backup.user" placeholder="address.worker" [disabled]="!s.backup.enabled" /></td>
+              <td><input nbInput fieldSize="small" [(ngModel)]="s.backup.user" [placeholder]="$any(s.backup).userMasked ? maskedUser : 'address.worker'" [disabled]="!s.backup.enabled" /></td>
               <td><input nbInput fieldSize="small" type="password" [(ngModel)]="s.backup.password" placeholder="unchanged" style="max-width: 7rem" [disabled]="!s.backup.enabled" /></td>
               <td><nb-checkbox [(checked)]="s.backup.tls" [disabled]="!s.backup.enabled"></nb-checkbox></td>
               <td><nb-checkbox [(checked)]="s.backup.enonceSubscribe" [disabled]="!s.backup.enabled"></nb-checkbox></td>
@@ -136,6 +136,7 @@
                   [ngModel]="feePct(s.backup.verifyMaxFee)" (ngModelChange)="setFee(s.backup, $event)" [ngModelOptions]="{standalone: true}" />%</span>
                 <nb-checkbox *ngIf="s.backup.verifyMode" [(checked)]="s.backup.verifyForce">force</nb-checkbox>
               </td>
+              <td class="hc-hint">= pool</td>
               <td></td>
               <td><span class="hc-badge hc-badge-backup" *ngIf="s.backup.enabled && s.backup.url">backup</span></td>
             </tr>
@@ -159,12 +160,18 @@
         at most the set %; <i>force</i> stops sending shares to that pool (its share is redistributed) while the check fails.
         Every pool and every backup has its own setting; pools 1/2 use the same verification setting as the Settings page.
         Backups default to Off.<br />
+        <b>Start diff</b> = the difficulty asked for with mining.suggest_difficulty on this pool (empty = the Stratum Difficulty in Settings).<br />
         <b>Miner name</b> (Settings → hcukOS): added as <code>wallet.name</code> to every pool user that has no worker part.
         To give a pool its own worker name, type <code>wallet.workername</code> here — a user that already contains a "." is used exactly as typed.</small>
       <div class="mt-3">
         <button nbButton size="small" status="danger" [disabled]="saving" (click)="save()">Save pools</button>
       </div>
     </nb-card-body>
+  </nb-card>
+  <!-- rc.2 (item 7): the Stratum card moved here from Settings -->
+  <nb-card class="hc-card-stratum">
+    <nb-card-header>Stratum settings <small class="hc-hint">(moved from Settings)</small></nb-card-header>
+    <nb-card-body><hc-stratum-card></hc-stratum-card></nb-card-body>
   </nb-card>
 </div>
 <ng-template #loadingTpl><h4>Loading…</h4></ng-template>

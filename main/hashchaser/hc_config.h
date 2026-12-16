@@ -20,6 +20,7 @@ struct SlotCfg {
     bool enonceSub = false;
     int protocol = 0; // 0 = SV1, 1 = SV2 (only stock slots 1/2 can be SV2)
     bool enabled = true;
+    uint32_t suggestDiff = 0; // rc.2 (item 17): per-pool mining.suggest_difficulty, 0 = the global Settings value
 };
 
 void loadSlot(int slot, SlotCfg &out);
@@ -82,6 +83,13 @@ void setRecheckMin(int m);
 
 bool isEnabled();
 void setEnabled(bool en);
+
+// rc.2 (item 14): donation defaults of a fresh install (50 % 256 Foundation / 50 % Justice for Fury).
+// factoryDefaults() is only called by Config::init() when the settings store is completely blank
+// (plan CB_FRESH: nothing in NVS, no raw store bound to it), so an OTA never touches saved pools.
+void factoryDefaults(JsonDocument &doc);
+// true while the factory donation pools are still in use (marker hc_dflt + both default users unchanged)
+bool defaultsActive();
 
 void loadState(HcState &st);
 void scheduleToJson(const ScheduleCfg &s, JsonObject obj);

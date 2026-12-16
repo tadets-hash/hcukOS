@@ -24,15 +24,18 @@ import { HcSplitComponent } from './hc-split.component';
 import { HcDashboardComponent } from './hc-dashboard.component';
 import { HcBrandFooterComponent } from './hc-brand-footer.component';
 
+import { RouterModule } from '@angular/router';
+import { HcDonateBannerComponent } from './hc-donate-banner.component';
+import { HcStratumCardComponent } from './hc-stratum-card.component';
 import { HcCoffeeCardComponent, HcLcdRotateComponent, HcV2SettingsComponent } from './hc-v2-settings.component';
 @NgModule({
   declarations: [HcConfirmComponent, HcBackupPromptComponent, HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcProfileEditorComponent, HcSplashComponent,
                  HcSplitComponent, HcDashboardComponent, HcBrandFooterComponent,
                  HcChartComponent, HcGraphsComponent, HcClockComponent, HcHeartbeatComponent, HcAlertToastComponent, HcAlertsCardComponent, HcQuietCardComponent, HcBackupCardComponent, HcLogosCardComponent, HcHeaderLogoCardComponent,
-                 HcV2SettingsComponent, HcLcdRotateComponent, HcCoffeeCardComponent, HcStorageCardComponent],
-  imports: [CommonModule, FormsModule, NbCardModule, NbButtonModule, NbCheckboxModule, NbInputModule, NbSelectModule, NbToggleModule, HttpClientModule],
+                 HcV2SettingsComponent, HcLcdRotateComponent, HcCoffeeCardComponent, HcStorageCardComponent, HcDonateBannerComponent, HcStratumCardComponent],
+  imports: [RouterModule, CommonModule, FormsModule, NbCardModule, NbButtonModule, NbCheckboxModule, NbInputModule, NbSelectModule, NbToggleModule, HttpClientModule],
   exports: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcSplashComponent, HcSplitComponent, HcDashboardComponent, HcBrandFooterComponent,
             HcChartComponent, HcGraphsComponent, HcClockComponent, HcHeartbeatComponent, HcAlertToastComponent, HcAlertsCardComponent, HcQuietCardComponent, HcBackupCardComponent, HcLogosCardComponent, HcHeaderLogoCardComponent,
-                 HcV2SettingsComponent, HcLcdRotateComponent, HcCoffeeCardComponent, HcStorageCardComponent],
+                 HcV2SettingsComponent, HcLcdRotateComponent, HcCoffeeCardComponent, HcStorageCardComponent, HcDonateBannerComponent, HcStratumCardComponent],
 })
 export class HcukosModule {}

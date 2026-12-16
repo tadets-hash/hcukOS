@@ -283,7 +283,11 @@ void StratumTaskV1::protocolLoop()
     success = success && m_stratumAPI.authenticate(m_transport, m_config->getUser(), m_config->getPassword());
 
     // mining.suggest_difficulty - ID: 4
-    success = success && m_stratumAPI.suggestDifficulty(m_transport, Config::getStratumDifficulty());
+    // rc.2 (item 17): a pool can suggest its own start difficulty (hcukOS Pools page), else the global setting
+    {
+        uint32_t sd = m_config->getSuggestDiff();
+        success = success && m_stratumAPI.suggestDifficulty(m_transport, sd ? sd : Config::getStratumDifficulty());
+    }
 
     // mining.mining.extranonce.subscribe - ID 5
     if (m_config->isEnonceSubscribeEnabled()) {

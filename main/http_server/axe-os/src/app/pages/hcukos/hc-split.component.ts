@@ -12,8 +12,8 @@ interface Seg { pool: number; name: string; pct: number; gh: number; status: str
       <div *ngFor="let s of segs; trackBy: trackPool" class="hc-split-seg" [class.hc-seg-dead]="s.dead" [class.hc-seg-bkp]="s.backup"
            [style.flex-grow]="s.grow" [style.background]="s.dead ? null : color(s.pool)"
            [style.color]="s.dead ? color(s.pool) : null"
-           [title]="'Pool ' + s.pool + (s.name ? ' · ' + s.name : '') + ': ' + (s.pct | number:'1.0-1') + '% · ' + formatGh(s.gh) + ' · ' + label(s.status) + (s.backup ? ' (running on its backup)' : '')">
-        <span class="hc-seg-lbl">P{{ s.pool }}<b *ngIf="!s.dead"> {{ s.pct | number:'1.0-0' }}%</b><b *ngIf="s.dead"> {{ s.status === 'offline' ? 'OFF' : 'REDIST' }}</b><i class="hc-seg-b" *ngIf="s.backup" title="Running on its backup pool">B</i></span>
+           [title]="'Pool ' + s.pool + (s.name ? ' · ' + s.name : '') + ': ' + (s.pct | number:'1.2-2') + '% · ' + formatGh(s.gh) + ' · ' + label(s.status) + (s.backup ? ' (running on its backup)' : '')">
+        <span class="hc-seg-lbl">P{{ s.pool }}<b *ngIf="!s.dead"> {{ s.pct | number:(s.pct >= 8 ? '1.2-2' : '1.0-0') }}%</b><b *ngIf="s.dead"> {{ s.status === 'offline' ? 'OFF' : 'REDIST' }}</b><i class="hc-seg-b" *ngIf="s.backup" title="Running on its backup pool">B</i></span>
       </div>
     </div>
     <div class="hc-split-legend" *ngIf="legend && segs.length">
@@ -21,7 +21,7 @@ interface Seg { pool: number; name: string; pct: number; gh: number; status: str
         <i [style.background]="color(s.pool)"></i>
         <b [style.color]="color(s.pool)">P{{ s.pool }}</b>
         <span class="hc-leg-name" *ngIf="s.name" [title]="s.name">{{ s.name }}</span>
-        <span>{{ s.pct | number:'1.0-1' }}% · {{ formatGh(s.gh) }}</span>
+        <span>{{ s.pct | number:'1.2-2' }}% · {{ formatGh(s.gh) }}</span>
         <span class="hc-status hc-status-{{ s.status }}">{{ label(s.status) }}</span>
       </span>
     </div>

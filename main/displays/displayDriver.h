@@ -170,7 +170,8 @@ class DisplayDriver {
     void hcLvglService(int64_t now);  // LVGL task: build / update / slideshow
     // beta5: LCD alert overlay + quiet hours
     uint32_t m_hcAlertSeq = 0;
-    int64_t m_hcAlertUntilUs = 0;
+    int64_t m_hcAlertUntilUs = 0; // 0 = no timeout (rc.2: POSSIBLE BLOCK! / NEW ALL-TIME BEST latch)
+    uint8_t m_hcAlertType = 0;    // rc.2: type of the alert on screen
     bool m_hcQuietPrev = false;
     void hcAlertService(int64_t now);
     bool hcBuild();

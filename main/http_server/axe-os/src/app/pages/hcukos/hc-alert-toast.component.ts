@@ -48,9 +48,19 @@ const SHOW_WINDOW_S = 10 * 60; // alerts older than this are not popped up on pa
         </div>
         <div class="hca-box">session uptime {{ uptime(a.uptimeS) }}</div>
       </ng-template>
+      <div class="hca-lcd" *ngIf="lcdLatched">
+        <span>LCD is holding “{{ lcdTitle }}”</span>
+        <button type="button" class="hca-dismiss" (click)="dismissLcd(); close()">Dismiss on LCD</button>
+      </div>
       <div class="hca-more" *ngIf="queue.length > 1">+{{ queue.length - 1 }} more alert{{ queue.length > 2 ? 's' : '' }}</div>
     </div>
-  </ng-container>`,
+  </ng-container>
+  <!-- rc.2 (item 9): latched LCD alert without a web toast -> small chip with Dismiss -->
+  <div class="hca-chip" *ngIf="!cur && lcdLatched" role="status">
+    <span class="hca-chip-dot" [class.hca-chip-block]="lcdAlert === 'possible_block'"></span>
+    LCD: <b>{{ lcdTitle }}</b>
+    <button type="button" class="hca-dismiss" (click)="dismissLcd()">Dismiss</button>
+  </div>`,
   styleUrls: ['./hcukos.scss'],
 })
 export class HcAlertToastComponent implements OnInit, OnDestroy {
@@ -65,6 +75,15 @@ export class HcAlertToastComponent implements OnInit, OnDestroy {
 
   get cur(): HcAlert | undefined { return this.queue[0]; }
 
+  /** rc.2 (item 9): alert latched on the LCD (Possible Block! / New All-Time Best) until dismissed */
+  lcdAlert = 'none';
+  get lcdLatched(): boolean { return this.lcdAlert === 'possible_block' || this.lcdAlert === 'best_all_time'; }
+  get lcdTitle(): string { return this.lcdAlert === 'possible_block' ? 'Possible Block!' : 'New All-Time Best'; }
+  dismissLcd() {
+    this.lcdAlert = 'none';
+    this.hc.dismissLcdAlert().subscribe({ error: () => {} });
+  }
+
   ngOnInit(): void {
     try { (JSON.parse(localStorage.getItem(SEEN_KEY) || '[]') as string[]).forEach(k => this.seen.add(k)); } catch { /* ignore */ }
     this.sub = interval(5000).pipe(
@@ -73,6 +92,7 @@ export class HcAlertToastComponent implements OnInit, OnDestroy {
       switchMap(() => this.hc.getAlerts(Math.max(0, this.seq)).pipe(catchError(() => of(null)))),
     ).subscribe(r => {
       if (!r) return;
+      this.lcdAlert = r.lcdAlert || 'none';
       const first = this.seq < 0;
       if (r.seq < this.seq) this.seq = -1; // device restarted: sequence starts again
       const now = r.now || 0;

@@ -278,3 +278,10 @@ nb-select {
 .header-miner-id { display: inline-flex; align-items: baseline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .header-miner-ip { font-weight: 600; font-size: .85rem; color: #c9d4e8; font-variant-numeric: tabular-nums; }
 .header-miner-dot { color: #8a97ad; padding: 0 .1rem; }
+/* rc.2 (item 2): the banner is centred on the whole header (absolute), so the IP + miner name on the right
+   no longer push it left. Below 1100 px there is no room for both: it falls back to the flex layout. */
+:host { position: relative; }
+@media (min-width: 1100px) {
+  .header-hcukos { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 44%; z-index: 1; }
+  .header-miner-wrap { margin-left: auto; }
+}

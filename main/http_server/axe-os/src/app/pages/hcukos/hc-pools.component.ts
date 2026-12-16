@@ -4,7 +4,7 @@ import { NbToastrService } from '@nebular/theme';
 import { Subscription, interval, switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
 import { SystemService } from '../../services/system.service';
-import { COIN_CHOICES, duplicateWorkers, HcPoolStatus, HcProfile, HcService, HcSlot, HcStatus, SPLIT_COLORS, STATUS_LABEL, formatGh, profileForSave, upgradeProfile } from './hc.service';
+import { DONATION_B_USER, DONATION_B_SHORT, COIN_CHOICES, duplicateWorkers, HcPoolStatus, HcProfile, HcService, HcSlot, HcStatus, SPLIT_COLORS, STATUS_LABEL, formatGh, profileForSave, upgradeProfile } from './hc.service';
 
 @Component({
   selector: 'hc-pools',
@@ -48,8 +48,15 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
         this.enabled = this.originalEnabled = r.enabled;
         // v2: older firmware / missing fields -> verification off, 3.0 % fee limit (the firmware defaults)
         const vdef = { verifyMode: 0, verifyMaxFee: 30, verifyForce: false, enonceSubscribe: false };
-        this.slots = r.slots.map(s => ({ ...vdef, ...s, password: '',
-          backup: { enabled: false, url: '', port: 3333, user: '', tls: false, ...vdef, ...(s.backup || {}), password: '' } }));
+        this.slots = r.slots.map(s => {
+          const o: any = { ...vdef, suggestDiff: 0, ...s, password: '',
+            backup: { enabled: false, url: '', port: 3333, user: '', tls: false, ...vdef, ...(s.backup || {}), password: '' } };
+          // rc.2 (item 14): the Justice for Fury donation address is never shown in full; the field stays empty
+          // ("unchanged") and is only sent when the user types a new user
+          if (o.user === DONATION_B_USER) { o.user = ''; o.userMasked = true; }
+          if (o.backup.user === DONATION_B_USER) { o.backup.user = ''; o.backup.userMasked = true; }
+          return o as HcSlot;
+        });
         this.base = upgradeProfile(r.base);
         this.recheckMin = r.recheckMin || 15;
         this.status = r.status;
@@ -58,6 +65,9 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
       error: e => this.toastr.danger('Could not load pools: ' + e.message, 'Error'),
     });
   }
+
+  /** rc.2 (item 14): placeholder for a masked donation user */
+  readonly maskedUser = DONATION_B_SHORT + '.SortemVenor (unchanged)';
 
   role(slot: number): string {
     const p = this.base;
@@ -69,7 +79,7 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
 
   roleLabel(slot: number): string {
     const r = this.role(slot);
-    if (r === 'split') return this.base.percent[slot - 1] + '%';
+    if (r === 'split') return (+this.base.percent[slot - 1]).toFixed(2) + '%';
     return r;
   }
 
@@ -102,14 +112,17 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
   save(thenRestart = false) {
     const slots = this.slots.map(s => {
       const o: any = { slot: s.slot, name: s.name, url: s.url, port: +s.port, user: s.user, tls: !!s.tls,
+                       suggestDiff: Math.max(0, Math.min(4294967295, Math.round(+(s.suggestDiff || 0)))),
                        enonceSubscribe: !!s.enonceSubscribe, enabled: !!s.enabled, coin: s.coin || 'Auto',
                        verifyMode: +(s.verifyMode || 0), verifyMaxFee: Math.round(+(s.verifyMaxFee ?? 30)), verifyForce: !!s.verifyForce };
       if (s.password) o.password = s.password;
+      if (s.userMasked && !s.user) delete o.user;   // rc.2: masked donation user stays as stored
       const b = s.backup;
       o.backup = { enabled: !!b.enabled, url: (b.url || '').trim(), port: +b.port || 3333, user: b.user || '', tls: !!b.tls,
                    enonceSubscribe: !!b.enonceSubscribe, verifyMode: +(b.verifyMode || 0), verifyMaxFee: Math.round(+(b.verifyMaxFee ?? 30)),
                    verifyForce: !!b.verifyForce };
       if (b.password) o.backup.password = b.password;
+      if ((b as any).userMasked && !b.user) delete o.backup.user;
       return o;
     });
     const rc = Math.max(1, Math.min(240, Math.round(+this.recheckMin || 15)));

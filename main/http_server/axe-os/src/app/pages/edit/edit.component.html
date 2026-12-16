@@ -41,7 +41,7 @@
                 </div>
             </nb-card-body>
         </nb-card>
-        <nb-card id="cfg-pool">
+        <nb-card id="cfg-pool" *ngIf="!hidePoolCard">
             <nb-card-header>
             <div class="d-flex align-items-center justify-content-between">
                 <div>{{ 'SETTINGS.STRATUM' | translate }}</div>
@@ -321,6 +321,13 @@
                     </nb-card-body>
                 </nb-tab>
             </nb-tabset>
+        </nb-card>
+        <nb-card id="cfg-pool-moved" *ngIf="hidePoolCard">
+            <nb-card-header>{{ 'SETTINGS.STRATUM' | translate }}</nb-card-header>
+            <nb-card-body>
+                <span class="hc-moved-note">The Stratum settings (pool URLs, users, TLS, Extranonce Subscribe, coinbase verification, protocol,
+                keepalive and pool mode) moved to the <a routerLink="/pages/hc-pools">Pools</a> page in hcukOS v2.0.0-rc.2. Nothing was changed.</span>
+            </nb-card-body>
         </nb-card>
         <nb-card id="cfg-asic">
             <nb-card-header>

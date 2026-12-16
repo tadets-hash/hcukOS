@@ -8,6 +8,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslateModule } from '@ngx-translate/core';
 import { AlertBannerModule } from 'src/app/components/alert-banner/alert-banner.module';
 import { HcukosModule } from '../hcukos/hcukos.module';
+import { RouterModule } from '@angular/router';
 
 @NgModule({
   declarations: [EditComponent],
@@ -27,6 +28,7 @@ import { HcukosModule } from '../hcukos/hcukos.module';
     AlertBannerModule,
     NbTooltipModule,
     HcukosModule,
+    RouterModule,
   ],
   exports: [EditComponent]
 })

@@ -90,6 +90,14 @@ export class EditComponent implements OnInit {
   ]);
 
   @Input() uri = '';
+  /** rc.2 (item 7): the Stratum card lives on the hcukOS Pools page; Settings hides it and never sends its fields */
+  @Input() hidePoolCard = false;
+  private static readonly POOL_CARD_KEYS = ['poolMode', 'poolBalance', 'stratumKeep', 'stratumURL', 'stratumPort', 'stratumUser',
+    'stratumPassword', 'stratumEnonceSubscribe', 'stratumTLS', 'coinbaseVerifyMode', 'coinbaseMaxFee', 'coinbaseVerifyForce',
+    'fallbackStratumURL', 'fallbackStratumPort', 'fallbackStratumUser', 'fallbackStratumPassword', 'fallbackStratumEnonceSubscribe',
+    'fallbackStratumTLS', 'fallbackCoinbaseVerifyMode', 'fallbackCoinbaseMaxFee', 'fallbackCoinbaseVerifyForce',
+    'stratumProtocol', 'fallbackStratumProtocol', 'sv2AuthorityPubkey', 'fallbackSv2AuthorityPubkey', 'sv2ChannelType',
+    'fallbackSv2ChannelType', 'sv2RequireAuth', 'fallbackSv2RequireAuth'];
 
   constructor(
     private fb: FormBuilder,
@@ -312,6 +320,14 @@ export class EditComponent implements OnInit {
           fan1PidD: [fan1cfg?.pid?.d ?? 10, [Validators.min(0), Validators.max(100), Validators.required]],
         });
 
+        // rc.2 (item 7): hidden stratum card -> its controls must not block Save (validators off, values never sent)
+        if (this.hidePoolCard) {
+          for (const k of EditComponent.POOL_CARD_KEYS) {
+            const c = this.form.controls[k];
+            if (c) { c.clearValidators(); c.updateValueAndValidity({ emitEvent: false }); }
+          }
+        }
+
         this.lastCoinbaseVerifyMode = info.pools[0].coinbaseVerifyMode || 1;
         this.lastFallbackCoinbaseVerifyMode = info.pools[1].coinbaseVerifyMode || 1;
 
@@ -489,6 +505,11 @@ export class EditComponent implements OnInit {
       // CAN
       canMaster: !!f.canMaster,
     };
+
+    // rc.2 (item 7): stratum card on the Pools page -> never overwrite pools / mode / keepalive from Settings
+    if (this.hidePoolCard) {
+      delete payload.poolMode; delete payload.poolBalance; delete payload.stratumKeep; delete payload.pools;
+    }
 
     // WiFi password — allow empty, strip masked
     const wifiPass = f.wifiPass == null ? '' : f.wifiPass;

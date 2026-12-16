@@ -20,6 +20,8 @@
 #define NVS_TOKEN_KEY        "cfgtok"   // v2.0.0-alpha.3: binds the raw-flash settings store to this NVS
 #define SLIM_TOKEN_KEY       "_cfgtok"  // same token, inside the small NVS copy (survives an older firmware erasing NVS_TOKEN_KEY)
 
+namespace hc { void factoryDefaults(JsonDocument &doc); } // hc_config.cpp (rc.2 item 14)
+
 namespace Config
 {
 
@@ -539,6 +541,12 @@ void init()
         hc::CfgBoot plan = hc::cfgBootPlan(rawLen >= 0, s_store.token(), nvsTokSet, nvsTok, nvsHasDoc);
         ESP_LOGI(TAG, "settings store: raw %s (%ld bytes), NVS token %s, plan %s", s_rawEnabled ? "on" : "off (flash too small)",
                  rawLen, nvsTokSet ? "set" : "none", plan == hc::CB_USE_RAW ? "use raw" : plan == hc::CB_USE_NVS_MIGRATE ? "migrate from NVS" : "fresh");
+        if (plan == hc::CB_FRESH && s_doc.size() == 0) {
+            // rc.2 (item 14): completely blank settings store (fresh install / factory reset / erased NVS):
+            // donation defaults. Never reached on an OTA, where the NVS document or the raw store exists.
+            hc::factoryDefaults(s_doc);
+            s_dirty = true;
+        }
         if (plan == hc::CB_USE_RAW) {
             char *rb = (char *) MALLOC((size_t) rawLen + 1);
             JsonDocument raw(&s_allocator);

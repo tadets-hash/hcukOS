@@ -1,0 +1,51 @@
+// rc.2 (items 5/6): hcukOS look for Settings, Alerts, Security and System (styling only, hcukOS theme only)
+@font-face { font-family: 'HcOrbitron'; src: url('/assets/hcukos/orbitron-xb.woff') format('woff'); font-weight: 800; font-display: swap; }
+
+.nb-theme-hcukos {
+  app-settings, app-alert, app-security, app-logs {
+    nb-card {
+      border: 1px solid rgba(211, 160, 73, .38);
+      border-radius: 12px;
+      background: linear-gradient(180deg, rgba(11, 31, 63, .92), rgba(5, 21, 52, .92));
+      box-shadow: 0 6px 18px rgba(0, 0, 0, .25);
+    }
+    nb-card nb-card { background: rgba(5, 21, 52, .55); border-color: rgba(211, 160, 73, .26); box-shadow: none; }
+    nb-card nb-card nb-card-header { font-family: inherit; font-size: inherit; letter-spacing: normal; text-transform: none; color: inherit; }
+    app-edit nb-card nb-card-header { font-family: 'HcOrbitron', 'Open Sans', sans-serif; font-size: .86rem; letter-spacing: .13em; text-transform: uppercase; color: #e7c27a; }
+    nb-card-header {
+      font-family: 'HcOrbitron', 'Open Sans', sans-serif;
+      font-weight: 800;
+      font-size: .86rem;
+      letter-spacing: .13em;
+      text-transform: uppercase;
+      color: #e7c27a;
+      border-bottom: 1px solid rgba(211, 160, 73, .28);
+    }
+    nb-card-header small, nb-card-header .hc-hint { font-family: 'Open Sans', sans-serif; letter-spacing: 0; text-transform: none; }
+    .form-label, label.form-label, .release-label { font-weight: 600; color: #d6deeb; }
+    input[nbInput], textarea[nbInput], select:not(.hc-select):not(.sw-select) {
+      background: #051534;
+      border: 1px solid rgba(211, 160, 73, .38);
+      border-radius: 8px;
+      color: #f6f5f5;
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, .35);
+    }
+    input[nbInput]:focus, textarea[nbInput]:focus, select:focus { border-color: #f26a1b; outline: none; box-shadow: 0 0 0 2px rgba(242, 106, 27, .25); }
+    nb-select .select-button { background: #051534; border: 1px solid rgba(211, 160, 73, .55); border-radius: 8px; color: #f6f5f5; }
+    nb-tabset .tabset { border-bottom: 1px solid rgba(211, 160, 73, .28); }
+    nb-tabset .tab .tab-link { font-weight: 700; }
+    nb-tabset .tab.active .tab-link { color: #f26a1b; }
+    nb-tabset .tab.active .tab-link::before { background-color: #f26a1b; }
+    table th { color: #e7c27a; text-transform: uppercase; letter-spacing: .06em; font-size: .74rem; }
+    hr { border-color: rgba(211, 160, 73, .28) !important; }
+    .hc-moved-note a, .hc-upd-board code { color: #f26a1b; }
+  }
+  // Settings: update source dropdown (item 12)
+  app-settings {
+    .hc-upd-source { display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex-wrap: wrap; margin-top: .6rem; }
+    .hc-upd-source .release-label { margin: 0; white-space: nowrap; }
+    select.hc-upd-select { min-width: 0 !important; width: auto; max-width: 100%; flex: 1 1 16rem; height: 38px; padding: 0 .7rem; }
+    .hc-upd-board { font-size: .76rem; color: #8a9bb8; margin: .25rem 0 .5rem; }
+    .hc-upd-board code { font-size: .74rem; }
+  }
+}

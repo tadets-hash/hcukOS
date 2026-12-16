@@ -7,6 +7,11 @@ import { SystemService } from 'src/app/services/system.service';
 import { NbToastrService } from '@nebular/theme';
 import { LoadingService } from '../../services/loading.service';
 import { IPool } from '../../models/IStratum';
+import { HcService, HcSwarmStore } from '../hcukos/hc.service';
+
+/** rc.2 (item 8): one pool cluster of the Pool Swarms star map */
+interface SwarmStar { axe: any; x: number; y: number; r: number; online: boolean; name: string; ths: string; }
+interface SwarmCluster { host: string; label: string; x: number; y: number; stars: SwarmStar[]; ths: number; online: number; lines: { x1: number; y1: number; x2: number; y2: number }[]; }
 
 const SWARM_DATA = 'SWARM_DATA';
 const SWARM_REFRESH_TIME = 'SWARM_REFRESH_TIME';
@@ -48,7 +53,8 @@ export class SwarmComponent implements OnInit, OnDestroy {
     private toastrService: NbToastrService,
     private loadingService: LoadingService,
     private localStorageService: LocalStorageService,
-    private httpClient: HttpClient
+    private httpClient: HttpClient,
+    private hc: HcService,
   ) {
     this.form = this.fb.group({
       manualAddIp: [null, [
@@ -75,16 +81,35 @@ export class SwarmComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (info) => {
           this.ipAddress = info.hostip;
-          const swarmData = this.localStorageService.getObject(SWARM_DATA);
-
-          if (swarmData == null) {
-            this.scanNetwork();
-          } else {
-            this.swarm = swarmData;
-            this.refreshList();
-          }
-
-          this.startRefreshInterval();
+          // rc.2 (item 8): the list, groups and view live on the miner (/api/v2/hc/swarm, in the settings backup);
+          // the browser cache (SWARM_DATA) only keeps the last readings. Old browser-only lists are moved to the miner.
+          this.hc.getSwarm().pipe(catchError(() => of(null))).subscribe(r => {
+            const cachedRaw = this.localStorageService.getObject(SWARM_DATA);
+            const cached: any[] = Array.isArray(cachedRaw) ? cachedRaw : [];
+            const dev = r?.swarm;
+            if (dev && Array.isArray(dev.miners)) {
+              this.view = (['table', 'cards', 'pools'] as const).includes(dev.view as any) ? dev.view : 'table';
+              this.groups = Array.isArray(dev.groups) ? dev.groups.filter(g => typeof g === 'string').slice(0, 32) : [];
+              this.groupOf.clear();
+              const seen = new Set<string>();
+              this.swarm = dev.miners.filter(m => m && typeof m.ip === 'string' && !seen.has(m.ip) && (seen.add(m.ip), true)).map(m => {
+                if (typeof m.g === 'number' && m.g >= 0 && m.g < this.groups.length) this.groupOf.set(m.ip, m.g);
+                return cached.find(c => c?.IP === m.ip) || { IP: m.ip, swarmColor: 'blue' };
+              });
+              this.lastSavedSig = this.swarmSig();
+            } else {
+              this.swarm = cached;
+            }
+            this.calculateTotals();
+            this.rebuildColorLegend();
+            if (!this.swarm.length) {
+              this.scanNetwork();         // empty list -> scan automatically
+            } else {
+              this.refreshList();
+              this.persistSwarm();        // migration of a browser-only list (no write when nothing changed)
+            }
+            this.startRefreshInterval();
+          });
         },
         error: () => {
           this.startRefreshInterval(); // Start periodic refresh even if info request fails
@@ -94,6 +119,7 @@ export class SwarmComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     window.clearInterval(this.refreshIntervalRef);
+    clearTimeout(this.persistTimer);
     this.form.reset();
   }
 
@@ -190,6 +216,7 @@ export class SwarmComponent implements OnInit, OnDestroy {
         const newItems = validResults.filter(item => !existingIps.has(item.IP));
         this.swarm = [...this.swarm, ...newItems].sort(this.sortByIp.bind(this));
         this.localStorageService.setObject(SWARM_DATA, this.swarm);
+        this.persistSwarm();
         this.calculateTotals();
         this.rebuildColorLegend();
       },
@@ -235,6 +262,7 @@ export class SwarmComponent implements OnInit, OnDestroy {
         this.swarm.push(merged);
         this.swarm = this.swarm.sort(this.sortByIp.bind(this));
         this.localStorageService.setObject(SWARM_DATA, this.swarm);
+        this.persistSwarm();
         this.calculateTotals();
         this.rebuildColorLegend();
       }
@@ -268,7 +296,10 @@ export class SwarmComponent implements OnInit, OnDestroy {
 
   public remove(axeOs: any) {
     this.swarm = this.swarm.filter(axe => axe.IP != axeOs.IP);
+    this.groupOf.delete(axeOs.IP);
+    if (this.selected?.IP === axeOs.IP) this.selected = null;
     this.localStorageService.setObject(SWARM_DATA, this.swarm);
+    this.persistSwarm();
     this.calculateTotals();
     this.rebuildColorLegend();
   }
@@ -349,6 +380,157 @@ export class SwarmComponent implements OnInit, OnDestroy {
     });
   }
 
+  // ---------------- rc.2 (item 8): views, groups, device storage ----------------
+  public view: 'table' | 'cards' | 'pools' = 'table';
+  public groups: string[] = [];
+  private groupOf = new Map<string, number>();
+  private lastSavedSig = '';
+  private persistTimer?: any;
+  public selected: any = null;
+  public hovered: any = null;
+  public cardGroups: { idx: number; name: string; axes: any[]; ths: number; watts: number; offline: number }[] = [];
+  public clusters: SwarmCluster[] = [];
+  public bgStars: { x: number; y: number; r: number; o: number }[] = [];
+  public onlineCount = 0;
+
+  private swarmSig(): string {
+    const s: HcSwarmStore = { v: 1, view: this.view, groups: this.groups,
+      miners: this.swarm.map(a => ({ ip: a.IP, g: this.groupOf.get(a.IP) ?? -1 })) };
+    return JSON.stringify(s);
+  }
+  /** writes to the miner only when the list / groups / view really changed (refreshes never write flash) */
+  public persistSwarm() {
+    clearTimeout(this.persistTimer);
+    this.persistTimer = setTimeout(() => {
+      const sig = this.swarmSig();
+      if (sig === this.lastSavedSig) return;
+      if (sig.length > 4000) { this.toastrService.warning('The Swarm list is too large to store on the miner', 'Swarm'); return; }
+      this.hc.saveSwarm(JSON.parse(sig)).subscribe({
+        next: () => { this.lastSavedSig = sig; },
+        error: () => { /* older firmware: the browser cache still has the list */ },
+      });
+    }, 1200);
+  }
+  public setView(v: 'table' | 'cards' | 'pools') {
+    if (this.view === v) return;
+    this.view = v;
+    this.rebuildViews();
+    this.persistSwarm();
+  }
+  public groupIdx(axe: any): number { return this.groupOf.get(axe?.IP) ?? -1; }
+  public groupName(axe: any): string { const g = this.groupIdx(axe); return g >= 0 ? this.groups[g] : ''; }
+  public setGroup(axe: any, g: number | string) {
+    const n = +g;
+    if (n >= 0 && n < this.groups.length) this.groupOf.set(axe.IP, n); else this.groupOf.delete(axe.IP);
+    this.rebuildViews();
+    this.persistSwarm();
+  }
+  public newGroup() {
+    const name = (window.prompt('Name of the new group (e.g. Orion Constellation)') || '').trim().slice(0, 40);
+    if (!name) return;
+    if (this.groups.length >= 32) { this.toastrService.warning('Up to 32 groups', 'Swarm'); return; }
+    this.groups = [...this.groups, name];
+    this.rebuildViews();
+    this.persistSwarm();
+  }
+  public renameGroup(idx: number) {
+    const name = (window.prompt('Rename group', this.groups[idx]) || '').trim().slice(0, 40);
+    if (!name) return;
+    this.groups = this.groups.map((g, i) => i === idx ? name : g);
+    this.rebuildViews();
+    this.persistSwarm();
+  }
+  public deleteGroup(idx: number) {
+    if (!window.confirm('Delete the group "' + this.groups[idx] + '"? Its miners stay in the list (ungrouped).')) return;
+    const next = new Map<string, number>();
+    this.groupOf.forEach((g, ip) => { if (g < idx) next.set(ip, g); else if (g > idx) next.set(ip, g - 1); });
+    this.groupOf = next;
+    this.groups = this.groups.filter((_, i) => i !== idx);
+    this.rebuildViews();
+    this.persistSwarm();
+  }
+  public isOnline(axe: any): boolean { return (axe?.uptimeSeconds || 0) > 0 || (axe?.hashRate || 0) > 0; }
+  public fmtHash(gh: number): { v: string; u: string } {
+    const g = +gh || 0;
+    if (g >= 1000) return { v: (g / 1000).toFixed(2), u: 'TH/s' };
+    return { v: g.toFixed(g >= 100 ? 0 : 1), u: 'GH/s' };
+  }
+  public fmtUptime(s: number): string {
+    s = +s || 0;
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    return d ? d + 'd ' + String(h).padStart(2, '0') + 'h' : h ? h + 'h ' + String(m).padStart(2, '0') + 'm' : m + 'm';
+  }
+  /** pool host the miner is mining on (stock info: primary / fallback in use) */
+  public poolHost(axe: any): string {
+    let url: string = axe?.isUsingFallbackStratum ? axe?.fallbackStratumURL : axe?.stratumURL;
+    if (!url && axe?.stratum?.pools?.length) url = axe.stratum.pools[0]?.url || axe.stratum.pools[0]?.host || '';
+    url = String(url || '').replace(/^[a-z+]+:\/\//i, '').split('/')[0].split(':')[0].trim().toLowerCase();
+    return url || 'unknown pool';
+  }
+  public firmware(axe: any): string { return String(axe?.version || '').replace(/^v(?=\d)/, '') || '—'; }
+
+  /** recomputes the cards and the star map (after every refresh / change, not on every change detection) */
+  public rebuildViews() {
+    this.onlineCount = this.swarm.filter(a => this.isOnline(a)).length;
+    const cg: { idx: number; name: string; axes: any[]; ths: number; watts: number; offline: number }[] =
+      this.groups.map((name, idx) => ({ idx, name, axes: [] as any[], ths: 0, watts: 0, offline: 0 }));
+    const ungrouped = { idx: -1, name: 'Ungrouped', axes: [] as any[], ths: 0, watts: 0, offline: 0 };
+    for (const a of [...this.swarm].sort((x, y) => (y.hashRate || 0) - (x.hashRate || 0))) {
+      const g = this.groupIdx(a);
+      const grp = g >= 0 ? cg[g] : ungrouped;
+      grp.axes.push(a);
+      grp.ths += (a.hashRate || 0) / 1000;
+      grp.watts += a.power || 0;
+      if (!this.isOnline(a)) grp.offline++;
+    }
+    this.cardGroups = [...cg, ...(ungrouped.axes.length ? [ungrouped] : [])];
+    // Pool Swarms: one constellation per pool host the miners are mining on
+    const byHost = new Map<string, any[]>();
+    for (const a of this.swarm) {
+      const h = this.isOnline(a) ? this.poolHost(a) : 'offline';
+      byHost.set(h, [...(byHost.get(h) || []), a]);
+    }
+    const sumGh = (h: string) => byHost.get(h)!.reduce((s, a) => s + (a.hashRate || 0), 0);
+    const hosts = Array.from(byHost.keys()).sort((x, y) => (x === 'offline' ? 1 : 0) - (y === 'offline' ? 1 : 0) || sumGh(y) - sumGh(x));
+    const k = Math.max(1, hosts.length);
+    const cols = k <= 3 ? k : k === 4 ? 2 : 3;
+    const rows = Math.ceil(k / cols);
+    const VW = 1000, VH = 600, cw = VW / cols, ch = (VH - 56) / rows;
+    const maxGh = Math.max(1, ...this.swarm.map(a => a.hashRate || 0));
+    this.clusters = hosts.map((host, i) => {
+      const axes = byHost.get(host)!.sort((x, y) => (y.hashRate || 0) - (x.hashRate || 0));
+      const col = i % cols, row = Math.floor(i / cols);
+      const cx = cw * (col + .5), cy = 10 + ch * (row + .44);
+      const rad = Math.min(cw * .3, ch * .3);
+      const stars: SwarmStar[] = axes.map((a, j) => {
+        let x = cx, y = cy;
+        if (j > 0) {
+          const ang = j * 2.399963 + i;            // golden-angle spiral, strongest miner in the middle
+          const rr = rad * (0.45 + 0.55 * Math.sqrt(j / Math.max(1, axes.length - 1)));
+          x = cx + Math.cos(ang) * rr * 1.3; y = cy + Math.sin(ang) * rr;
+        }
+        const on = this.isOnline(a);
+        const hs = this.fmtHash(a.hashRate || 0);
+        return { axe: a, x, y, r: on ? 3 + 9 * Math.sqrt((a.hashRate || 0) / maxGh) : 3, online: on,
+                 name: a.hostname || a.IP, ths: on ? hs.v + ' ' + hs.u : 'offline' };
+      });
+      const lines = stars.slice(1).map((s, j) => {
+        const prev = stars[Math.floor(j / 2)];    // light tree: every star joins an earlier, stronger one
+        return { x1: prev.x, y1: prev.y, x2: s.x, y2: s.y };
+      });
+      const ths = axes.reduce((s, a) => s + (a.hashRate || 0), 0) / 1000;
+      return { host, label: host === 'offline' ? 'Offline' : (host.length > 26 ? host.slice(0, 25) + '…' : host), x: cx, y: Math.min(VH - 44, cy + rad + 36), stars, ths,
+               online: stars.filter(s => s.online).length, lines };
+    });
+    if (!this.bgStars.length) {
+      let seed = 1337;
+      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      this.bgStars = Array.from({ length: 140 }, () => ({ x: rnd() * 1000, y: rnd() * 600, r: rnd() * 1.1 + .2, o: rnd() * .6 + .15 }));
+    }
+    if (this.selected) this.selected = this.swarm.find(a => a.IP === this.selected.IP) || null;
+  }
+  public get detail(): any { return this.hovered || this.selected || this.clusters[0]?.stars[0]?.axe || null; }
+
   private sortByIp(a: any, b: any): number {
     return this.ipToInt(a.IP) - this.ipToInt(b.IP);
   }
@@ -380,6 +562,7 @@ export class SwarmComponent implements OnInit, OnDestroy {
       .filter(v => !isNaN(v) && isFinite(v));
 
     this.totals.bestDiff = numericDiffs.length > 0 ? Math.max(...numericDiffs) : 0;
+    this.rebuildViews();
   }
 
   hasModel(model: string): string {

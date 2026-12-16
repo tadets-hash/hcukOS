@@ -4,6 +4,8 @@
     <b>Multi-pool is off</b>, <a routerLink="/pages/hc-pools">turn it on</a> to mine on up to 6 pools with schedules.
     This dashboard shows the stock pool 1 / 2.
   </div>
+  <!-- rc.2 (item 14): donation default note -->
+  <hc-donate-banner *ngIf="status?.defaultsActive" [showLink]="true"></hc-donate-banner>
   <div class="hcd-top">
     <div class="hcd-card hcd-total">
       <div class="hcd-label">Total hashrate</div>
@@ -44,8 +46,8 @@
       <div class="hcd-pool-body">
         <div>
           <div class="hcd-k">Share</div>
-          <div class="hcd-v">{{ effPct(p) | number:'1.0-2' }}<small>%</small></div>
-          <div class="hcd-k2" *ngIf="presetPct(p) !== effPct(p)">set {{ presetPct(p) | number:'1.0-2' }}%</div>
+          <div class="hcd-v">{{ effPct(p) | number:'1.2-2' }}<small>%</small></div>
+          <div class="hcd-k2" *ngIf="presetPct(p) !== effPct(p)">set {{ presetPct(p) | number:'1.2-2' }}%</div>
         </div>
         <div>
           <div class="hcd-k">Hashrate</div>
@@ -126,7 +128,11 @@
         <div class="hcd-tmpl-grid">
           <div>
             <div class="hcd-tmpl-k">Height</div>
-            <div class="hcd-tmpl-v">{{ t.height | number }}</div>
+            <div class="hcd-tmpl-v">
+              <a *ngIf="heightUrl(t.coin, t.height) as hu; else plainH" class="hcd-height-link" [href]="hu" target="_blank" rel="noopener"
+                 title="Open this block height in the explorer">{{ t.height | number }} ↗</a>
+              <ng-template #plainH>{{ t.height | number }}</ng-template>
+            </div>
           </div>
           <div>
             <div class="hcd-tmpl-k">Reward with fees</div>
@@ -162,29 +168,34 @@
     <div class="hcd-card hcd-fans hcd-ft">
       <div class="hcd-ft-head"><div class="hcd-label">Fans &amp; temps</div>
         <span class="hcd-ft-ok" *ngIf="(info?.thermal?.asicTemp || 0) < 70 && (info?.thermal?.vrTemp || 0) < vrCrit">Cooling OK</span></div>
-      <div class="hcd-ft-body">
-        <div class="hcd-ft-left">
-          <div class="hcd-ft-row" *ngIf="info?.thermal?.vrTemp > 0">
-            <span class="hcd-ft-ico">VR</span>
-            <span class="hcd-ft-name">Voltage regulator<small *ngIf="info.thermal.vrTempInt > 0">VRT ext {{ info.thermal.vrTemp | number:'1.1-1' }} °C · VRT int {{ info.thermal.vrTempInt | number:'1.1-1' }} °C</small></span>
-            <span class="hcd-ft-bar"><i [style.width.%]="pct(info.thermal.vrTemp, 20, 120)"></i></span>
-            <b class="hcd-ft-val">{{ info.thermal.vrTemp | number:'1.1-1' }}<small>°C</small></b>
+      <div class="hcd-ft2">
+        <div class="hcd-ft2-grid">
+          <div class="hcd-ft2-tile">
+            <span class="hcd-k">ASIC temp</span>
+            <b class="hc-orb">{{ info?.thermal?.asicTemp | number:'1.1-1' }}<small>°C</small></b>
+            <span class="hcd-ft2-bar"><i [class.hot]="(info?.thermal?.asicTemp || 0) >= 70" [style.width.%]="pct(info?.thermal?.asicTemp || 0, 20, 90)"></i></span>
           </div>
-          <div class="hcd-ft-row" *ngFor="let f of fans; let i = index">
-            <span class="hcd-ft-ico">FAN</span>
-            <span class="hcd-ft-name">{{ fans.length > 1 ? (i === 0 ? 'ASIC fan' : 'VR fan') : 'Fan' }}</span>
-            <span class="hcd-ft-bar"><i [style.width.%]="pct(f.speed, 0, 100)"></i></span>
-            <b class="hcd-ft-val"><span *ngIf="f.rpm > 0">{{ f.rpm | number:'1.0-0' }}<small>RPM</small> </span>{{ f.speed | number:'1.0-0' }}<small>%</small></b>
+          <div class="hcd-ft2-tile" *ngIf="info?.thermal?.vrTemp > 0">
+            <span class="hcd-k">VR temp{{ info.thermal.vrTempInt > 0 ? ' · ext' : '' }}</span>
+            <b class="hc-orb">{{ info.thermal.vrTemp | number:'1.1-1' }}<small>°C</small></b>
+            <span class="hcd-ft2-bar"><i [class.hot]="info.thermal.vrTemp >= vrCrit" [style.width.%]="pct(info.thermal.vrTemp, 20, 120)"></i></span>
+          </div>
+          <div class="hcd-ft2-tile" *ngIf="info?.thermal?.vrTempInt > 0">
+            <span class="hcd-k">VR temp · int</span>
+            <b class="hc-orb">{{ info.thermal.vrTempInt | number:'1.1-1' }}<small>°C</small></b>
+            <span class="hcd-ft2-bar"><i [class.hot]="info.thermal.vrTempInt >= vrCrit" [style.width.%]="pct(info.thermal.vrTempInt, 20, 120)"></i></span>
+          </div>
+          <div class="hcd-ft2-tile" *ngFor="let f of fans; let i = index">
+            <span class="hcd-k">{{ fans.length > 1 ? (i === 0 ? 'ASIC fan' : 'VR fan') : 'Fan' }} <em>{{ f.speed | number:'1.0-0' }}%</em></span>
+            <b class="hc-orb">{{ f.rpm > 0 ? (f.rpm | number:'1.0-0') : '—' }}<small>RPM</small></b>
+            <span class="hcd-ft2-bar"><i [style.width.%]="pct(f.speed, 0, 100)"></i></span>
           </div>
         </div>
-        <div class="hcd-ft-asic">
-          <div class="hcd-k">ASIC temp</div>
-          <div class="hcd-ft-asicv">{{ info?.thermal?.asicTemp | number:'1.1-1' }}<small>°C</small></div>
-          <div class="hcd-ft-chips" *ngIf="chipTemps.length">
-            <div *ngFor="let c of chipTemps; let i = index"><span>A{{ i + 1 }}</span><b>{{ c | number:'1.1-1' }}</b></div>
-          </div>
+        <div class="hcd-ft2-chips" *ngIf="chipTemps.length">
+          <div *ngFor="let c of chipTemps; let i = index"><span>ASIC {{ i + 1 }}</span><b class="hc-orb">{{ c | number:'1.1-1' }}<small>°C</small></b></div>
         </div>
       </div>
+      <!-- rc.2 (item 13): fans / VR / temps / ASIC restyled -->
     </div>
   </div>
 

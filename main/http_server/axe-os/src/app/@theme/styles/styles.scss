@@ -15,6 +15,9 @@
 @import "bootstrap/scss/helpers";
 @import "bootstrap/scss/utilities/api";
 
+// rc.2 (items 5/6): hcukOS restyle of Settings / Alerts / Security / System
+@import './hc-restyle';
+
 // doesn't work in AP mode and layout / stylesheets break
 //@import url('https://fonts.googleapis.com/css?family=Open+Sans:400,600,700&display=swap');
 

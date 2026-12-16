@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <stdlib.h>
 #include <string.h>
+#include <string>
 
 #include "esp_http_server.h"
 #include "esp_heap_caps.h"
@@ -274,6 +275,13 @@ esp_err_t GET_hc(httpd_req_t *req)
         hc::quietToJson(doc.to<JsonObject>());
     } else if (pathIs(p, "mem")) {
         hc::memToJson(doc.to<JsonObject>());
+    } else if (pathIs(p, "swarm")) {
+        // rc.2 (item 8): Swarm list, groups and view stored on the device (key hc_swarm, part of the settings backup)
+        char *s = Config::cfgGetStrAlloc("hc_swarm", "");
+        JsonDocument sw(&allocator);
+        if (s && s[0] && !deserializeJson(sw, s) && sw.is<JsonObject>()) doc["swarm"] = sw.as<JsonObjectConst>();
+        else doc["swarm"] = nullptr;
+        free(s);
     } else {
         return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not found");
     }
@@ -294,7 +302,8 @@ esp_err_t POST_hc(httpd_req_t *req)
     const char *p = subPath(req);
     // beta5: chart legend / range preference is a harmless UI setting saved on every chip click:
     // no OTP prompt for it (everything else stays OTP protected)
-    if (!pathIs(p, "ui") && validateOTP(req) != ESP_OK) {
+    // rc.2: closing the LCD alert and saving the Swarm list / view are harmless UI actions: no OTP prompt either
+    if (!pathIs(p, "ui") && !pathIs(p, "alerts/dismiss") && !pathIs(p, "swarm") && validateOTP(req) != ESP_OK) {
         return ESP_FAIL;
     }
 
@@ -390,6 +399,13 @@ esp_err_t POST_hc(httpd_req_t *req)
         httpd_resp_set_type(req, "application/json");
         return sendJsonResponse(req, resp);
     }
+    // rc.2 (item 9): close the latched LCD alert (POSSIBLE BLOCK! / NEW ALL-TIME BEST) from the web UI
+    if (pathIs(p, "alerts/dismiss")) {
+        hc::lcdAlertDismissRequest();
+        resp["ok"] = true;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
+    }
     if (pathIs(p, "alerts/test")) {
         hc::alertTest();
         resp["ok"] = true;
@@ -411,6 +427,21 @@ esp_err_t POST_hc(httpd_req_t *req)
         if (!Config::flushAndWait(2000)) return sendNotPersisted(req, resp);
         resp["ok"] = true;
         resp["restartRequired"] = restart;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
+    }
+
+    // rc.2 (item 8): Swarm list / groups / view
+    if (pathIs(p, "swarm")) {
+        if (!doc.is<JsonObject>()) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid swarm");
+        size_t n = measureJson(doc);
+        // 4 KB (~110 miners): keeps a settings backup that contains it well below the 16 KB request limit of restore
+        if (n > 4096) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "swarm list too large");
+        std::string out;
+        serializeJson(doc, out);
+        Config::cfgSetStr("hc_swarm", out.c_str());
+        if (!Config::flushAndWait(2000)) return sendNotPersisted(req, resp);
+        resp["ok"] = true;
         httpd_resp_set_type(req, "application/json");
         return sendJsonResponse(req, resp);
     }

@@ -4,7 +4,7 @@
 // Shown on the stock dashboard while the multi-pool manager is running.
 import { Component, EventEmitter, Input, OnDestroy, OnInit, Output } from '@angular/core';
 import { Subscription, catchError, interval, of, startWith, switchMap } from 'rxjs';
-import { HcPoolStatus, HcService, HcStatus, HcTemplate, SPLIT_COLORS, STATUS_LABEL, blockChance, formatGh, formatUptime, oddsLabel, satToBtc, unitsToCoin } from './hc.service';
+import { HcPoolStatus, HcService, HcStatus, HcTemplate, SPLIT_COLORS, STATUS_LABEL, blockExplorerUrl, blockChance, formatGh, formatUptime, oddsLabel, satToBtc, unitsToCoin } from './hc.service';
 
 @Component({
   selector: 'hc-dashboard',
@@ -29,7 +29,12 @@ export class HcDashboardComponent implements OnInit, OnDestroy {
 
   constructor(private hc: HcService) {}
 
+  /** rc.2 (item 10): custom Mempool URL from Settings ('' = mempool.space) */
+  mempoolBase = '';
+  heightUrl(coin: string | undefined, height: number): string { return blockExplorerUrl(coin, height, this.mempoolBase); }
+
   ngOnInit(): void {
+    this.subs.push(this.hc.getMempoolBase().pipe(catchError(() => of(''))).subscribe(b => this.mempoolBase = b));
     this.subs.push(interval(5000).pipe(
       startWith(0),
       switchMap(() => this.hc.getStatus().pipe(catchError(() => of(null)))),

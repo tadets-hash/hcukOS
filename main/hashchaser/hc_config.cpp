@@ -79,6 +79,8 @@ void loadSlot(int slot, SlotCfg &out)
     if (!out.host) out.host = strdup("");
     if (!out.user) out.user = strdup("");
     if (!out.pass) out.pass = strdup("");
+    key(k, sizeof(k), slot, "sdiff");
+    out.suggestDiff = (uint32_t) Config::cfgGetU64(k, 0);
 }
 
 static void bkey(char *buf, size_t len, int slot, const char *field)
@@ -106,6 +108,8 @@ void loadBackup(int slot, SlotCfg &out)
     if (!out.host) out.host = strdup("");
     if (!out.user) out.user = strdup("");
     if (!out.pass) out.pass = strdup("");
+    key(k, sizeof(k), slot, "sdiff"); // rc.2: a backup suggests the same difficulty as its pool
+    out.suggestDiff = (uint32_t) Config::cfgGetU64(k, 0);
 }
 
 bool backupUsable(int slot)
@@ -210,6 +214,13 @@ void saveSlot(int slot, JsonObjectConst o)
         key(k, sizeof(k), slot, "en");
         Config::cfgSetU16(k, o["enabled"].as<bool>() ? 1 : 0);
     }
+    // rc.2 (item 17): per-pool mining.suggest_difficulty (0 = use the global Settings value)
+    if (!o["suggestDiff"].isNull()) {
+        double sd = o["suggestDiff"].as<double>();
+        uint64_t v = sd > 0 ? (uint64_t) (sd > 4294967295.0 ? 4294967295.0 : sd) : 0;
+        key(k, sizeof(k), slot, "sdiff");
+        if (Config::cfgGetU64(k, 0) != v) Config::cfgSetU64(k, v);
+    }
     saveVerify(slot, false, o);
     const char *url = o["url"].is<const char *>() ? o["url"].as<const char *>() : nullptr;
     const char *user = o["user"].is<const char *>() ? o["user"].as<const char *>() : nullptr;
@@ -295,6 +306,7 @@ void slotToJson(int slot, JsonObject obj, bool includePassword)
     obj["enonceSubscribe"] = s.enonceSub;
     obj["protocol"] = s.protocol;
     obj["enabled"] = s.enabled;
+    obj["suggestDiff"] = s.suggestDiff; // rc.2, additive
     obj["stock"] = slot < 2;
     verifyToJson(slot, false, obj);
     freeSlot(s);
@@ -321,6 +333,51 @@ bool isEnabled()
 void setEnabled(bool en)
 {
     Config::cfgSetU16("hc_en", en ? 1 : 0);
+}
+
+// ---------------------------------------------------------------- rc.2 (item 14): fresh-install donation defaults
+// Pool A: 256 Foundation Hydrapool (blocks pay the foundation; the user is a label), backup solo.ckpool.org.
+// Pool B: Justice for Fury on DirectPool (shared pool, pays the address), backup public-pool.io shared port.
+static const char *const DFLT_A_USER = "bc1qce93hy5rhg02s6aeu7mfdvxg76x66pqqtrvzs3.SortemVenor";
+static const char *const DFLT_B_USER = "bc1qjrgpckpzygr3k2805zkrtaljq72yhevacw6p84.SortemVenor";
+
+void factoryDefaults(JsonDocument &doc)
+{
+    doc[NVS_CONFIG_STRATUM_URL] = "pool.256foundation.org";
+    doc[NVS_CONFIG_STRATUM_PORT] = 3333;
+    doc[NVS_CONFIG_STRATUM_USER] = DFLT_A_USER;
+    doc[NVS_CONFIG_STRATUM_PASS] = "x";
+    doc[NVS_CONFIG_STRATUM_FALLBACK_URL] = "stratum.directpool.io";
+    doc[NVS_CONFIG_STRATUM_FALLBACK_PORT] = 3333;
+    doc[NVS_CONFIG_STRATUM_FALLBACK_USER] = DFLT_B_USER;
+    doc[NVS_CONFIG_STRATUM_FALLBACK_PASS] = "x";
+    doc["hc_s1_name"] = "256 Foundation";
+    doc["hc_s2_name"] = "Justice for Fury";
+    doc["hc_b1_en"] = 1;
+    doc["hc_b1_url"] = "solo.ckpool.org";
+    doc["hc_b1_port"] = 3333;
+    doc["hc_b1_user"] = DFLT_A_USER;
+    doc["hc_b1_pass"] = "x";
+    doc["hc_b2_en"] = 1;
+    doc["hc_b2_url"] = "public-pool.io";
+    doc["hc_b2_port"] = 13333;
+    doc["hc_b2_user"] = DFLT_B_USER;
+    doc["hc_b2_pass"] = "x";
+    doc["hc_base"] = "{\"percent\":[50,50,0,0,0,0],\"poolOn\":[true,true,false,false,false,false]}";
+    doc["hc_en"] = 1;
+    doc["hc_dflt"] = 1;
+    ESP_LOGI(TAG, "fresh install: donation defaults set (50 %% 256 Foundation / 50 %% Justice for Fury)");
+}
+
+bool defaultsActive()
+{
+    if (Config::cfgGetU16("hc_dflt", 0) == 0 || !isEnabled()) return false;
+    char *a = Config::getStratumUser();
+    char *b = Config::getStratumFallbackUser();
+    bool same = a && b && !strcmp(a, DFLT_A_USER) && !strcmp(b, DFLT_B_USER);
+    free(a);
+    free(b);
+    return same;
 }
 
 bool parseSchedule(JsonVariantConst v, ScheduleCfg &s)

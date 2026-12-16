@@ -96,6 +96,7 @@ class HcScreens {
     lv_obj_t *m_splitBar = nullptr;
     lv_obj_t *m_seg[STRATUM_MAX_CONN] = {}, *m_segLbl[STRATUM_MAX_CONN] = {};
     lv_obj_t *m_chip[4] = {};
+    lv_obj_t *m_sIp = nullptr; // rc.2 (item 1): IP on the stats screen
     // pools
     lv_obj_t *m_schedBar = nullptr;
     lv_obj_t *m_row[STRATUM_MAX_CONN] = {};

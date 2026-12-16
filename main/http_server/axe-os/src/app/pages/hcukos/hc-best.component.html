@@ -96,7 +96,7 @@
         <thead><tr><th>Date and time · Europe/London</th><th>Ticker</th><th>Height</th><th>Difficulty</th><th>Network</th><th>Reward</th><th>Pool</th><th>Worker</th><th>Uptime</th></tr></thead>
         <tbody>
           <tr *ngFor="let b of best.v2.blocks">
-            <td>{{ formatTs(b.ts) }}</td><td><b>{{ b.coin }}</b></td><td>{{ b.height || '—' }}</td>
+            <td>{{ formatTs(b.ts) }}</td><td><b>{{ b.coin }}</b></td><td><a *ngIf="heightUrl(b.coin, b.height) as hu; else plainBh" [href]="hu" target="_blank" rel="noopener">{{ b.height }} ↗</a><ng-template #plainBh>{{ b.height || '—' }}</ng-template></td>
             <td><b>{{ formatDiff(b.diff) }}</b></td><td>{{ formatDiff(b.netDiff) }}</td>
             <td>{{ reward(b) }}</td>
             <td [title]="b.host">{{ b.slot ? 'P' + b.slot : '' }} {{ b.host }}</td>

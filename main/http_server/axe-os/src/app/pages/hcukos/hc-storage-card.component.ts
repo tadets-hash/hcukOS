@@ -32,7 +32,7 @@ export class HcStorageCardComponent implements OnInit {
   err = '';
   constructor(private hc: HcService) {}
   ngOnInit() { this.load(); }
-  pct(a: number, b: number) { return b ? Math.round((100 * a) / b) : 0; }
+  pct(a: number, b: number) { return b ? ((100 * a) / b).toFixed(2) : '0.00'; }
   load() {
     this.hc.getMem().subscribe({
       next: m => { this.cfg = m && m.config ? m.config : null; if (!this.cfg) this.err = 'No storage data from this firmware'; },

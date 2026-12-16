@@ -765,6 +765,8 @@ void DisplayDriver::processButtons(Button &btn1, Button &btn2, int64_t tnow,
             m_hc->hideAlert();
         }
         m_hcAlertUntilUs = 0;
+        m_hcAlertType = 0;
+        hc::lcdAlertSetShown(hc::ALERT_NONE, 0); // rc.2: dismissed with the button
         btn1.clearEvent();
         btn2.clearEvent();
         return;
@@ -856,6 +858,8 @@ void DisplayDriver::handleAutoOffAndOverlays()
     bool alert = m_hc && m_hc->alertShown();
     // hcukOS beta5: quiet hours switch the LCD off (a button press shows it for 30 s)
     bool quiet = hc::quietNow();
+    // rc.2: a latched NEW ALL-TIME BEST stays on screen but does not keep the LCD lit through quiet hours
+    if (alert && quiet && m_hcAlertType != hc::ALERT_POSSIBLE_BLOCK) alert = false;
     if (m_isActiveOverlay || m_foundBlockOverlay || alert) {
         displayTurnOn();
     } else if (quiet) {
@@ -871,15 +875,23 @@ void DisplayDriver::handleAutoOffAndOverlays()
 void DisplayDriver::hcAlertService(int64_t now)
 {
     if (!m_hc) return;
-    if (m_hc->alertShown() && m_hcAlertUntilUs && now >= m_hcAlertUntilUs) {
+    // rc.2 (item 9): "Dismiss" from the web UI
+    bool dismiss = hc::lcdAlertDismissTake();
+    if (m_hc->alertShown() && (dismiss || (m_hcAlertUntilUs && now >= m_hcAlertUntilUs))) {
         PThreadGuard lock(m_lvglMutex);
         m_hc->hideAlert();
         m_hcAlertUntilUs = 0;
+    }
+    if (!m_hc->alertShown() && (m_hcAlertType || hc::lcdAlertShown())) {
+        m_hcAlertType = 0;
+        hc::lcdAlertSetShown(hc::ALERT_NONE, 0);
     }
     static hc::AlertLcd a; // LVGL task only
     if (!hc::alertLcdLatest(m_hcAlertSeq, a)) return;
     m_hcAlertSeq = a.seq;
     if (!hc::alertLcdWake(a.type)) return; // quiet hours: new-best alerts stay on the web only
+    // rc.2: a latched POSSIBLE BLOCK! is never covered by a best-share alert (block > all-time best > 24 h / test)
+    if (m_hc->alertShown() && !hc::alertMayReplace(m_hcAlertType, a.type)) return;
     char hdr[48];
     snprintf(hdr, sizeof(hdr), "%s%s%s", m_hcApplied.sched, m_hcApplied.sched[0] ? "  " : "", a.clock);
     bool ok;
@@ -891,8 +903,10 @@ void DisplayDriver::hcAlertService(int64_t now)
         ESP_LOGW(TAG, "alert overlay could not be created");
         return;
     }
-    // a possible block stays up for 30 minutes (or until a button press), new best for 2 minutes
-    m_hcAlertUntilUs = now + (a.type == hc::ALERT_POSSIBLE_BLOCK ? 1800LL : 120LL) * 1000000LL;
+    // rc.2 (item 9): POSSIBLE BLOCK! and NEW ALL-TIME BEST stay until dismissed (button or web), others 2 minutes
+    m_hcAlertUntilUs = hc::alertLatches(a.type) ? 0 : now + 120LL * 1000000LL;
+    m_hcAlertType = a.type;
+    hc::lcdAlertSetShown(a.type, a.seq);
     m_lastKeypressTime = now; // keeps the LCD on (auto screen off / quiet hours) while it is shown
     displayTurnOn();
 }

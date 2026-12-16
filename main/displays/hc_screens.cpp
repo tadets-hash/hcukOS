@@ -295,8 +295,9 @@ bool HcScreens::init()
         NN(m_rowNr[i] = label(r, &hc_font_raj16, C_ORANGE, 6, 0, ""));
         NN(m_rowPct[i] = label(r, &hc_font_raj13, C_GOLD, 30, 2, ""));
         NN(m_rowName[i] = label(r, &hc_font_raj16, C_TEXT, 90, 0, ""));
-        lv_obj_set_width(m_rowName[i], 100);
-        lv_label_set_long_mode(m_rowName[i], LV_LABEL_LONG_DOT);
+        // rc.2: one line only (names with spaces such as "Justice for Fury" wrapped into the next row)
+        lv_obj_set_size(m_rowName[i], 100, lv_font_get_line_height(&hc_font_raj16));
+        lv_label_set_long_mode(m_rowName[i], LV_LABEL_LONG_CLIP);
         NN(m_rowGh[i] = label(r, &hc_font_raj16, C_TEXT, 0, 0, ""));
         lv_obj_set_width(m_rowGh[i], 56);
         lv_obj_set_style_text_align(m_rowGh[i], LV_TEXT_ALIGN_RIGHT, 0);
@@ -457,7 +458,7 @@ void HcScreens::update(const HcLcdData &d)
         lv_color_t col = lv_color_hex(SEG_COL[(p.pool - 1 + STRATUM_MAX_CONN) % STRATUM_MAX_CONN]);
         lv_obj_set_style_bg_color(m_seg[i], dead ? C_PANEL : col, 0);
         lv_obj_set_style_text_color(m_segLbl[i], dead ? C_RED : (p.pool == 3 || p.pool == 5 ? C_TEXT : C_NAVY), 0);
-        int pct = (p.effPermille + 5) / 10;
+        double pct = p.effPermille / 10.0; // rc.2 (item 3): two decimals where the segment is wide enough
         if (dead) {
             if (w[i] >= 56) snprintf(buf, sizeof(buf), "P%d %s", p.pool, p.status == hc::ST_OFFLINE ? "OFFLINE" : "REDIST");
             else if (w[i] >= 38) snprintf(buf, sizeof(buf), "P%d OFF", p.pool);
@@ -465,9 +466,10 @@ void HcScreens::update(const HcLcdData &d)
         } else {
             fmtGh(v, sizeof(v), p.gh, &unit);
             const char *bk = p.onBackup ? " BKP" : "";
-            if (w[i] >= 100) snprintf(buf, sizeof(buf), "P%d %s %d%%%s", p.pool, v, pct, bk);
-            else if (w[i] >= 70) snprintf(buf, sizeof(buf), "P%d %d%%%s", p.pool, pct, bk);
-            else if (w[i] >= 44) snprintf(buf, sizeof(buf), "P%d %d%%", p.pool, pct);
+            if (w[i] >= 120) snprintf(buf, sizeof(buf), "P%d %s %.2f%%%s", p.pool, v, pct, bk);
+            else if (w[i] >= 84) snprintf(buf, sizeof(buf), "P%d %.2f%%%s", p.pool, pct, bk);
+            else if (w[i] >= 64) snprintf(buf, sizeof(buf), "P%d %.2f%%", p.pool, pct);
+            else if (w[i] >= 44) snprintf(buf, sizeof(buf), "P%d %d%%", p.pool, (int) (pct + 0.5));
             else snprintf(buf, sizeof(buf), "P%d", p.pool);
         }
         lv_label_set_text(m_segLbl[i], buf);
@@ -500,10 +502,10 @@ void HcScreens::update(const HcLcdData &d)
         lv_obj_clear_flag(m_row[i], LV_OBJ_FLAG_HIDDEN);
         snprintf(v, sizeof(v), "P%d", p.pool);
         lv_label_set_text(m_rowNr[i], v);
-        int pct = (p.effPermille + 5) / 10;
+        double pct = p.effPermille / 10.0; // rc.2 (item 3): two decimals
         if (p.status == hc::ST_REDISTRIBUTED) snprintf(buf, sizeof(buf), "REDIST");
         else if (p.status == hc::ST_OFFLINE) snprintf(buf, sizeof(buf), "OFFLINE");
-        else snprintf(buf, sizeof(buf), p.onBackup ? "%d%% BKP" : "%d%%", pct);
+        else snprintf(buf, sizeof(buf), "%.2f%%", pct); // rc.2: "Backup" is in the status column (BKP did not fit with 2 decimals)
         lv_label_set_text(m_rowPct[i], buf);
         lv_obj_set_style_text_color(m_rowPct[i], p.status == hc::ST_REDISTRIBUTED || p.status == hc::ST_OFFLINE ? C_RED : C_GOLD, 0);
         lv_label_set_text(m_rowName[i], p.name[0] ? p.name : "-");
@@ -786,6 +788,13 @@ bool HcScreens::initV2()
     NN(stats = screen(4, "STATS"));
     lv_obj_t *a = titled(stats, 4, 18, 312, 60, C_ORANGE, "HASHRATE", true);
     NN(a);
+    // rc.2 (item 1): the miner's IP on the hcukOS stats screen (the default screen), right of the title
+    NN(m_sIp = label(a, &hc_font_raj13, C_TEXT, 0, 3, ""));
+    lv_label_set_recolor(m_sIp, true);
+    lv_obj_set_width(m_sIp, 200);
+    lv_obj_set_style_text_align(m_sIp, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_label_set_long_mode(m_sIp, LV_LABEL_LONG_CLIP);
+    lv_obj_set_pos(m_sIp, 312 - 8 - 200, 3);
     NN(m_sHash = label(a, &hc_font_orb36, C_TEXT, 8, 17, "--"));
     NN(m_sHashUnit = label(a, &hc_font_raj16, C_GOLD, 0, 33, "TH/s"));
     lv_obj_t *b = titled(stats, 4, 81, 154, 42, C_GOLD, "SESSION BEST", false);
@@ -959,6 +968,8 @@ void HcScreens::updateV2(const HcLcdData &d)
     lv_obj_update_layout(m_sHash);
     lv_obj_set_pos(m_sHashUnit, 8 + lv_obj_get_width(m_sHash) + 5, 33);
     lv_label_set_text(m_sHashUnit, unit);
+    snprintf(buf, sizeof(buf), "#f26a1b IP# %s", d.ip[0] ? d.ip : "-");
+    lv_label_set_text(m_sIp, buf);
     lv_label_set_text(m_sSess, d.bestSession[0] ? d.bestSession : "--");
     if (d.best.diff[4] > 0) {
         suffixString((uint64_t) d.best.diff[4], v, sizeof(v), 3);
@@ -1029,7 +1040,7 @@ void HcScreens::updateV2(const HcLcdData &d)
                 lv_obj_update_layout(m_pRPrice[k]);
                 lv_obj_set_pos(m_pRCur[k], 66 + lv_obj_get_width(m_pRPrice[k]) + 5, 9);
                 lv_label_set_text(m_pRCur[k], ok ? c.currency : "");
-                snprintf(buf, sizeof(buf), "%.1f%%", c.sharePermille / 10.0);
+                snprintf(buf, sizeof(buf), "%.2f%%", c.sharePermille / 10.0);
                 lv_label_set_text(m_pRShare[k], buf);
                 if (ok) {
                     if (c.ageS < 120) snprintf(buf, sizeof(buf), "%s \xC2\xB7 just now", c.source);

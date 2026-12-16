@@ -25,7 +25,44 @@ export interface HcSlot {
   coin?: string;
   /** v2: coinbase verification per pool: 0 off, 1 address, 2 address + max fee; fee in 0.1 % */
   verifyMode?: number; verifyMaxFee?: number; verifyForce?: boolean;
+  /** rc.2 (item 17): per-pool mining.suggest_difficulty, 0 = the global Settings value */
+  suggestDiff?: number;
+  /** rc.2 (item 14): UI only - donation default user shown shortened (not sent unless changed) */
+  userMasked?: boolean;
 }
+/** rc.2 (item 8): Swarm data kept on the miner (key hc_swarm, part of the settings backup) */
+export interface HcSwarmStore {
+  v: number;
+  view: 'table' | 'cards' | 'pools';
+  /** user group names (cards view) */
+  groups: string[];
+  /** miners: ip + group index (-1 = ungrouped) */
+  miners: { ip: string; g: number }[];
+}
+
+/** rc.2 (item 14): fresh-install donation pools; the Justice for Fury address is only ever shown shortened */
+export const DONATION_A_USER = 'bc1qce93hy5rhg02s6aeu7mfdvxg76x66pqqtrvzs3.SortemVenor';
+export const DONATION_B_USER = 'bc1qjrgpckpzygr3k2805zkrtaljq72yhevacw6p84.SortemVenor';
+export const DONATION_B_SHORT = 'bc1qjrgp…w6p84';
+export function maskDonationUser(user: string): string {
+  return user === DONATION_B_USER ? DONATION_B_SHORT + '.SortemVenor' : user;
+}
+
+/** rc.2 (item 10): block explorer link for a height. BTC: the custom Mempool URL from Settings (Misc) when set,
+ *  else mempool.space; BCH / XEC / DGB: a public explorer; other coins: no link (empty string) */
+export function blockExplorerUrl(coin: string | undefined, height: number | undefined, mempoolBase?: string): string {
+  if (!height || height <= 0) return '';
+  const c = (coin || '').toUpperCase();
+  if (c === 'BTC' || c === '' || c === '?') {
+    const base = (mempoolBase || '').trim().replace(/\/+$/, '') || 'https://mempool.space';
+    return /^https?:\/\//i.test(base) ? base + '/block/' + height : 'https://mempool.space/block/' + height;
+  }
+  if (c === 'BCH') return 'https://blockchair.com/bitcoin-cash/block/' + height;
+  if (c === 'XEC') return 'https://explorer.e.cash/block-height/' + height;
+  if (c === 'DGB') return 'https://chainz.cryptoid.info/dgb/block.dws?' + height + '.htm';
+  return '';
+}
+
 /** beta3: percentage split across pools 1-6 (one pool at 100 % = single pool); each pool has its own backup */
 export interface HcProfile {
   percent: number[]; poolOn: boolean[];
@@ -72,6 +109,8 @@ export interface HcStatus {
   mode?: string; recheckMin?: number; pools?: HcPoolStatus[];
   safe?: { safeMode: boolean; reason: string; bootCount: number; displayFallback?: boolean; displayUp?: boolean; webUp?: boolean };
   lcd?: HcLcdInfo; busy?: boolean;
+  /** rc.2 (item 14): fresh-install donation pools still in use */
+  defaultsActive?: boolean;
 }
 /** beta4: worker = only the worker name (part after the last '.'), the firmware never sends the address */
 export interface HcShare {
@@ -122,7 +161,9 @@ export interface HcAlertConfig {
   webhookUrlMasked?: string; webhookUrlSet?: boolean;
   lastSend?: { state: 'none' | 'skipped' | 'queued' | 'sent' | 'retrying' | 'failed'; type: string; attempts: number; http: number; reason: string; agoS: number };
 }
-export interface HcAlerts { config: HcAlertConfig; seq: number; alerts: HcAlert[]; now: number; }
+export interface HcAlerts { config: HcAlertConfig; seq: number; alerts: HcAlert[]; now: number;
+  /** rc.2 (item 9): alert latched on the LCD ('possible_block' | 'best_all_time' | ... | 'none') */
+  lcdAlert?: string; lcdAlertSeq?: number; }
 /** beta5: chart history (t = unix seconds, or negative seconds-ago before the clock is synced) */
 export interface HcHistory {
   range: string; timeValid: boolean; now: number; uptime: number; windowS: number; step?: number; error?: string;
@@ -232,6 +273,15 @@ export class HcService {
   saveAlerts(body: Partial<HcAlertConfig> & { webhookUrl?: string }, totp?: string) {
     return this.http.post<any>('/api/v2/hc/alerts', body, { headers: this.headers(totp) }).pipe(persistedOrThrow());
   }
+  /** rc.2 (item 10): the custom Mempool URL (Settings -> Misc), '' = mempool.space */
+  getMempoolBase(): Observable<string> {
+    return this.http.get<any>('/api/v2/settings').pipe(map(s => (s && s.mempoolCustom && s.mempoolUrl) ? String(s.mempoolUrl) : ''));
+  }
+  /** rc.2 (item 9): close the latched LCD alert (no OTP needed) */
+  dismissLcdAlert() { return this.http.post<any>('/api/v2/hc/alerts/dismiss', {}); }
+  /** rc.2 (item 8): Swarm list / groups / view stored on the device (null = nothing stored yet) */
+  getSwarm(): Observable<{ swarm: HcSwarmStore | null }> { return this.http.get<{ swarm: HcSwarmStore | null }>('/api/v2/hc/swarm'); }
+  saveSwarm(s: HcSwarmStore) { return this.http.post<any>('/api/v2/hc/swarm', s).pipe(persistedOrThrow()); }
   testAlert(totp?: string) { return this.http.post<any>('/api/v2/hc/alerts/test', {}, { headers: this.headers(totp) }); }
   getHistory(range: string): Observable<HcHistory> { return this.http.get<HcHistory>(`/api/v2/hc/history?range=${range}`); }
   getUi(): Observable<HcUiPrefs> { return this.http.get<HcUiPrefs>('/api/v2/hc/ui'); }
@@ -271,7 +321,7 @@ export function blockChance(hashesPerSec: number, netDiff: number, seconds: numb
 /** "1 in 1,242,757" style */
 export function oddsLabel(p: number): string {
   if (!(p > 0)) return '—';
-  if (p >= 0.5) return (p * 100).toFixed(1) + ' %';
+  if (p >= 0.5) return (p * 100).toFixed(2) + ' %';
   return '1 in ' + Math.round(1 / p).toLocaleString('en-GB');
 }
 export function satToBtc(sat?: number): string {

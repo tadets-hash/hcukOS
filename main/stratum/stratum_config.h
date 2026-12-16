@@ -23,6 +23,7 @@ class StratumConfig {
     bool m_enonceSub = false;
     bool m_tls = false;
     StratumProtocol m_protocol = STRATUM_V1;
+    uint32_t m_suggestDiff = 0; // rc.2 (item 17): per-pool mining.suggest_difficulty, 0 = global setting
 
   public:
     StratumConfig(int pool);
@@ -69,6 +70,19 @@ class StratumConfig {
     bool isEnonceSubscribeEnabled()
     {
         return m_enonceSub;
+    }
+
+    // rc.2: returns true if changed (the connection then re-subscribes)
+    bool setSuggestDiff(uint32_t d)
+    {
+        if (m_suggestDiff == d) return false;
+        m_suggestDiff = d;
+        return true;
+    }
+
+    uint32_t getSuggestDiff()
+    {
+        return m_suggestDiff;
     }
 
     bool isTLS() {

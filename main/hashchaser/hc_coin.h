@@ -212,6 +212,18 @@ inline bool aurHeightPlausible(uint32_t height, uint32_t nowUnix)
     return d <= exp * 0.04;
 }
 
+// rc.1: DigiByte counts every block of its 5 algorithms, ~1 block / 15 s: 24 743 410 on 2026-12-16.
+// Plausible = within 12 % of the expected height (covers the 22.8 M / 25.4 M test jobs); without a clock a wide
+// fixed band (20 M .. 30 M) is used. Heights outside are not taken for DGB.
+inline bool dgbHeightPlausible(uint32_t height, uint32_t nowUnix)
+{
+    if (!nowUnix) return height >= 20000000 && height <= 30000000;
+    double exp = 24743410.0 + ((double) nowUnix - 1797379359.0) / 15.0;
+    double d = (double) height - exp;
+    if (d < 0) d = -d;
+    return d <= exp * 0.12;
+}
+
 inline CoinResult detectCoin(const CoinSignals &s)
 {
     CoinResult r;
@@ -230,7 +242,11 @@ inline CoinResult detectCoin(const CoinSignals &s)
         int t = coinFromLabel(s.tag);
         if (t != COIN_AUTO) { r.id = (uint8_t) t; r.src = CSRC_CHAIN; return r; }
     }
-    if (s.height >= 15000000) { r.id = COIN_DGB; r.src = CSRC_CHAIN; return r; } // only DGB is that tall (~25 M in 2026)
+    // rc.1 (DGB ticker glitch): "tall chain = DGB" only when the height is plausible for DigiByte at the current
+    // time. Before, any height >= 15 M counted as DGB, so a job whose height was not decoded yet / decoded oddly
+    // (or a template that was not this chain) showed "DGB" until detection settled. Anything outside the window
+    // stays "?" (neutral placeholder on the LCD price screen and the web).
+    if (dgbHeightPlausible(s.height, s.nowUnix)) { r.id = COIN_DGB; r.src = CSRC_CHAIN; return r; }
     if (aurHeightPlausible(s.height, s.nowUnix) && s.totalSat >= 50000000ULL && s.totalSat <= 100000000000ULL) {
         r.id = COIN_AUR; r.src = CSRC_CHAIN; return r;
     }

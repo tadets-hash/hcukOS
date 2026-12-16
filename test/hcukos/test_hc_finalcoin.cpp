@@ -26,6 +26,15 @@ int main()
     chk(det("solo.example", "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2.w", "/ViaBTC/Mined by x/") == COIN_UNKNOWN, "legacy addr, neutral tag stays ?");
     chk(det("solo.example", "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2.w", "/BCHN/", false) == COIN_UNKNOWN, "no template: tag ignored");
     chk(det("pool.example", "bc1qce93hy5rhg02s6aeu7mfdvxg76x66pqqtrvzs3.SortemVenor", "/BCH/") == COIN_BTC, "address beats coinbase text");
+    // rc.1 DGB glitch: a tall-but-implausible height is not taken for DGB (neutral "?")
+    {
+        CoinSignals s; s.tplValid = true; s.totalSat = 312500000ULL; s.payoutSpkType = SPK_P2PKH; s.nowUnix = 1797379359u;
+        s.height = 16000000; chk(detectCoin(s).id != COIN_DGB, "16 M height is not DGB");
+        s.height = 60000000; chk(detectCoin(s).id != COIN_DGB, "60 M height is not DGB");
+        s.height = 24743410; chk(detectCoin(s).id == COIN_DGB, "today's DGB height is DGB");
+        s.nowUnix = 0; s.height = 16000000; chk(detectCoin(s).id != COIN_DGB, "no clock: 16 M is not DGB");
+        s.height = 24743410; chk(detectCoin(s).id == COIN_DGB, "no clock: 24.7 M is DGB");
+    }
     printf("finalcoin: %d ok, %d failed\n", ok, bad);
     return bad ? 1 : 0;
 }

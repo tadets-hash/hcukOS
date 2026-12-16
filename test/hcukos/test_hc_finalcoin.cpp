@@ -3,6 +3,7 @@
 #include <string.h>
 #include "hc_coinbase.h"
 #include "hc_coin.h"
+#include "hc_price.h"
 using namespace hc;
 static int ok = 0, bad = 0;
 static void chk(bool c, const char *m) { if (c) ok++; else { bad++; printf("FAIL %s\n", m); } }
@@ -35,6 +36,18 @@ int main()
         s.nowUnix = 0; s.height = 16000000; chk(detectCoin(s).id != COIN_DGB, "no clock: 16 M is not DGB");
         s.height = 24743410; chk(detectCoin(s).id == COIN_DGB, "no clock: 24.7 M is DGB");
     }
+    // rc.1 item 29: Bitcoin II
+    chk(coinFromTicker("BC2") == COIN_BC2 && !strcmp(coinTicker(COIN_BC2), "BC2"), "BC2 ticker");
+    chk(coinFromLabel("bc2.pool.example") == COIN_BC2, "host token bc2");
+    chk(coinFromLabel("Bitcoin II solo") == COIN_BC2, "name Bitcoin II");
+    chk(coinFromLabel("bitcoin-ii.example") == COIN_BC2, "host bitcoin-ii");
+    chk(coinFromLabel("BitcoinII") == COIN_BC2, "name BitcoinII");
+    chk(coinFromLabel("pool.example") == COIN_AUTO && coinFromLabel("solo.ckpool.org") == COIN_AUTO, "neutral labels");
+    chk(coinFromLabel("bitcoin.pool") == COIN_BTC, "bitcoin label stays BTC");
+    chk(coinFromUser("bc1qce93hy5rhg02s6aeu7mfdvxg76x66pqqtrvzs3.w") == COIN_BTC, "BTC address never BC2");
+    chk(det("pool.example", "bc1qce93hy5rhg02s6aeu7mfdvxg76x66pqqtrvzs3.w", "/BC2/") == COIN_BTC, "BTC address beats BC2 coinbase text");
+    chk(det("pool.example", "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2.w", "/BC2/") == COIN_BC2, "legacy addr, coinbase /BC2/");
+    chk(!strcmp(geckoId(COIN_BC2), "bitcoinii"), "BC2 gecko id");
     printf("finalcoin: %d ok, %d failed\n", ok, bad);
     return bad ? 1 : 0;
 }

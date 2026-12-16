@@ -17,7 +17,8 @@ namespace hc {
 enum CoinId : uint8_t {
     COIN_AUTO = 0, // setting only: detect
     COIN_BTC = 1, COIN_BCH = 2, COIN_XEC = 3, COIN_DGB = 4, COIN_LCC = 5, COIN_PPC = 6, COIN_NMC = 7, COIN_AUR = 8,
-    COIN_COUNT = 9,
+    COIN_BC2 = 9, // rc.1 item 29: Bitcoin II (SHA-256); appended, ids are stored in NVS
+    COIN_COUNT = 10,
     COIN_UNKNOWN = 255 // result only: ambiguous ("?")
 };
 enum CoinSrc : uint8_t { CSRC_NONE = 0, CSRC_MANUAL, CSRC_NAME, CSRC_ADDR, CSRC_CHAIN, CSRC_WITNESS };
@@ -33,6 +34,7 @@ inline const char *coinTicker(int id)
     case COIN_PPC: return "PPC";
     case COIN_NMC: return "NMC";
     case COIN_AUR: return "AUR";
+    case COIN_BC2: return "BC2";
     case COIN_AUTO: return "Auto";
     default: return "?";
     }
@@ -116,6 +118,10 @@ inline int coinFromLabel(const char *s)
     if (coinHasSub(s, "peercoin") || coinHasToken(s, "ppc")) return COIN_PPC;
     if (coinHasSub(s, "namecoin") || coinHasToken(s, "nmc")) return COIN_NMC;
     if (coinHasSub(s, "auroracoin") || coinHasToken(s, "aur")) return COIN_AUR;
+    // rc.1 item 29: Bitcoin II before the "bitcoin" substring test ("bitcoin-ii" contains "bitcoin").
+    // Only explicit labels count: BC2 shares BTC address formats, so addresses never decide BC2.
+    if (coinHasSub(s, "bitcoinii") || coinHasSub(s, "bitcoin-ii") || coinHasSub(s, "bitcoin_ii") ||
+        coinHasSub(s, "bitcoin ii") || coinHasSub(s, "bitcoin2") || coinHasToken(s, "bc2")) return COIN_BC2;
     if (coinHasSub(s, "bitcoin") || coinHasToken(s, "btc")) return COIN_BTC;
     return COIN_AUTO;
 }

@@ -89,6 +89,7 @@ inline const char *geckoId(int coin)
     case COIN_PPC: return "peercoin";
     case COIN_NMC: return "namecoin";
     case COIN_AUR: return "auroracoin";
+    case COIN_BC2: return "bitcoinii"; // rc.1 item 29: CoinGecko id, verified 2026-12-16 (symbol BC2, bitcoin-ii.org); Coinbase does not list BC2
     default: return "";
     }
 }

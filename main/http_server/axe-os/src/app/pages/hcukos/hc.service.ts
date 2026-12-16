@@ -284,7 +284,7 @@ export function unitsToCoin(units?: number, perCoin = 1e8): string {
   const dec = Math.max(0, Math.round(Math.log10(perCoin || 1e8)));
   return (units / (perCoin || 1e8)).toFixed(dec);
 }
-export const COIN_CHOICES = ['Auto', 'BTC', 'BCH', 'XEC', 'DGB', 'LCC', 'PPC', 'NMC', 'AUR'];
+export const COIN_CHOICES = ['Auto', 'BTC', 'BCH', 'XEC', 'DGB', 'LCC', 'PPC', 'NMC', 'AUR', 'BC2'];
 /** beta6: enabled pools that point at the same host with the same Worker/User string */
 export function duplicateWorkers(slots: { slot: number; enabled: boolean; url: string; port: number; user: string }[]):
     { host: string; user: string; pools: number[] }[] {

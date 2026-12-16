@@ -236,8 +236,13 @@ static void flush_task(void *)
 // like they did with direct NVS access.
 // ---------------------------------------------------------------------------
 
+// rc.3: number of keys migrate_from_legacy() really found in NVS (it also adds synthetic defaults such as
+// the VReg overheat temp, so s_doc.size() is never 0 after it on dual-fan boards)
+static int s_legacyKeysFound = 0;
+
 static void migrate_from_legacy(nvs_handle h)
 {
+    s_legacyKeysFound = 0;
     ESP_LOGI(TAG, "Migrating legacy NVS keys to JSON config ...");
 
     auto copyStr = [&](const char *key) {
@@ -252,6 +257,7 @@ static void migrate_from_legacy(nvs_handle h)
         }
         if (nvs_get_str(h, key, value, &size) == ESP_OK) {
             s_doc[key] = value;
+            s_legacyKeysFound++;
         }
         free(value);
     };
@@ -260,6 +266,7 @@ static void migrate_from_legacy(nvs_handle h)
         uint16_t value = 0;
         if (nvs_get_u16(h, key, &value) == ESP_OK) {
             s_doc[key] = value;
+            s_legacyKeysFound++;
         }
     };
 
@@ -267,6 +274,7 @@ static void migrate_from_legacy(nvs_handle h)
         uint64_t value = 0;
         if (nvs_get_u64(h, key, &value) == ESP_OK) {
             s_doc[key] = value;
+            s_legacyKeysFound++;
         }
     };
 
@@ -497,6 +505,7 @@ void init()
     // Try to load existing flat JSON config blob
     size_t blob_size = 0;
     err = nvs_get_blob(h, NVS_JSON_KEY, NULL, &blob_size);
+    bool nvsBlank = false; // rc.3 (fresh-install defaults)
 
     if (err == ESP_OK && blob_size > 0) {
         char *buf = (char *) MALLOC(blob_size + 1);
@@ -521,6 +530,8 @@ void init()
         // No json_cfg blob -> migrate from individual NVS keys
         migrate_from_legacy(h);
         s_dirty = true;
+        // rc.3: no JSON blob and not a single legacy key -> the settings NVS is blank (fresh install / factory reset)
+        nvsBlank = s_legacyKeysFound == 0;
     }
 
     // ---- v2.0.0-alpha.3: raw-flash settings store -------------------------------------------------
@@ -541,7 +552,11 @@ void init()
         hc::CfgBoot plan = hc::cfgBootPlan(rawLen >= 0, s_store.token(), nvsTokSet, nvsTok, nvsHasDoc);
         ESP_LOGI(TAG, "settings store: raw %s (%ld bytes), NVS token %s, plan %s", s_rawEnabled ? "on" : "off (flash too small)",
                  rawLen, nvsTokSet ? "set" : "none", plan == hc::CB_USE_RAW ? "use raw" : plan == hc::CB_USE_NVS_MIGRATE ? "migrate from NVS" : "fresh");
-        if (plan == hc::CB_FRESH && s_doc.size() == 0) {
+        // rc.3: rc.2 tested s_doc.size() == 0 / plan CB_FRESH, which is never true on the NerdQAxe family because
+        // migrate_from_legacy() always adds the VReg overheat default (the plan is then "migrate from NVS"), so the
+        // donation defaults were never applied. Blank = no JSON blob, no legacy key and no NVS token; any NVS
+        // content (every OTA keeps it) still skips this. The boot plan itself is unchanged.
+        if (nvsBlank && !nvsTokSet && plan != hc::CB_USE_RAW) {
             // rc.2 (item 14): completely blank settings store (fresh install / factory reset / erased NVS):
             // donation defaults. Never reached on an OTA, where the NVS document or the raw store exists.
             hc::factoryDefaults(s_doc);

@@ -48,6 +48,19 @@ int main()
     chk(det("pool.example", "bc1qce93hy5rhg02s6aeu7mfdvxg76x66pqqtrvzs3.w", "/BC2/") == COIN_BTC, "BTC address beats BC2 coinbase text");
     chk(det("pool.example", "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2.w", "/BC2/") == COIN_BC2, "legacy addr, coinbase /BC2/");
     chk(!strcmp(geckoId(COIN_BC2), "bitcoinii"), "BC2 gecko id");
+    // rc.1 item 29: Bellatrix pool 1 real template (host 192.168.50.250, legacy address, height 66416,
+    // reward 50.00007578, coinbase "ckpool /AxeBC2/", p2pkh + witness commitment)
+    {
+        CoinSignals s; s.host = "192.168.50.250"; s.user = "17EPi32vLqFF9V4AQP8AL.Bellatrix"; s.tag = "ckpool /AxeBC2/";
+        s.tplValid = true; s.height = 66416; s.totalSat = 5000007578ULL; s.payoutSpkType = SPK_P2PKH; s.witnessCommit = true;
+        s.nowUnix = 1797379359u;
+        chk(detectCoin(s).id == COIN_BC2, "Bellatrix BC2 template -> BC2");
+        s.nowUnix = 0; chk(detectCoin(s).id == COIN_BC2, "Bellatrix BC2 template, clock not synced -> BC2");
+        s.nowUnix = 1797379359u; s.tag = "ckpool /axebc2/"; chk(detectCoin(s).id == COIN_BC2, "coinbase axebc2 lower case");
+        // a BTC template with the same shape but no BC2 text is never BC2
+        s.tag = "/ViaBTC/"; s.height = 928000; s.totalSat = 312500000ULL;
+        chk(detectCoin(s).id != COIN_BC2, "BTC-like template without BC2 text is not BC2");
+    }
     printf("finalcoin: %d ok, %d failed\n", ok, bad);
     return bad ? 1 : 0;
 }

@@ -121,7 +121,7 @@ inline int coinFromLabel(const char *s)
     // rc.1 item 29: Bitcoin II before the "bitcoin" substring test ("bitcoin-ii" contains "bitcoin").
     // Only explicit labels count: BC2 shares BTC address formats, so addresses never decide BC2.
     if (coinHasSub(s, "bitcoinii") || coinHasSub(s, "bitcoin-ii") || coinHasSub(s, "bitcoin_ii") ||
-        coinHasSub(s, "bitcoin ii") || coinHasSub(s, "bitcoin2") || coinHasToken(s, "bc2")) return COIN_BC2;
+        coinHasSub(s, "bitcoin ii") || coinHasSub(s, "bitcoin2") || coinHasSub(s, "bc2")) return COIN_BC2; // "bc2" anywhere in the text, e.g. "/AxeBC2/" (Bellatrix pool 1)
     if (coinHasSub(s, "bitcoin") || coinHasToken(s, "btc")) return COIN_BTC;
     return COIN_AUTO;
 }

@@ -133,12 +133,6 @@ LV_IMG_DECLARE(ui_img_NerdQX_btcscreen_png);
 LV_IMG_DECLARE(ui_img_NerdQX_settingsscreen_png);
 LV_IMG_DECLARE(ui_img_NerdQX_splashscreen2_png);
 LV_IMG_DECLARE(ui_img_NerdQX_globalStats_png);
-// hcukOS: unmodified NerdQX images (safe-mode fallback)
-LV_IMG_DECLARE(ui_img_NerdQXStock_initscreen2_png);
-LV_IMG_DECLARE(ui_img_NerdQXStock_miningscreen2_png);
-LV_IMG_DECLARE(ui_img_NerdQXStock_portalscreen_png);
-LV_IMG_DECLARE(ui_img_NerdQXStock_settingsscreen_png);
-LV_IMG_DECLARE(ui_img_NerdQXStock_splashscreen2_png);
 
 // image files for theme NerdOctaxePlus
 LV_IMG_DECLARE(ui_img_NerdOctaxePlus_initscreen2_png);
@@ -280,16 +274,16 @@ public:
     }
 };
 
-// hcukOS: stock NerdQX theme (unmodified upstream images), used in safe mode
+// hcukOS: NerdQX theme used in safe mode / display fallback (rc.4: the NerdQX images, the stock copy was removed)
 class ThemeNerdqxStock : public Theme {
 public:
     ThemeNerdqxStock() {
-        setInitscreen2(&ui_img_NerdQXStock_initscreen2_png);
-        setMiningscreen2(&ui_img_NerdQXStock_miningscreen2_png);
-        setPortalscreen(&ui_img_NerdQXStock_portalscreen_png);
+        setInitscreen2(&ui_img_NerdQX_initscreen2_png);
+        setMiningscreen2(&ui_img_NerdQX_miningscreen2_png);
+        setPortalscreen(&ui_img_NerdQX_portalscreen_png);
         setBtcscreen(&ui_img_NerdQX_btcscreen_png);         // recoloured (flash size)
-        setSettingsscreen(&ui_img_NerdQXStock_settingsscreen_png);
-        setSplashscreen2(&ui_img_NerdQXStock_splashscreen2_png);
+        setSettingsscreen(&ui_img_NerdQX_settingsscreen_png);
+        setSplashscreen2(&ui_img_NerdQX_splashscreen2_png);
         setGlobalstats(&ui_img_NerdQX_globalStats_png);     // recoloured (flash size)
     }
 };

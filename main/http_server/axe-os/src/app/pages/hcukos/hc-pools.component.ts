@@ -58,10 +58,8 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
         this.slots = r.slots.map(s => {
           const o: any = { ...vdef, suggestDiff: 0, ...s, password: '',
             backup: { enabled: false, url: '', port: 3333, user: '', tls: false, ...vdef, ...(s.backup || {}), password: '' } };
-          // rc.2 (item 14): the Justice for Fury donation address is never shown in full; the field stays empty
-          // ("unchanged") and is only sent when the user types a new user
-          if (o.user === DONATION_B_USER) { o.user = ''; o.userMasked = true; }
-          if (o.backup.user === DONATION_B_USER) { o.backup.user = ''; o.backup.userMasked = true; }
+          // rc.4 (item 5): the Pools input boxes show the stored user as it is (like pool 1). The shortened
+          // Justice for Fury address stays in the donation banner only.
           return o as HcSlot;
         });
         this.base = upgradeProfile(r.base);

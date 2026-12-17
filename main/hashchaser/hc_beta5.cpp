@@ -607,6 +607,7 @@ bool histPrefsFromJson(JsonObjectConst in)
 static volatile bool s_quiet = false;
 struct QuietCfg { bool en; uint8_t days; uint16_t start, end; bool wake; };
 static QuietCfg s_qcfg{false, 0x7f, 23 * 60, 7 * 60, true};
+static bool s_qWakeBest = false; // rc.4 (item 7): wake the LCD for a NEW ALL-TIME BEST during quiet hours (default off)
 
 static void quietLoad()
 {
@@ -615,6 +616,7 @@ static void quietLoad()
     s_qcfg.start = Config::cfgGetU16("hc_qh_s", 23 * 60);
     s_qcfg.end = Config::cfgGetU16("hc_qh_e", 7 * 60);
     s_qcfg.wake = Config::cfgGetBool("hc_qh_wk", true);
+    s_qWakeBest = Config::cfgGetBool("hc_qh_wb", false); // rc.4 (item 7)
 }
 
 bool quietNow() { return s_quiet; }
@@ -626,6 +628,7 @@ void quietToJson(JsonObject obj)
     obj["start"] = s_qcfg.start;
     obj["end"] = s_qcfg.end;
     obj["wakeOnBlock"] = s_qcfg.wake;
+    obj["wakeOnBest"] = s_qWakeBest; // rc.4 (item 7)
     obj["active"] = (bool) s_quiet;
     obj["mode"] = "off"; // NerdQX backlight is on/off only (no PWM dimming)
 }
@@ -637,6 +640,7 @@ bool quietFromJson(JsonObjectConst in)
     if (!in["start"].isNull()) Config::cfgSetU16("hc_qh_s", (uint16_t) clampInt(in["start"].as<int>(), 0, 1439));
     if (!in["end"].isNull()) Config::cfgSetU16("hc_qh_e", (uint16_t) clampInt(in["end"].as<int>(), 0, 1440));
     if (in["wakeOnBlock"].is<bool>()) Config::cfgSetBool("hc_qh_wk", in["wakeOnBlock"].as<bool>());
+    if (in["wakeOnBest"].is<bool>()) Config::cfgSetBool("hc_qh_wb", in["wakeOnBest"].as<bool>()); // rc.4 (item 7)
     quietLoad();
     return true;
 }
@@ -932,10 +936,13 @@ bool lcdAlertDismissTake()
     return true;
 }
 
+bool quietWakeOnBest() { return s_qWakeBest; } // rc.4 (item 7)
+
 bool alertLcdWake(uint8_t type)
 {
     if (!s_quiet) return true;
     // quiet hours: only a possible block (or the test alert) turns the LCD on, if allowed
+    if (type == ALERT_BEST_ALL && s_qWakeBest) return true; // rc.4 (item 7): opted-in new all-time best share
     return (type == ALERT_POSSIBLE_BLOCK || type == ALERT_TEST) && s_qcfg.wake;
 }
 

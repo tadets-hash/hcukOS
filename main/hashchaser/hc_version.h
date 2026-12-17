@@ -1,5 +1,5 @@
 // hcukOS - a modified build of NerdOS (shufps/ESP-Miner-NerdQAxePlus), GPL-3.0
 #pragma once
 #define HCUKOS_NAME "hcukOS"
-#define HCUKOS_VERSION "2.0.0-rc.3"
+#define HCUKOS_VERSION "2.0.0-rc.4"
 #define HCUKOS_UPSTREAM "NerdOS v1.1.3-rc.1 (github.com/shufps/ESP-Miner-NerdQAxePlus)"

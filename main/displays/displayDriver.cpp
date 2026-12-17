@@ -860,6 +860,9 @@ void DisplayDriver::handleAutoOffAndOverlays()
     bool quiet = hc::quietNow();
     // rc.2: a latched NEW ALL-TIME BEST stays on screen but does not keep the LCD lit through quiet hours
     if (alert && quiet && m_hcAlertType != hc::ALERT_POSSIBLE_BLOCK) alert = false;
+    // rc.4 (item 7): with "wake for a new highest difficulty share" on, the LCD stays lit while the latched
+    // NEW ALL-TIME BEST is shown (it ends at dismiss, like POSSIBLE BLOCK!)
+    if (alert && quiet && m_hcAlertType == hc::ALERT_BEST_ALL && hc::quietWakeOnBest()) alert = true;
     if (m_isActiveOverlay || m_foundBlockOverlay || alert) {
         displayTurnOn();
     } else if (quiet) {

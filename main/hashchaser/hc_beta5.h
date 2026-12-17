@@ -57,7 +57,8 @@ struct AlertLcd {
 };
 // latest alert for the LCD (false = none newer than `afterSeq`)
 bool alertLcdLatest(uint32_t afterSeq, AlertLcd &out);
-bool alertLcdWake(uint8_t type);               // possible block wakes the LCD even in quiet hours
+bool alertLcdWake(uint8_t type);
+bool quietWakeOnBest();                       // rc.4 (item 7)               // possible block wakes the LCD even in quiet hours
 // rc.2 (item 9): POSSIBLE BLOCK! and NEW ALL-TIME BEST stay on the LCD until dismissed (button or web)
 inline bool alertLatches(uint8_t type) { return type == ALERT_POSSIBLE_BLOCK || type == ALERT_BEST_ALL; }
 // a new alert may replace the one on screen unless a latched one has a higher priority (block > all-time > rest)

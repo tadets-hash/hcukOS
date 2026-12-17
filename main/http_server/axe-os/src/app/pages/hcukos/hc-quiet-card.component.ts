@@ -2,6 +2,7 @@
 // NerdQX: the backlight is switched (no PWM), so "dim" is not possible, and the board has no LEDs
 // of its own - quiet hours turn the LCD off. A button press wakes it for 30 s.
 import { Component, OnInit } from '@angular/core';
+import { SystemService } from '../../services/system.service';
 import { NbToastrService } from '@nebular/theme';
 import { switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
@@ -29,7 +30,8 @@ import { DAY_NAMES, HcQuiet, HcService, hhmmToMin, minToHHMM } from './hc.servic
         <input nbInput type="time" fieldSize="small" [(ngModel)]="endStr">
       </div>
       <div class="hc-form-row"><nb-checkbox [(ngModel)]="q.wakeOnBlock">Wake the LCD for a POSSIBLE BLOCK! alert</nb-checkbox></div>
-      <div class="hc-hint">The NerdQX backlight is on/off only (no dimming) and the board has no status LEDs, so quiet hours switch the
+      <div class="hc-form-row"><nb-checkbox [(ngModel)]="q.wakeOnBest">Wake the LCD for a new highest difficulty share</nb-checkbox></div>
+      <div class="hc-hint">The {{ modelLabel }} backlight is on/off only (no dimming) and the board has no status LEDs, so quiet hours switch the
         LCD off. Pressing the button shows it for 30 seconds. Mining is not affected. Overnight windows (e.g. 23:00 → 07:00) belong to the start day.</div>
       <div class="hc-actions"><button nbButton size="small" status="primary" [disabled]="saving" (click)="save()">Save quiet hours</button></div>
     </nb-card-body>
@@ -43,12 +45,21 @@ export class HcQuietCardComponent implements OnInit {
   saving = false;
   dayNames = DAY_NAMES;
 
-  constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService) {}
+  modelLabel = 'miner'; // rc.4 (item 6): the board's device model, e.g. "NerdQAxe++"
 
-  ngOnInit(): void { this.load(); }
+  constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService,
+              private systemService: SystemService) {}
+
+  ngOnInit(): void {
+    this.load();
+    this.systemService.getInfo().subscribe({
+      next: (r: any) => { const m = String(r?.deviceModel || '').trim(); if (m) this.modelLabel = m; },
+      error: () => {},
+    });
+  }
   load() {
     this.hc.getQuiet().subscribe({
-      next: q => { this.q = q; this.startStr = minToHHMM(q.start); this.endStr = minToHHMM(q.end % 1440); },
+      next: q => { q.wakeOnBest = !!q.wakeOnBest; this.q = q; this.startStr = minToHHMM(q.start); this.endStr = minToHHMM(q.end % 1440); },
       error: e => this.toastr.danger('Could not load quiet hours: ' + e.message, 'Error'),
     });
   }
@@ -56,7 +67,7 @@ export class HcQuietCardComponent implements OnInit {
   toggleDay(d: number) { if (this.q) this.q.days ^= (1 << d); }
   save() {
     if (!this.q) return;
-    const body: HcQuiet = { enabled: this.q.enabled, days: this.q.days, start: hhmmToMin(this.startStr), end: hhmmToMin(this.endStr), wakeOnBlock: this.q.wakeOnBlock };
+    const body: HcQuiet = { enabled: this.q.enabled, days: this.q.days, start: hhmmToMin(this.startStr), end: hhmmToMin(this.endStr), wakeOnBlock: this.q.wakeOnBlock, wakeOnBest: !!this.q.wakeOnBest };
     this.saving = true;
     this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
       switchMap(({ totp }: EnsureOtpResult) => this.hc.saveQuiet(body, totp)),

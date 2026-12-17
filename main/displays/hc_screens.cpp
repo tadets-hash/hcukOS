@@ -1,6 +1,7 @@
 // hcukOS beta4 - branded LCD screens (320x170), see hc_screens.h
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hc_screens.h"
+#include "ui.h" // rc.4: ui_font_OpenSansBold14
 #include "../hashchaser/hc_price.h"
 
 #include <stdio.h>
@@ -789,7 +790,7 @@ bool HcScreens::initV2()
     lv_obj_t *a = titled(stats, 4, 18, 312, 60, C_ORANGE, "HASHRATE", true);
     NN(a);
     // rc.2 (item 1): the miner's IP on the hcukOS stats screen (the default screen), right of the title
-    NN(m_sIp = label(a, &hc_font_raj16, C_TEXT, 0, 2, "")); // rc.3 (item 10): bigger
+    NN(m_sIp = label(a, &ui_font_OpenSansBold14, C_TEXT, 0, 2, "")); // rc.3 (item 10) / rc.4 (item 2): bigger, bold
     lv_label_set_recolor(m_sIp, true);
     lv_obj_set_width(m_sIp, 200);
     lv_obj_set_style_text_align(m_sIp, LV_TEXT_ALIGN_RIGHT, 0);

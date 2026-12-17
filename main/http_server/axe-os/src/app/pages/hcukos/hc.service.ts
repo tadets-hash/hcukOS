@@ -172,7 +172,7 @@ export interface HcHistory {
   rejects: { t: number; pool: number }[]; hourlyPoints?: number;
 }
 export interface HcUiPrefs { chart: string; range: string; saved: boolean; }
-export interface HcQuiet { enabled: boolean; days: number; start: number; end: number; wakeOnBlock: boolean; active?: boolean; mode?: string; }
+export interface HcQuiet { enabled: boolean; days: number; start: number; end: number; wakeOnBlock: boolean; wakeOnBest?: boolean; active?: boolean; mode?: string; }
 
 @Injectable({ providedIn: 'root' })
 export class HcService {

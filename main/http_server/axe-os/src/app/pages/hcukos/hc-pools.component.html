@@ -92,7 +92,7 @@
                 <option>SV1</option></select></td>
               <td><input nbInput fieldSize="small" [(ngModel)]="s.url" placeholder="pool.example.com" /></td>
               <td><input nbInput fieldSize="small" type="number" [(ngModel)]="s.port" style="max-width: 6rem" /></td>
-              <td><input nbInput fieldSize="small" [(ngModel)]="s.user" [placeholder]="s.userMasked ? maskedUser : 'address.worker'" /></td>
+              <td><input nbInput fieldSize="small" [(ngModel)]="s.user" placeholder="address.worker" /></td>
               <td><input nbInput fieldSize="small" type="password" [(ngModel)]="s.password" placeholder="unchanged" style="max-width: 7rem" /></td>
               <td><nb-checkbox [(checked)]="s.tls"></nb-checkbox></td>
               <td><nb-checkbox [(checked)]="s.enonceSubscribe" title="mining.extranonce.subscribe"></nb-checkbox></td>
@@ -125,7 +125,7 @@
               <td><select class="hc-select" disabled title="Backups connect with Stratum V1 (multi-pool)."><option>SV1</option></select></td>
               <td><input nbInput fieldSize="small" [(ngModel)]="s.backup.url" placeholder="backup.example.com" [disabled]="!s.backup.enabled" /></td>
               <td><input nbInput fieldSize="small" type="number" [(ngModel)]="s.backup.port" style="max-width: 6rem" [disabled]="!s.backup.enabled" /></td>
-              <td><input nbInput fieldSize="small" [(ngModel)]="s.backup.user" [placeholder]="$any(s.backup).userMasked ? maskedUser : 'address.worker'" [disabled]="!s.backup.enabled" /></td>
+              <td><input nbInput fieldSize="small" [(ngModel)]="s.backup.user" placeholder="address.worker" [disabled]="!s.backup.enabled" /></td>
               <td><input nbInput fieldSize="small" type="password" [(ngModel)]="s.backup.password" placeholder="unchanged" style="max-width: 7rem" [disabled]="!s.backup.enabled" /></td>
               <td><nb-checkbox [(checked)]="s.backup.tls" [disabled]="!s.backup.enabled"></nb-checkbox></td>
               <td><nb-checkbox [(checked)]="s.backup.enonceSubscribe" [disabled]="!s.backup.enabled"></nb-checkbox></td>

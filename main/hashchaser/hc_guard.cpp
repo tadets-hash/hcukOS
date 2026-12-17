@@ -13,6 +13,8 @@
 
 #include "global_state.h"
 #include "hc_config.h"
+#include "hc_version.h"
+#include <string.h>
 #include "hc_core.h"
 #include "nvs_config.h"
 #include "stratum/stratum_manager.h"
@@ -102,8 +104,30 @@ static bool recoveryButtonHeld()
     return true;
 }
 
+// rc.4 (item 3): after a firmware update a display-fault flag left by an earlier build is cleared once, so the
+// new build boots with the hcukOS LCD theme. Real display faults of the running build are still recorded.
+static void clearStaleDisplayFallback()
+{
+    nvs_handle_t h;
+    if (nvs_open("hcguard", NVS_READWRITE, &h) != ESP_OK) return;
+    char prev[40] = {};
+    size_t len = sizeof(prev);
+    bool have = nvs_get_str(h, "fwver", prev, &len) == ESP_OK;
+    if (!have || strncmp(prev, HCUKOS_VERSION, sizeof(prev)) != 0) {
+        uint8_t fb = 0;
+        if (nvs_get_u8(h, "dispfb", &fb) == ESP_OK && fb) {
+            nvs_set_u8(h, "dispfb", 0);
+            ESP_LOGW(TAG, "firmware changed (%s -> %s): earlier display-fault flag cleared", have ? prev : "unknown", HCUKOS_VERSION);
+        }
+        nvs_set_str(h, "fwver", HCUKOS_VERSION);
+        nvs_commit(h);
+    }
+    nvs_close(h);
+}
+
 void guardEarly()
 {
+    clearStaleDisplayFallback();
     s_safe = nvsGet("safe");
     s_dispFallback = nvsGet("dispfb") != 0;
     if (s_dispFallback) ESP_LOGW(TAG, "display fault on an earlier boot: using the stock display theme");

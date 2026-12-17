@@ -177,10 +177,10 @@ export class SwarmComponent implements OnInit, OnDestroy {
     // first (8 s), /asic only for hosts that answered as a miner.
     from(ips).pipe(
       mergeMap(ipAddr =>
-        this.httpClient.get<any>(`http://${ipAddr}/api/system/info`).pipe(timeout(8000),
+        this.httpClient.get<any>(`http://${ipAddr}/api/system/info`).pipe(timeout(3500),
           mergeMap(info => !this.isMinerInfo(info) ? of({ info, asic: null as any }) :
             this.httpClient.get<any>(`http://${ipAddr}/api/system/asic`).pipe(
-              timeout(5000),
+              timeout(3000),
               catchError(() => of(null)), // /asic can be missing (302 etc.)
               map(asic => ({ info, asic }))
             ))
@@ -212,19 +212,17 @@ export class SwarmComponent implements OnInit, OnDestroy {
         ),
         32
       ),
-      toArray()
-    ).pipe(take(1)).subscribe({
-      next: (result) => {
-        const validResults = result.filter((item): item is NonNullable<typeof item> => item !== null);
-        const existingIps = new Set(this.swarm.map(item => item.IP));
-        const newItems = validResults.filter(item => !existingIps.has(item.IP));
-        this.swarm = [...this.swarm, ...newItems].sort(this.sortByIp.bind(this));
+    ).subscribe({
+      // rc.4 (item 4): each miner is added the moment it answers (live streaming), saved once at the end
+      next: (item) => {
+        if (!item || this.swarm.some(axe => axe.IP === item.IP)) return;
+        this.swarm = [...this.swarm, item].sort(this.sortByIp.bind(this));
         this.localStorageService.setObject(SWARM_DATA, this.swarm);
-        this.persistSwarm();
         this.calculateTotals();
         this.rebuildColorLegend();
       },
       complete: () => {
+        this.persistSwarm();
         this.scanning = false;
       }
     });

@@ -1,89 +1,79 @@
-<a href="https://github.com/shufps/nerd-os-rs"><img src="docs/images/nerd-os-rs-banner.svg" alt="NerdOS continues in Rust: shufps/nerd-os-rs" width="100%"></a>
+<p align="center"><img src="docs/images/hcukos-banner.png" alt="hcukOS by HashChaserUK" width="100%"></p>
 
-[![](https://dcbadge.vercel.app/api/server/3E8ca2dkcC)](https://discord.gg/3E8ca2dkcC)
+# hcukOS
+
+**Custom firmware for the NerdQX and NerdQAxe++ Bitcoin miners, built by [HashChaserUK](https://x.com/HashChaserUK) for home solo mining.**
+*Sortem Venor - I hunt fortune.*
+
+[![Latest release](https://img.shields.io/github/v/release/tadets-hash/hcukOS?include_prereleases&label=release)](https://github.com/tadets-hash/hcukOS/releases)
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
+
+hcukOS is a modified fork of [shufps/ESP-Miner-NerdQAxePlus](https://github.com/shufps/ESP-Miner-NerdQAxePlus) (NerdOS) **v1.1.3-rc.1**, licensed under the GNU GPL v3. It is **not** supported by the upstream authors, so please don't report hcukOS issues upstream.
 
 > [!WARNING]
-> **NerdQX and NerdQAxe++ only.** hcukOS v2 is built for the **NerdQX** (`BOARD=NERDQX`, tested) and, new in v2.0.0-alpha.1, the **NerdQAxe++** rev 5.1 / 6.1 (`BOARD=NERDQAXEPLUS2`, same 320×170 LCD; built but **not yet tested on hardware**). Only flash the files for your model. Do **not** flash them on a NerdQAxe+ or any other board in the table below: those would each need their own build and testing first. Frequency/voltage limits for schedules come from each board's own limits.
+> Only flash the files for **your** board. hcukOS is not built or tested for any board outside the table below.
 
-> [!NOTE]
-> ## hcukOS: a modified fork
-> **hcukOS** is a modified fork of [shufps/ESP-Miner-NerdQAxePlus](https://github.com/shufps/ESP-Miner-NerdQAxePlus) **v1.1.3-rc.1**, licensed under the **GNU GPL v3** (see `LICENSE`; all upstream copyright notices are kept). It is **not** supported by the upstream authors; please don't report hcukOS issues upstream. Beta firmware: flash at your own risk.
->
-> Changes (see [`docs/hcukos/CHANGES.md`](docs/hcukos/CHANGES.md) for the full list): multi-pool (up to 6 pools with a hashrate split), new web dashboard (chart, per-pool block template, fans), Best Shares history and odds, alerts (LCD / web / Discord / Telegram), schedules and quiet hours, settings backup/restore, hcukOS LCD screens with safe mode and watchdogs, user splash images, **beta6:** per-pool coin ticker with auto-detection and manual override, Best Shares reset that keeps All Time (plus a separate reset-all-time), "apply to running screen" for splash images, user-uploadable LCD home logo and web header logo, and Pools-page worker hints.
->
-> Credits: **shufps** and the NerdOS / ESP-Miner-NerdQAxePlus contributors (BitAxe devs @skot, @ben, @jhonny; NerdAxe dev @BitMaker), **phil31**, **IxTech** (powered by IxTech), and **plebbase**.
-> Flash files and release notes: [docs/hcukos/FLASHING.md](docs/hcukos/FLASHING.md). Sources are in this repository (branch `hashchaser-beta6`).
+## Supported boards
 
-> [!NOTE]
-> **Fresh-install pools (hcukOS v2.0.0-rc.2 and later):** 💛 Until you add your own pools, this miner donates its hashrate: 50% to the [256 Foundation](https://www.256foundation.org/) and 50% to [Justice for Fury](https://x.com/justiceforfury).
->
-> Pool 1 (256 Foundation): `pool.256foundation.org:3333`, backup `solo.ckpool.org:3333`. Pool 2 (Justice for Fury): `stratum.directpool.io:3333` to `bc1qjrgp…w6p84`, backup `public-pool.io:13333`.
-> This only applies to a fresh install or a factory reset (blank settings). A firmware update never changes pools you have saved. While the donation pools are active, a banner on the Pools page and the dashboard says so; it disappears once you set your own pools.
-
-# NerdOS (ESP-Miner-NerdQAxePlus)
-
-Firmware for the NerdAxe and NerdQAxe family of Bitcoin miners (ESP32-S3, ESP-IDF 5.3). It started as a fork of the NerdAxe firmware, modified for the [NerdQAxe+](https://github.com/shufps/qaxe).
-
-> [!IMPORTANT]
-> **Feature freeze:** this firmware is no longer developed. Its successor is [**nerd-os-rs**](https://github.com/shufps/nerd-os-rs), the Rust rewrite, where all new features and fixes go. Only security fixes are still made here.
->
-> nerd-os-rs runs on the same boards and uses the same settings on the device, so you can switch with the web flasher. It is currently in alpha; a stable release is expected within the next couple of weeks.
->
-> Please open pull requests against nerd-os-rs. Pull requests here are closed automatically.
-
-Credits to the devs:
-- BitAxe devs on OSMU: @skot/ESP-Miner, @ben and @jhonny
-- NerdAxe dev @BitMaker
-
-## Supported boards (upstream NerdOS)
-
-> This table lists the boards supported by **upstream** NerdOS. **hcukOS supports the NerdQX and (alpha, untested) the NerdQAxe++.**
-
-| Device | `BOARD` | ASIC | hcukOS |
+| Device | `BOARD` | ASIC | hcukOS v2 |
 | --- | --- | --- | --- |
-| NerdAxe | `NERDAXE` | 1× BM1366 | ❌ not supported |
-| NerdAxe Gamma | `NERDAXEGAMMA` | 1× BM1370 | ❌ not supported |
-| NerdAxe Gaia | `NERDAXEGAIA` | 1× BM1373 | ❌ not supported |
-| NerdQAxe+ | `NERDQAXEPLUS` | 4× BM1368 | ❌ not supported |
-| NerdQAxe++ | `NERDQAXEPLUS2` | 4× BM1370 | ⚠️ v2 alpha, untested |
-| NerdQX | `NERDQX` | 4× BM1370 | ✅ supported |
-| NerdHaxe-γ | `NERDHAXEGAMMA` | 6× BM1370 | ❌ not supported |
-| NerdOCTAXE+ | `NERDOCTAXEPLUS` | 8× BM1368 | ❌ not supported |
-| NerdOCTAXE-γ | `NERDOCTAXEGAMMA` | 8× BM1370 | ❌ not supported |
-| NerdEKO | `NERDEKO` | 12× BM1370 | ❌ not supported |
-| Q1370 | `Q1370` | 4× BM1370 | ❌ not supported |
-| Q1373 | `Q1373` | 4× BM1373 | ❌ not supported |
+| NerdQX | `NERDQX` | 4x BM1370 | ✅ supported, tested |
+| NerdQAxe++ Rev 6.1 | `NERDQAXEPLUS2` | 4x BM1370 | ✅ supported, tested |
+| NerdQAxe++ Rev 5.1 | `NERDQAXEPLUS2` | 4x BM1370 | ✅ supported, tested |
+| NerdQAxe++ Rev 5.1 Hydro | `NERDQAXEPLUS2` | 4x BM1370 | ✅ supported, tested |
+| Every other NerdOS board (NerdAxe, Gamma, Gaia, NerdQAxe+, NerdHaxe, NerdOCTAXE, NerdEKO, Q1370, Q1373) | - | - | ❌ not supported |
 
-## Installing and updating
+All NerdQAxe++ revisions use the same `NERDQAXEPLUS2` image; the Rev 7 regulator is detected at run time.
 
-For new installations, use [nerd-os-rs](https://github.com/shufps/nerd-os-rs). The releases of this firmware stay available here: https://github.com/shufps/ESP-Miner-NerdQAxePlus/releases
+## Features
 
-### Web flasher (recommended)
+- **Multi-pool:** up to 6 pools (4 on the NerdQAxe++) with a hashrate split, each with its own backup pool, worker and start difficulty.
+- **Schedules and Quiet Hours:** switch pools, split, frequency and voltage by time of day; Quiet Hours dims the LCD, with an option to wake it for a new all-time best share.
+- **New web dashboard:** 24-hour radial clock graph, per-pool heartbeat, classic chart, per-pool block template and fans.
+- **Best Shares:** long history, daily bests, odds, blocks found, CSV export, and a reset that keeps the all-time best.
+- **Alerts:** LCD, web, Discord and Telegram.
+- **hcukOS LCD screens:** Stats screen with bold IP, user splash images, uploadable LCD home logo and web header logo, safe mode and watchdogs.
+- **Swarm:** finds the other miners on your network and lists them as they answer.
+- **Settings backup and restore,** plus GitHub updates from the web UI that keep your settings.
+- Works with HashWatcher and other apps that read the standard `/api/system/info` endpoint.
 
-> The web flasher installs **upstream** NerdOS releases, not hcukOS. For hcukOS (NerdQX / NerdQAxe++), use [docs/hcukos/FLASHING.md](docs/hcukos/FLASHING.md).
+Full change list: [docs/hcukos/CHANGES.md](docs/hcukos/CHANGES.md).
 
-The [web flasher](https://shufps.github.io/nerdqaxe-web-flasher/) (a modified fork of the great [Bitaxe web flasher](https://github.com/bitaxeorg/bitaxe-web-flasher) by [Wantclue](https://github.com/WantClue)) is the easiest way to install or update the firmware on all Nerd*Axe variants. It uses the official releases of this repository and is always up to date.
+## Install and update
 
-[<img src="https://github.com/user-attachments/assets/4168f23a-bfe7-4536-91e3-7af6df9a203a" style="border:5px solid red;width:200px">](https://shufps.github.io/nerdqaxe-web-flasher/)
+Download the files for your board from the [latest release](https://github.com/tadets-hash/hcukOS/releases) and follow [docs/hcukos/FLASHING.md](docs/hcukos/FLASHING.md).
 
-### Updates from the web UI
+- **Already on hcukOS v2:** Settings → Release & Update → select the new version → keep **Keep Settings** ticked → Install from GitHub.
+- **Clean install (USB):** in Chrome or Edge open [esptool-js](https://espressif.github.io/esptool-js/), one row at `0x0` → `hcukOS-<version>-<BOARD>-factory-reset.bin`.
+- **Check the files first:** `sha256sum -c SHA256SUMS`.
+- **Recovery:** 3 bad boots start SAFE MODE; holding button 1 for 3 s at power-up clears multi-pool settings; `http://<miner-ip>/recovery` is always there.
 
-A running device can update itself from the **System** page, directly from the GitHub releases (firmware and web UI in one step).
+> [!NOTE]
+> 💛 **Fresh-install pools.** Until you add your own pools, a freshly installed or factory-reset miner donates its hashrate: 50% to the [256 Foundation](https://www.256foundation.org/) and 50% to [Justice for Fury](https://x.com/justiceforfury) (`pool.256foundation.org:3333` and `stratum.directpool.io:3333` to `bc1qjrgp…w6p84`, backups `solo.ckpool.org:3333` and `public-pool.io:13333`). A banner says so until you change them. Updating with settings kept never changes your saved pools.
 
-### Flashing a factory binary with your own config
+## Building
 
-You can also flash a factory binary from the releases together with a config file, e.g. to preconfigure WiFi and pool. This uses `bitaxetool` from the Docker image (see [Building the firmware](#building-the-firmware) for building the image):
+See [docs/hcukos/README.md](docs/hcukos/README.md). Short version: build the web UI (`cd main/http_server/axe-os && npm ci && npm run build`), then `export BOARD=NERDQX` (or `NERDQAXEPLUS2`), `idf.py set-target esp32s3`, `idf.py build`. Unit tests: `sh test/hcukos/run_tests.sh`.
 
-```bash
-# clone the repository and create your config from the example
-git clone --recursive https://github.com/shufps/ESP-Miner-NerdQAxePlus
-cd ESP-Miner-NerdQAxePlus
-cp config.cvs.example config.cvs
-# edit config.cvs (stratumurl, wifi, ...)
+## License and source
 
-# put the device into bootloader mode (reset it with the boot button pressed), then:
-./docker/bitaxetool.sh --config config.cvs --firmware esp-miner-factory-NerdQAxe++-<version>.bin -p /dev/ttyACM0
-```
+hcukOS is free software under the [GNU General Public License v3](LICENSE). It is a **modified version** of
+[shufps/ESP-Miner-NerdQAxePlus](https://github.com/shufps/ESP-Miner-NerdQAxePlus) (NerdOS) v1.1.3-rc.1, changed by
+HashChaserUK from 2 December 2026 onwards (hcukOS v2.0.0 released 17 December 2026). The changes are listed in
+[docs/hcukos/CHANGES.md](docs/hcukos/CHANGES.md) and the git history. The complete corresponding source for every
+published binary is the git tag of the same name in this repository (e.g. [v2.0.0](https://github.com/tadets-hash/hcukOS/tree/v2.0.0)),
+also attached to each release as `hcukOS-<version>-source.tar.gz`. All upstream copyright and license notices are kept.
+
+## Credits
+
+**shufps** and the NerdOS / ESP-Miner-NerdQAxePlus contributors, the BitAxe devs (@skot, @ben, @jhonny), NerdAxe dev @BitMaker, **phil31**, **IxTech**, and **plebbase**. All upstream copyright notices are kept.
+
+Upstream NerdOS is now feature-frozen and continues in Rust as [shufps/nerd-os-rs](https://github.com/shufps/nerd-os-rs).
+
+---
+
+<details>
+<summary>Upstream NerdOS README (build details, core dumps, Grafana, API)</summary>
 
 ## Building the firmware
 
@@ -187,3 +177,6 @@ The firmware supports InfluxDB, and the repository provides an installation with
 ## API
 
 The REST API of the web UI is documented in [docs/API.md](docs/API.md).
+
+
+</details>

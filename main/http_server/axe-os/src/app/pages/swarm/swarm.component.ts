@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { FormBuilder, FormGroup, Validators, FormControl } from '@angular/forms';
-import { catchError, forkJoin, from, map, mergeMap, of, take, timeout, toArray } from 'rxjs';
+import { catchError, forkJoin, from, map, mergeMap, of, take, timeout, timer, toArray } from 'rxjs';
 import { LocalStorageService } from '../../services/local-storage.service';
 import { SystemService } from 'src/app/services/system.service';
 import { NbToastrService } from '@nebular/theme';
@@ -306,8 +306,15 @@ export class SwarmComponent implements OnInit, OnDestroy {
     this.rebuildColorLegend();
   }
 
+  // Swarm mismatch fix: miners are small ESP32 web servers (10 sockets, LRU purge). Refreshing every miner at
+  // once (2 requests each) made busy miners drop or delay answers, and a single failed poll marked the miner
+  // offline. Now: at most 4 miners at a time, one retry after a short pause, and a miner is only shown offline
+  // after 3 failed refreshes in a row (until then it keeps its last good reading).
+  private refreshFails = new Map<string, number>();
+  private static readonly OFFLINE_AFTER_FAILS = 3;
+
   public refreshList() {
-    if (this.scanning) {
+    if (this.scanning || this.isRefreshing) {
       return;
     }
 
@@ -317,14 +324,10 @@ export class SwarmComponent implements OnInit, OnDestroy {
 
     from(ips).pipe(
       mergeMap(ipAddr =>
-        forkJoin({
-          info: this.httpClient.get<any>(`http://${ipAddr}/api/system/info`).pipe(timeout(5000)),
-          asic: this.httpClient.get<any>(`http://${ipAddr}/api/system/asic`).pipe(
-            timeout(5000),
-            catchError(() => of(null))
-          )
-        }).pipe(
+        this.fetchMiner(ipAddr).pipe(
+          catchError(() => timer(700).pipe(mergeMap(() => this.fetchMiner(ipAddr)))),
           map(({ info, asic }) => {
+            this.refreshFails.delete(ipAddr);
             const existingDevice = this.swarm.find(axeOs => axeOs.IP === ipAddr);
             const supportsAsicApi = this.isValidAsicPayload(asic) || !!existingDevice?.supportsAsicApi;
             const merged = {
@@ -344,10 +347,13 @@ export class SwarmComponent implements OnInit, OnDestroy {
             merged["bestSessionDiff"] = this.convertBestDiffToNumber(merged["bestSessionDiff"]);
             return merged;
           }),
-          catchError(error => {
-            const errorMessage = error?.message || error?.statusText || error?.toString() || 'Unknown error';
-            this.toastrService.danger('Failed to get info from ' + ipAddr, errorMessage);
+          catchError(() => {
+            const fails = (this.refreshFails.get(ipAddr) || 0) + 1;
+            this.refreshFails.set(ipAddr, fails);
             const existingDevice = this.swarm.find(axeOs => axeOs.IP === ipAddr);
+            if (fails < SwarmComponent.OFFLINE_AFTER_FAILS && existingDevice && this.isOnline(existingDevice)) {
+              return of({ ...existingDevice, IP: ipAddr }); // keep the last good reading for now
+            }
             return of({
               ...existingDevice,
               IP: ipAddr,
@@ -365,12 +371,15 @@ export class SwarmComponent implements OnInit, OnDestroy {
             });
           })
         ),
-        128
+        4
       ),
       toArray()
     ).pipe(take(1)).subscribe({
       next: (result) => {
-        this.swarm = result.sort(this.sortByIp.bind(this));
+        // keep miners added (scan / manual) while this refresh was running
+        const got = new Set(result.map(r => r.IP));
+        const added = this.swarm.filter(a => !got.has(a.IP));
+        this.swarm = [...result, ...added].sort(this.sortByIp.bind(this));
         this.localStorageService.setObject(SWARM_DATA, this.swarm);
         this.calculateTotals();
         this.rebuildColorLegend();
@@ -380,6 +389,18 @@ export class SwarmComponent implements OnInit, OnDestroy {
         this.isRefreshing = false;
       }
     });
+  }
+
+  /** /info (6 s) and, only if it answered, /asic (4 s; optional) */
+  private fetchMiner(ipAddr: string) {
+    return this.httpClient.get<any>(`http://${ipAddr}/api/system/info`).pipe(
+      timeout(6000),
+      mergeMap(info => this.httpClient.get<any>(`http://${ipAddr}/api/system/asic`).pipe(
+        timeout(4000),
+        catchError(() => of(null)),
+        map(asic => ({ info, asic }))
+      ))
+    );
   }
 
   // ---------------- rc.2 (item 8): views, groups, device storage ----------------

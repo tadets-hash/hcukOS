@@ -1,3 +1,17 @@
+# hcukOS v2.0.0 (17 December 2026)
+
+hcukOS is a modified version of shufps/ESP-Miner-NerdQAxePlus (NerdOS) v1.1.3-rc.1, licensed under the GNU GPL v3,
+modified by HashChaserUK from 2 December 2026. Source: tag `v2.0.0` of https://github.com/tadets-hash/hcukOS.
+
+v2.0.0 = v2.0.0-rc.4 plus:
+- HashChaserUK board-labelled boot splash for the NerdQX and the NerdQAxe++ (`initscreen2`, baked with `tools/hcukos/bake_splash.py`).
+- Swarm refresh: at most 4 miners polled at a time, one retry, a miner only shows offline after 3 failed refreshes in a row
+  (fixes miners disagreeing about which peers are online); miners added during a refresh are kept.
+- Pool Swarms: smaller pool-host title (9.5 px).
+- Version string `hcukOS v2.0.0`.
+
+Earlier notes follow.
+
 # hcukOS v2.0.0-alpha.4: changes
 
 Branch `hashchaser-v2.0.0-alpha.1` on top of v2.0.0-alpha.3 (notes: `CHANGES-v2.0.0-alpha.3.md`).

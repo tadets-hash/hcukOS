@@ -1,3 +1,4 @@
+import { of } from 'rxjs';
 import { HttpClient, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -24,7 +25,8 @@ describe('SwarmComponent discovery', () => {
       new FormBuilder(), TestBed.inject(SystemService),
       jasmine.createSpyObj('NbToastrService', ['warning']),
       jasmine.createSpyObj('LoadingService', ['lockUIUntilComplete']),
-      storage, TestBed.inject(HttpClient)
+      storage, TestBed.inject(HttpClient),
+      jasmine.createSpyObj('HcService', { getSwarm: of(null), saveSwarm: of({}) })
     );
     // Keep scans offline and limited to a single test address.
     spyOn<any>(component, 'calculateIpRange').and.returnValue({ start: 0xc0000201, end: 0xc0000201 });
@@ -37,7 +39,7 @@ describe('SwarmComponent discovery', () => {
   });
 
   for (const path of ['automatic scan', 'manual addition']) {
-    function discover(info: any, asic: any = null, asicMissing = false) {
+    function discover(info: any, asic: any = null, asicMissing = false, expectAsic = true) {
       if (path === 'automatic scan') {
         component.scanNetwork();
       } else {
@@ -46,7 +48,13 @@ describe('SwarmComponent discovery', () => {
       }
       // Match the real SystemService request, including its history query parameters.
       httpMock.expectOne(req => req.url === `http://${ip}/api/system/info`).flush(info);
-      const request = httpMock.expectOne(`http://${ip}/api/system/asic`);
+      // hcukOS: the automatic scan asks /asic only after /info validated, so an invalid miner gets no /asic request.
+      const asicReqs = httpMock.match(`http://${ip}/api/system/asic`);
+      if (asicReqs.length === 0 && path === 'automatic scan' && expectAsic === false) {
+        return;
+      }
+      expect(asicReqs.length).toBe(1);
+      const request = asicReqs[0];
       if (asicMissing) {
         request.flush('Not found', { status: 404, statusText: 'Not Found' });
       } else {
@@ -73,7 +81,7 @@ describe('SwarmComponent discovery', () => {
       }
       for (const { name, info } of invalid) {
         it(`rejects ${name} even with valid ASIC enrichment`, () => {
-          discover(info, validAsic);
+          discover(info, validAsic, false, false);
           expect(component.swarm).toEqual([]);
           expect(storage.setObject.calls.allArgs().some(args => args[1].length > 0)).toBeFalse();
         });

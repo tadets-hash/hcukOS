@@ -14,6 +14,7 @@
 
 #include "psram_allocator.h"
 #include "global_state.h"
+#include "hashchaser/hc_v2fw.h"
 #include "nvs_config.h"
 #include "http_cors.h"
 #include "http_utils.h"
@@ -311,6 +312,7 @@ esp_err_t GET_system_info(httpd_req_t *req)
     doc["lastpingrtt"]        = get_last_ping_rtt();
     doc["recentpingloss"]     = get_recent_ping_loss();
     doc["shutdown"]           = POWER_MANAGEMENT_MODULE.isShutdown();
+    doc["paused"]             = hc::v2Paused();
     doc["duplicateHWNonces"]  = getDuplicateHWNonces();
 
     JsonObject stratum_obj = doc["stratum"].to<JsonObject>();

@@ -14,13 +14,14 @@
 #include <stdint.h>
 #include <string.h>
 #include <stddef.h>
+#include "hc_flashmap.h"
 
 namespace hc {
 
-static const uint32_t CFG_FLASH_A = 0xFCC000;
-static const uint32_t CFG_FLASH_B = 0xFD4000;
-static const uint32_t CFG_SLOT_SIZE = 0x8000;
-static const uint32_t CFG_FLASH_END = 0xFDC000;
+static const uint32_t CFG_FLASH_A = HC_CFG_A_BASE;
+static const uint32_t CFG_FLASH_B = HC_CFG_B_BASE;
+static const uint32_t CFG_SLOT_SIZE = HC_CFG_A_SIZE;
+static const uint32_t CFG_FLASH_END = HC_CFG_B_BASE + HC_CFG_B_SIZE;
 static const uint32_t CFG_MAGIC = 0x31474648; // "HFG1"
 static const uint32_t CFG_SECTOR = 0x1000;
 

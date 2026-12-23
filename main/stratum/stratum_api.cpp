@@ -7,7 +7,8 @@
 
 #include <cstddef>
 
-#include "stratum_api.h" // Assumes that types like StratumApiV1Message,
+#include "stratum_api.h"
+#include "stratum_hex.h" // Assumes that types like StratumApiV1Message,
                          // mining_notify, STRATUM_ID_SUBSCRIBE, etc., are defined here.
 #include "ArduinoJson.h"
 #include "psram_allocator.h"
@@ -54,16 +55,7 @@ uint8_t StratumApi::hex2val(char c)
 
 size_t StratumApi::hex2bin(const char *hex, uint8_t *bin, size_t bin_len)
 {
-    size_t len = 0;
-    while (*hex && len < bin_len) {
-        bin[len] = hex2val(*hex++) << 4;
-        if (!*hex) {
-            len++;
-            break;
-        }
-        bin[len++] |= hex2val(*hex++);
-    }
-    return len;
+    return stratum_hex::strictHex2Bin(hex, bin, bin_len);
 }
 
 void StratumApi::debugTx(const char *msg)
@@ -211,8 +203,29 @@ bool StratumApi::parseMethods(JsonDocument &doc, const char *method_str, Stratum
                 return false;
             }
         }
-        if (strlen(params[1].as<const char *>()) != HASH_SIZE * 2) {
-            ESP_LOGE(TAG, "invalid prevhash length");
+        const char *prevhash_str = params[1].as<const char *>();
+        const char *coinb1_str = params[2].as<const char *>();
+        const char *coinb2_str = params[3].as<const char *>();
+        const char *ver_str = params[5].as<const char *>();
+        const char *nbits_str = params[6].as<const char *>();
+        const char *ntime_str = params[7].as<const char *>();
+
+        if (!stratum_hex::isValidFixedHex(prevhash_str, HASH_SIZE * 2)) {
+            ESP_LOGE(TAG, "invalid prevhash hex");
+            return false;
+        }
+        if (!stratum_hex::isValidEvenHex(coinb1_str, false)) {
+            ESP_LOGE(TAG, "invalid coinbase1 hex (odd length or non-hex)");
+            return false;
+        }
+        if (!stratum_hex::isValidEvenHex(coinb2_str, false)) {
+            ESP_LOGE(TAG, "invalid coinbase2 hex (odd length or non-hex)");
+            return false;
+        }
+        if (!stratum_hex::isValidEvenHex(ver_str, false) || strlen(ver_str) > 8 ||
+            !stratum_hex::isValidEvenHex(nbits_str, false) || strlen(nbits_str) > 8 ||
+            !stratum_hex::isValidEvenHex(ntime_str, false) || strlen(ntime_str) > 8) {
+            ESP_LOGE(TAG, "invalid version/nbits/ntime hex");
             return false;
         }
 
@@ -223,10 +236,10 @@ bool StratumApi::parseMethods(JsonDocument &doc, const char *method_str, Stratum
         }
 
         new_work->job_id = strdup(params[0].as<const char *>());
-        hex2bin(params[1].as<const char *>(), new_work->_prev_block_hash, HASH_SIZE);
+        hex2bin(prevhash_str, new_work->_prev_block_hash, HASH_SIZE);
 
-        new_work->coinbase_1 = strdup(params[2].as<const char *>());
-        new_work->coinbase_2 = strdup(params[3].as<const char *>());
+        new_work->coinbase_1 = strdup(coinb1_str);
+        new_work->coinbase_2 = strdup(coinb2_str);
 
         JsonArray merkle_branch = params[4].as<JsonArray>();
         new_work->n_merkle_branches = merkle_branch.size();
@@ -239,7 +252,7 @@ bool StratumApi::parseMethods(JsonDocument &doc, const char *method_str, Stratum
 
         for (size_t i = 0; i < new_work->n_merkle_branches; i++) {
             const char *branch = merkle_branch[i].as<const char *>();
-            if (!branch || strlen(branch) != HASH_SIZE * 2) {
+            if (!stratum_hex::isValidFixedHex(branch, HASH_SIZE * 2)) {
                 ESP_LOGE(TAG, "invalid merkle branch %d", (int) i);
                 freeMiningNotify(new_work);
                 safe_free(new_work);
@@ -288,8 +301,8 @@ bool StratumApi::parseMethods(JsonDocument &doc, const char *method_str, Stratum
         }
 
         const char *extranonce_str = params[0].as<const char *>();
-        if (!extranonce_str) {
-            ESP_LOGE(TAG, "extranonce is null");
+        if (!stratum_hex::isValidEvenHex(extranonce_str, true)) {
+            ESP_LOGE(TAG, "invalid extranonce1 hex (null, odd length, or non-hex)");
             return false;
         }
         message->extranonce_str = strdup(extranonce_str);
@@ -351,8 +364,8 @@ bool StratumApi::parseSetupResponses(JsonDocument &doc, StratumApiV1Message *mes
         }
 
         const char *extranonce_str = result_arr[1].as<const char *>();
-        if (!extranonce_str) {
-            ESP_LOGE(TAG, "extranonce is null");
+        if (!stratum_hex::isValidEvenHex(extranonce_str, true)) {
+            ESP_LOGE(TAG, "invalid subscribe extranonce1 hex (null, odd length, or non-hex)");
             return false;
         }
         message->extranonce_str = strdup(extranonce_str);

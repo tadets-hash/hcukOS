@@ -4,6 +4,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "hc_flashmap.h"
 
 namespace hc {
 
@@ -14,9 +15,9 @@ static const uint32_t LOGO_FLASH_BASE = 0xFB7000;
 static const uint32_t LOGO_HOME_AREA = 0x5000;   // 5 sectors
 static const uint32_t LOGO_HEADER_AREA = 0x8000; // 8 sectors
 static const uint32_t LOGO_FLASH_END = LOGO_FLASH_BASE + LOGO_HOME_AREA + LOGO_HEADER_AREA; // 0xFC4000
-// v2.1: sidebar emblem in 8 unused sectors right after hc_hist (0xFCC000..0xFD4000), OTA-safe
-static const uint32_t LOGO_SIDEBAR_BASE = 0xFCC000;
-static const uint32_t LOGO_SIDEBAR_AREA = 0x8000;
+// v2.1.0-rc4: sidebar emblem moved to dedicated non-overlapping sectors (0xFDC000..0xFE4000)
+static const uint32_t LOGO_SIDEBAR_BASE = HC_SIDEBAR_BASE;
+static const uint32_t LOGO_SIDEBAR_AREA = HC_SIDEBAR_SIZE;
 static const uint32_t LOGO_SECTOR = 0x1000;
 static const uint32_t LOGO_HDR_SIZE = 48;
 static const uint32_t LOGO_MAGIC = 0x474C4348; // 'HCLG'

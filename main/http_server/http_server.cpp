@@ -147,7 +147,7 @@ esp_err_t start_rest_server(void * pvParameters)
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.uri_match_fn = httpd_uri_match_wildcard;
-    config.max_uri_handlers = 56; // HashChaser: +3 handlers
+    config.max_uri_handlers = 64; // HashChaser: +3 handlers
     config.lru_purge_enable = true;
     config.max_open_sockets = 10;
     config.stack_size = 12288;
@@ -295,6 +295,30 @@ esp_err_t start_rest_server(void * pvParameters)
         .user_ctx = NULL
     };
     httpd_register_uri_handler(http_server, &system_shutdown_options_uri);
+
+    httpd_uri_t system_pause_uri = {
+        .uri = "/api/system/pause", .method = HTTP_POST, .handler = POST_pause, .user_ctx = rest_context};
+    httpd_register_uri_handler(http_server, &system_pause_uri);
+
+    httpd_uri_t system_pause_options_uri = {
+        .uri = "/api/system/pause",
+        .method = HTTP_OPTIONS,
+        .handler = handle_options_request,
+        .user_ctx = NULL
+    };
+    httpd_register_uri_handler(http_server, &system_pause_options_uri);
+
+    httpd_uri_t system_resume_uri = {
+        .uri = "/api/system/resume", .method = HTTP_POST, .handler = POST_resume, .user_ctx = rest_context};
+    httpd_register_uri_handler(http_server, &system_resume_uri);
+
+    httpd_uri_t system_resume_options_uri = {
+        .uri = "/api/system/resume",
+        .method = HTTP_OPTIONS,
+        .handler = handle_options_request,
+        .user_ctx = NULL
+    };
+    httpd_register_uri_handler(http_server, &system_resume_options_uri);
 
     httpd_uri_t update_system_settings_uri = {
         .uri = "/api/system", .method = HTTP_PATCH, .handler = PATCH_update_settings, .user_ctx = rest_context};

@@ -77,7 +77,9 @@ void lcdAlertDismissRequest();                   // web "Dismiss": closes it on 
 bool lcdAlertDismissTake();                      // LVGL task
 
 // ------------------------------------------------------------- quiet hours (LCD)
-bool quietNow();            // updated by the service task every 5 s
+bool quietNow();            // updated by the service task every 5 s (false while OTA override is active)
+void quietOtaOverride(bool active); // v2.1.0-rc4: auto-wake LCD & suppress Quiet Hours during GitHub/manual OTA
+bool quietOtaActive();
 void quietToJson(JsonObject obj);
 bool quietFromJson(JsonObjectConst in);
 

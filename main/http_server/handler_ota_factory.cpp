@@ -12,6 +12,7 @@
 #include "esp_partition.h"
 
 #include "global_state.h"
+#include "hashchaser/hc_beta5.h"
 
 #include "guards.h"
 #include "http_cors.h"
@@ -493,7 +494,9 @@ void FactoryOTAUpdate::task()
             ESP_LOGE(TAG, "OTA update failed! Please check the log");
         }
 
-        // Mark not running so a new trigger can be accepted
+        // Mark not running so a new trigger can be accepted and release Quiet Hours override
+        m_active.store(false, std::memory_order_relaxed);
+        hc::quietOtaOverride(false);
         pthread_mutex_lock(&m_mutex);
         m_running = false;
         pthread_mutex_unlock(&m_mutex);
@@ -569,6 +572,7 @@ void FactoryOTAUpdate::resetProgress()
     pthread_mutex_lock(&m_mutex);
     m_fw_written = 0;
     m_www_written = 0;
+    m_www_recv = 0;
     m_step = OtaStep::IDLE;
     pthread_mutex_unlock(&m_mutex);
 }
@@ -640,6 +644,8 @@ bool FactoryOTAUpdate::trigger(const char *url, bool keep_config)
     m_update_url = copy;
     m_keep_config = keep_config;
     m_pending = true;
+    m_active.store(true, std::memory_order_relaxed);
+    hc::quietOtaOverride(true); // v2.1.0-rc4: auto-wake LCD from Quiet Hours sleep before OTA starts
 
     pthread_cond_signal(&m_cond);
     pthread_mutex_unlock(&m_mutex);

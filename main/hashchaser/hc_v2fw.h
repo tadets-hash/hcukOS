@@ -49,10 +49,13 @@ int v2LcdRotateSec();
 uint32_t v2PoolQrGen();           // changes when the pool QR link is saved
 void v2PoolQrCopy(char *buf, size_t len); // "" = not set
 
-// pause hashing (schedules)
-bool v2Paused();                  // ASICs are stopped by a pause schedule
-const char *v2PauseInfo();        // "" or "until 07:00"
+// pause hashing (schedules + Bitaxe-compatible /api/system/pause & /api/system/resume)
+bool v2Paused();                  // ASICs are stopped by a pause schedule or API pause
+bool v2ApiPaused();               // explicitly paused via POST /api/system/pause
+const char *v2PauseInfo();        // "" or "API paused" or "<name> until HH:MM"
 void v2PauseEvaluate(bool pauseActive, const char *name, int endMin); // service task, every 15 s
+bool v2ApiPause();                // returns true if newly paused, false if already paused
+bool v2ApiResume();               // returns true if restarting to resume, false if already running
 
 // LCD price screen (v2.0.0-alpha.2): one row per distinct coin that is being mined
 struct V2Coin {

@@ -1,6 +1,8 @@
 // hcukOS v2.0.0-alpha.1 - see hc_v2fw.h / hc_v2.h
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hc_v2fw.h"
+#include "hc_flashmap.h"
+#include "hc_pause.h"
 #include "hc_v2.h"
 
 #include <pthread.h>
@@ -226,8 +228,8 @@ static int64_t s_dayKey = -1;
 static uint32_t s_dayHour = 0;
 static double s_dayBest = 0;
 
-// v2.1: per-block winning hash & status stored in dedicated 4 KB flash sector 0xFD4000 (OTA-safe, keeps Hist2 <= 16 KB)
-static const uint32_t BLKMETA_FLASH = 0xFD4000;
+// v2.1.0-rc4: per-block winning hash & status moved to non-overlapping 4 KB sector 0xFE4000 (OTA-safe)
+static const uint32_t BLKMETA_FLASH = HC_BLKMETA_BASE;
 static const uint32_t BLKMETA_MAGIC = 0x314D4248; // 'HBM1'
 struct BlockMetaEnt {
     uint32_t ts;
@@ -255,17 +257,34 @@ struct WinCapture {
 };
 static WinCapture s_winCap[NUM_SLOTS]{};
 
+static bool readValidBmetaAt(uint32_t addr, BlockMetaStore &out)
+{
+    BlockMetaStore tmp{};
+    if (esp_flash_read(esp_flash_default_chip, &tmp, addr, sizeof(tmp)) != ESP_OK) return false;
+    if (tmp.magic != BLKMETA_MAGIC) return false;
+    uint32_t c = esp_rom_crc32_le(0, (const uint8_t *) tmp.ent, sizeof(tmp.ent));
+    if (c != tmp.crc) return false;
+    out = tmp;
+    return true;
+}
+
 static void bmetaLoad()
 {
     memset(&s_bmeta, 0, sizeof(s_bmeta));
     s_bmeta.magic = BLKMETA_MAGIC;
     if (!s_flashOk) return;
     BlockMetaStore tmp{};
-    if (esp_flash_read(esp_flash_default_chip, &tmp, BLKMETA_FLASH, sizeof(tmp)) != ESP_OK) return;
-    if (tmp.magic != BLKMETA_MAGIC) return;
-    uint32_t c = esp_rom_crc32_le(0, (const uint8_t *) tmp.ent, sizeof(tmp.ent));
-    if (c != tmp.crc) return;
-    s_bmeta = tmp;
+    if (readValidBmetaAt(BLKMETA_FLASH, tmp)) {
+        s_bmeta = tmp;
+        return;
+    }
+    // Safe one-way migration from legacy rc3 sector (0xFD4000) ONLY if magic + CRC32 match BLKMETA_MAGIC.
+    // Never erase or write 0xFD4000 (that sector belongs to CFG_FLASH_B).
+    if (readValidBmetaAt(HC_LEGACY_RC3_BLKMETA_BASE, tmp)) {
+        s_bmeta = tmp;
+        s_bmetaDirty = true; // flush cleanly to 0xFE4000 on next service tick
+        ESP_LOGI(TAG, "migrated legacy rc3 block metadata to 0x%06x", (unsigned) BLKMETA_FLASH);
+    }
 }
 
 static void bmetaFlush()
@@ -721,29 +740,50 @@ void v2BestToJson(JsonObject obj, uint32_t now)
 }
 
 // ================================================================== pause hashing
-static volatile bool s_paused = false;
-static char s_pauseInfo[40] = "";
-static int64_t s_pauseSinceUs = 0;
+static PauseState s_pauseState;
 
-bool v2Paused() { return s_paused; }
-const char *v2PauseInfo() { return s_pauseInfo; }
+bool v2Paused() { return s_pauseState.isPaused(); }
+bool v2ApiPaused() { return s_pauseState.apiPaused; }
+const char *v2PauseInfo() { return s_pauseState.info; }
+
+static void disconnectAllPoolsForPause()
+{
+    if (STRATUM_MANAGER) STRATUM_MANAGER->disconnectAll();
+}
+
+bool v2ApiPause()
+{
+    PauseAction act = s_pauseState.requestApiPause(esp_timer_get_time(), POWER_MANAGEMENT_MODULE.isShutdown());
+    if (act == PAUSE_ACT_SHUTDOWN) {
+        ESP_LOGW(TAG, "API pause requested: cutting ASIC power/clocks & disconnecting pools (Web UI & API stay alive)");
+        disconnectAllPoolsForPause();
+        POWER_MANAGEMENT_MODULE.shutdown();
+        return true;
+    }
+    return false;
+}
+
+bool v2ApiResume()
+{
+    PauseAction act = s_pauseState.requestApiResume(POWER_MANAGEMENT_MODULE.isShutdown());
+    if (act == PAUSE_ACT_RESTART) {
+        ESP_LOGW(TAG, "API resume requested: flushing state & restarting to cleanly restore ASICs and pools");
+        v2DoFlush();
+        Config::flushAndWait(2000);
+        return true;
+    }
+    return false;
+}
 
 void v2PauseEvaluate(bool pauseActive, const char *name, int endMin)
 {
-    if (pauseActive && !s_paused) {
-        if (POWER_MANAGEMENT_MODULE.isShutdown()) return; // already stopped by something else (overheat, power off)
-        snprintf(s_pauseInfo, sizeof(s_pauseInfo), "%.20s until %02d:%02d", name && name[0] ? name : "pause",
-                 (endMin / 60) % 24, endMin % 60);
+    PauseAction act = s_pauseState.evaluateSchedule(pauseActive, name, endMin, esp_timer_get_time(),
+                                                    POWER_MANAGEMENT_MODULE.isShutdown());
+    if (act == PAUSE_ACT_SHUTDOWN) {
         ESP_LOGW(TAG, "pause schedule '%s': stopping the ASICs (web UI and LCD stay on)", name ? name : "");
-        s_paused = true;
-        s_pauseSinceUs = esp_timer_get_time();
+        disconnectAllPoolsForPause();
         POWER_MANAGEMENT_MODULE.shutdown();
-        return;
-    }
-    if (!pauseActive && s_paused) {
-        // the ASIC power-up sequence only runs at boot: resume with a clean restart (settings and
-        // history are flushed first). Never sooner than 60 s after the pause began (boot-loop guard).
-        if (esp_timer_get_time() - s_pauseSinceUs < 60LL * 1000000LL) return;
+    } else if (act == PAUSE_ACT_RESTART) {
         ESP_LOGW(TAG, "pause schedule over: restarting to resume hashing");
         v2DoFlush();
         Config::flushAndWait(2000);

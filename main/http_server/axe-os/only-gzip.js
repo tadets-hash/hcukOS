@@ -3,24 +3,19 @@ const path = require('path');
 
 const directory = './dist/axe-os';
 
-fs.readdir(directory, (err, files) => {
-    if (err) throw err;
-
-    for (const file of files) {
-        const filePath = path.join(directory, file);
-
-        fs.stat(filePath, (err, stats) => {
-            if (err) throw err;
-
-            if (stats.isDirectory()) {
-                // NOP
-            } else if (!file.endsWith('.gz')) {
-                // If it's a file and doesn't end with .gz, unlink it
-                fs.unlink(filePath, (err) => {
-                    if (err) throw err;
-                    console.log(`Removed file: ${filePath}`);
-                });
+function pruneDir(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const filePath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+            pruneDir(filePath);
+        } else if (!entry.name.endsWith('.gz')) {
+            // Only remove uncompressed file if its precompressed .gz sibling exists (or top-level non-gz)
+            if (dir === directory || fs.existsSync(filePath + '.gz')) {
+                fs.unlinkSync(filePath);
+                console.log(`Removed file: ${filePath}`);
             }
-        });
+        }
     }
-});
+}
+
+pruneDir(directory);

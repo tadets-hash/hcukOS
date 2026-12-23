@@ -161,6 +161,7 @@ class StratumManager {
     int getNumConnectedPools();
 
     void reconnectAll();
+    void disconnectAll() { for (int i = 0; i < STRATUM_MAX_CONN; i++) disconnect(i); }
 
     virtual bool isDualPool() const { return false; }
 

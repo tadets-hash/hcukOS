@@ -17,7 +17,7 @@ import { Subject, takeUntil } from 'rxjs';
           <div class="hc-sb-menu">
             <ng-content select="nb-menu"></ng-content>
           </div>
-          <div class="hc-sb-emblem" *ngIf="emblemSrc"
+          <div [class]="'hc-sb-emblem hc-sb-size-' + emblemSize" *ngIf="emblemSrc"
                [style.justify-content]="emblemPos === 'center' ? 'center' : (emblemPos === 'right' ? 'flex-end' : 'flex-start')">
             <img [src]="emblemSrc" alt="" [style.opacity]="emblemOpacity / 100" />
           </div>
@@ -35,6 +35,7 @@ export class OneColumnLayoutComponent implements OnInit, OnDestroy {
   emblemSrc: string | null = null;
   emblemOpacity = 35;
   emblemPos: 'left' | 'center' | 'right' = 'left';
+  emblemSize: 'small' | 'medium' | 'large' = 'medium';
   private onEmblemEv = () => this.loadEmblem();
 
   constructor(
@@ -78,6 +79,7 @@ export class OneColumnLayoutComponent implements OnInit, OnDestroy {
         if (p?.sidebarEmblemPos === 'left' || p?.sidebarEmblemPos === 'center' || p?.sidebarEmblemPos === 'right') {
           this.emblemPos = p.sidebarEmblemPos;
         }
+        this.emblemSize = (p?.sidebarEmblemSize === 'small' || p?.sidebarEmblemSize === 'large') ? p.sidebarEmblemSize : 'medium';
       },
       error: () => {},
     });

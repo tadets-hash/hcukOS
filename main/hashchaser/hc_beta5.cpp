@@ -630,6 +630,11 @@ void histPrefsToJson(JsonObject obj)
     obj["lcdFollowTheme"] = Config::cfgGetBool("hc_lcd_thm", false);
     obj["sidebarEmblemOpacity"] = (int) Config::cfgGetU16("hc_sb_opa", 35);
     obj["sidebarEmblemPos"] = (sbp && sbp[0]) ? sbp : "left";
+    {
+        char *sbs = Config::cfgGetStrAlloc("hc_sb_size", "medium");
+        obj["sidebarEmblemSize"] = (sbs && (!strcmp(sbs, "small") || !strcmp(sbs, "large"))) ? sbs : "medium";
+        free(sbs);
+    }
     free(c);
     free(r);
     free(wt);
@@ -673,11 +678,19 @@ bool histPrefsFromJson(JsonObjectConst in)
         setIfChanged("hc_sb_pos", sbp, "left");
         any = true;
     }
+    {
+        const char *sbs = in["sidebarEmblemSize"] | (const char *) nullptr;
+        if (sbs && (!strcmp(sbs, "small") || !strcmp(sbs, "medium") || !strcmp(sbs, "large"))) {
+            setIfChanged("hc_sb_size", sbs, "medium");
+            any = true;
+        }
+    }
     return any;
 }
 
 // ================================================================== quiet hours
 static volatile bool s_quiet = false;
+static volatile bool s_quietOta = false;
 struct QuietCfg { bool en; uint8_t days; uint16_t start, end; bool wake; };
 static QuietCfg s_qcfg{false, 0x7f, 23 * 60, 7 * 60, true};
 static bool s_qWakeBest = false; // rc.4 (item 7): wake the LCD for a NEW ALL-TIME BEST during quiet hours (default off)
@@ -692,7 +705,9 @@ static void quietLoad()
     s_qWakeBest = Config::cfgGetBool("hc_qh_wb", false); // rc.4 (item 7)
 }
 
-bool quietNow() { return s_quiet; }
+void quietOtaOverride(bool active) { s_quietOta = active; }
+bool quietOtaActive() { return s_quietOta; }
+bool quietNow() { return s_quiet && !s_quietOta; }
 
 void quietToJson(JsonObject obj)
 {

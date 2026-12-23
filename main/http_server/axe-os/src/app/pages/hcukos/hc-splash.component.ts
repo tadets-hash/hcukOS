@@ -40,6 +40,7 @@ export class HcSplashComponent implements OnInit {
   sidebarKey = 0;
   sidebarOpacity = 35;
   sidebarPos: 'left' | 'center' | 'right' = 'left';
+  sidebarSize: 'small' | 'medium' | 'large' = 'medium';
   get sidebarSrc(): string { return '/api/v2/hc/logo/sidebar?k=' + this.sidebarKey; }
   restartRequired = false;
 
@@ -53,6 +54,7 @@ export class HcSplashComponent implements OnInit {
         this.lcdFollowTheme = !!p.lcdFollowTheme;
         if (typeof p.sidebarEmblemOpacity === 'number') this.sidebarOpacity = p.sidebarEmblemOpacity;
         if (p.sidebarEmblemPos === 'left' || p.sidebarEmblemPos === 'center' || p.sidebarEmblemPos === 'right') this.sidebarPos = p.sidebarEmblemPos;
+        if (p.sidebarEmblemSize === 'small' || p.sidebarEmblemSize === 'medium' || p.sidebarEmblemSize === 'large') this.sidebarSize = p.sidebarEmblemSize;
       },
       error: () => {},
     });
@@ -217,7 +219,7 @@ export class HcSplashComponent implements OnInit {
   }
 
   saveSidebarPrefs() {
-    this.hc.saveUiPrefs({ sidebarEmblemOpacity: this.sidebarOpacity, sidebarEmblemPos: this.sidebarPos } as any).subscribe({
+    this.hc.saveUiPrefs({ sidebarEmblemOpacity: this.sidebarOpacity, sidebarEmblemPos: this.sidebarPos, sidebarEmblemSize: this.sidebarSize } as any).subscribe({
       next: () => {
         window.dispatchEvent(new CustomEvent('hc-sidebar-emblem'));
         this.toastr.success('Sidebar emblem settings saved', 'Sidebar emblem');

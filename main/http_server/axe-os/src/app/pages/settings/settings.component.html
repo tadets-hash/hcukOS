@@ -140,7 +140,7 @@ Web-UI: {{ currentWebVersion }}<br/>
 
         <div class="progress-label">
           <ng-container *ngIf="otaProgress === 0">
-            {{ 'UPDATE.INITIALIZING' | translate }}
+            {{ (currentStep && currentStep !== 'UPDATE.STEP_IDLE' ? currentStep : 'UPDATE.INITIALIZING') | translate }}
           </ng-container>
           <ng-container *ngIf="otaProgress > 0 && otaProgress < 100">
             {{ (currentStep || 'STEP_UNKNOWN') | translate }}: {{ otaProgress }}%

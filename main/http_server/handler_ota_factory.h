@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include "esp_http_server.h"
 
 // --- Redirect context (per-client, no globals)
@@ -30,6 +31,7 @@ protected:
     pthread_mutex_t m_mutex;
     pthread_cond_t m_cond;
     bool m_running = false;
+    std::atomic<bool> m_active{false};
     bool m_pending = false;
     bool m_keep_config = true;
 
@@ -66,6 +68,7 @@ public:
 
     bool trigger(const char *url, bool keep_config);
     void getStatus(OtaStatus *out);
+    bool isActive() const { return m_active.load(std::memory_order_relaxed); }
 };
 
 esp_err_t POST_OTA_update_from_url(httpd_req_t *req);

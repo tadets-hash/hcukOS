@@ -24,9 +24,44 @@ static uint32_t area(int kind) { return logoAreaSize(kind); }
 static size_t maxLen(int kind) { return kind == LOGO_HOME ? LOGO_HOME_BYTES : (kind == LOGO_SIDEBAR ? LOGO_SIDEBAR_MAX : LOGO_HEADER_MAX); }
 static bool validKind(int kind) { return kind == LOGO_HOME || kind == LOGO_HEADER || kind == LOGO_SIDEBAR; }
 
+static bool s_sidebarMigChecked = false;
+
+static void maybeMigrateLegacySidebar()
+{
+    if (s_sidebarMigChecked || !splashSupported()) return;
+    s_sidebarMigChecked = true;
+    // If the new non-overlapping slot (0xFDC000) already has a valid sidebar emblem, do nothing.
+    LogoHdr cur{};
+    if (esp_flash_read(esp_flash_default_chip, &cur, LOGO_SIDEBAR_BASE, sizeof(cur)) == ESP_OK &&
+        cur.magic == LMAGIC && cur.version == 1 && cur.kind == LOGO_SIDEBAR &&
+        cur.len > 0 && cur.len <= LOGO_SIDEBAR_MAX) {
+        return;
+    }
+    // Check legacy rc3 address (0xFCC000) read-only: only migrate if magic, header AND payload CRC32 match!
+    // Never erase or write 0xFCC000 (that sector belongs to CFG_FLASH_A).
+    LogoHdr leg{};
+    if (esp_flash_read(esp_flash_default_chip, &leg, HC_LEGACY_RC3_SIDEBAR_BASE, sizeof(leg)) != ESP_OK) return;
+    if (leg.magic != LMAGIC || leg.version != 1 || leg.kind != LOGO_SIDEBAR ||
+        leg.len == 0 || leg.len > LOGO_SIDEBAR_MAX) {
+        return;
+    }
+    uint8_t *buf = (uint8_t *) heap_caps_malloc(leg.len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!buf) buf = (uint8_t *) heap_caps_malloc(leg.len, MALLOC_CAP_8BIT);
+    if (!buf) return;
+    bool ok = esp_flash_read(esp_flash_default_chip, buf, HC_LEGACY_RC3_SIDEBAR_BASE + HDR, leg.len) == ESP_OK;
+    if (ok && esp_rom_crc32_le(0, buf, leg.len) == leg.crc) {
+        leg.mime[sizeof(leg.mime) - 1] = 0;
+        if (logoSave(LOGO_SIDEBAR, buf, leg.len, leg.mime[0] ? leg.mime : "image/png", nullptr) == LOGO_SAVE_OK) {
+            ESP_LOGI(TAG, "migrated legacy rc3 sidebar emblem (%u bytes) to 0x%06x", (unsigned) leg.len, (unsigned) LOGO_SIDEBAR_BASE);
+        }
+    }
+    free(buf);
+}
+
 static bool readHdr(int kind, LogoHdr &h)
 {
     if (!validKind(kind) || !splashSupported()) return false;
+    if (kind == LOGO_SIDEBAR) maybeMigrateLegacySidebar();
     if (esp_flash_read(esp_flash_default_chip, &h, base(kind), sizeof(h)) != ESP_OK) return false;
     if (h.magic != LMAGIC || h.version != 1 || h.kind != (uint32_t) kind || h.len == 0 || h.len > maxLen(kind)) return false;
     if (kind == LOGO_HOME && h.len != LOGO_HOME_BYTES) return false;

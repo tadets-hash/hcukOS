@@ -473,7 +473,11 @@ bool DisplayDriver::enterState(UiState s, int64_t now)
         }
         enableLvglAnimations(false);
         safe_screen_change(m_ui->ui_PowerOffScreen, LV_SCR_LOAD_ANIM_NONE, 0, 0);
-        POWER_MANAGEMENT_MODULE.shutdown();
+        // v2.1.0-rc4: only call shutdown() if not already shut down (during GitHub OTA,
+        // the OTA task already holds POWER_MANAGEMENT_MODULE's lock while calling shutdown()).
+        if (!POWER_MANAGEMENT_MODULE.isShutdown()) {
+            POWER_MANAGEMENT_MODULE.shutdown();
+        }
         break;
     }
     return true;
@@ -865,7 +869,11 @@ void DisplayDriver::handleAutoOffAndOverlays()
                        (m_hcAlertType == hc::ALERT_TEST && hc::quietWakeOnBlock());
         alert = keepLit;
     }
-    if (m_isActiveOverlay || m_foundBlockOverlay || alert) {
+    if (FACTORY_OTA_UPDATER.isActive()) {
+        // v2.1.0-rc4: keep LCD cleanly awake during OTA (never sleep into Quiet Hours mid-flash)
+        m_lastKeypressTime = esp_timer_get_time();
+        displayTurnOn();
+    } else if (m_isActiveOverlay || m_foundBlockOverlay || alert) {
         displayTurnOn();
     } else if (quiet) {
         if (esp_timer_get_time() - m_lastKeypressTime > 30000000LL) displayTurnOff();

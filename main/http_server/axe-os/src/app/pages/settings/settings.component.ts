@@ -474,6 +474,10 @@ export class SettingsComponent implements OnInit, OnDestroy {
             this.sawRebooting = true;
             this.toastrService.success(this.translate.instant('TOAST.FIRMWARE_UPDATED'), this.translate.instant('TOAST.SUCCESS'));
             this.startRebootCheck();
+          } else if (status.step === 'error') {
+            this.stopUpdatePolling();
+            this.isOneClickUpdate = false;
+            this.toastrService.danger(this.translate.instant('TOAST.UPDATE_FAILED'), this.translate.instant('TOAST.ERROR'));
           }
         })
       )

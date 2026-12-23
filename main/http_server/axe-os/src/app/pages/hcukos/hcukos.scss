@@ -547,3 +547,92 @@ $hc-navy-2: #13294b;
 .hcb-st { background: rgba(211, 160, 73, 0.16); color: #e7c27a; border: 1px solid rgba(211, 160, 73, 0.4); border-radius: 4px; padding: .12rem .45rem; font-size: .74rem; cursor: pointer; font-weight: 600; }
 .hcb-st-ok { background: rgba(30, 208, 122, 0.16); color: #1ed07a; border-color: rgba(30, 208, 122, 0.45); }
 .hcb-st-orp { background: rgba(224, 72, 72, 0.16); color: #ff7a7a; border-color: rgba(224, 72, 72, 0.45); }
+
+// hcukOS v2.1.0-rc2: pool card footer - host / up / best on row 1, Ping / Share on its own aligned bottom row
+.hcd-pool-foot { display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: .2rem; margin-top: .5rem; padding-top: .4rem; }
+.hcd-pool-foot-main { display: flex; flex-wrap: nowrap; align-items: baseline; gap: .15rem .55rem; min-width: 0; overflow: hidden; white-space: nowrap; }
+.hcd-pool-foot-main > span { white-space: nowrap; flex: none; }
+.hcd-pool-foot-main > .hcd-host { flex: 0 1 auto; min-width: 0; }
+.hcd-pool-lat { display: flex; justify-content: flex-end; align-items: center; width: 100%; min-height: 1.05rem; line-height: 1.05rem; }
+.hcd-pool-lat .hc-pool-latency { margin-left: 0; }
+
+// hcukOS v2.1.0-rc2: Schedules - compact dark-navy controls (day pills, action buttons, checkboxes, sliders)
+:host ::ng-deep .hc-sched-cols,
+:host ::ng-deep .hc-profile {
+  .hc-days button[nbbutton],
+  button[nbbutton][status="basic"] {
+    background: #06183a !important;
+    border: 1px solid rgba(163, 178, 204, .38) !important;
+    color: #c9d4e6 !important;
+    border-radius: 6px !important;
+    font-weight: 700;
+    letter-spacing: .04em;
+    box-shadow: none !important;
+    text-transform: uppercase;
+  }
+  .hc-days button[nbbutton] { padding: .18rem .5rem !important; min-width: 2.6rem; font-size: .72rem !important; }
+  button[nbbutton][status="basic"] { padding: .2rem .6rem !important; font-size: .72rem !important; }
+  .hc-days button[nbbutton]:hover,
+  button[nbbutton][status="basic"]:hover:not([disabled]) {
+    border-color: rgba(242, 106, 27, .75) !important;
+    color: #f6f5f5 !important;
+    background: #0a2149 !important;
+  }
+  .hc-days button[nbbutton][status="warning"] {
+    background: rgba(242, 106, 27, .2) !important;
+    border-color: #f26a1b !important;
+    color: #ffb27a !important;
+    box-shadow: 0 0 6px rgba(242, 106, 27, .25) !important;
+  }
+  button[nbbutton][status="basic"][disabled] { opacity: .45; }
+
+  nb-checkbox .custom-checkbox {
+    width: 1rem !important;
+    height: 1rem !important;
+    border-radius: 3px !important;
+    background: #06183a !important;
+    border: 1px solid rgba(211, 160, 73, .7) !important;
+  }
+  nb-checkbox.status-basic .custom-checkbox.checked,
+  nb-checkbox .custom-checkbox.checked,
+  nb-checkbox .custom-checkbox.indeterminate {
+    background: #f26a1b !important;
+    border-color: #f26a1b !important;
+  }
+  nb-checkbox .custom-checkbox nb-icon,
+  nb-checkbox .custom-checkbox .custom-checkbox-icon {
+    color: #1a0c02 !important;
+    font-size: .8rem !important;
+  }
+  nb-checkbox:hover .custom-checkbox { border-color: #f26a1b !important; }
+
+  input.hc-range {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 1.1rem;
+    background: transparent;
+    accent-color: #f26a1b;
+    cursor: pointer;
+  }
+  input.hc-range::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 3px;
+    background: #16294a;
+    border: 1px solid rgba(163, 178, 204, .18);
+  }
+  input.hc-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    margin-top: -5px;
+    border-radius: 50%;
+    background: #f26a1b;
+    border: 2px solid #0b1f3f;
+    box-shadow: 0 0 5px rgba(242, 106, 27, .55);
+  }
+  input.hc-range::-moz-range-track { height: 4px; border-radius: 3px; background: #16294a; }
+  input.hc-range::-moz-range-progress { height: 4px; border-radius: 3px; background: #f26a1b; }
+  input.hc-range::-moz-range-thumb { width: 11px; height: 11px; border-radius: 50%; background: #f26a1b; border: 2px solid #0b1f3f; }
+  input.hc-range:disabled { opacity: .4; cursor: default; }
+}

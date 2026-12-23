@@ -235,9 +235,10 @@ export class HcSplashComponent implements OnInit {
       this.toastr.warning('Image must be 30 KB or smaller (got ' + Math.round(file.size / 1024) + ' KB)', 'Sidebar emblem');
       return;
     }
-    this.otpAuth.ensureOtp$('/api/v2/hc/logo/sidebar', 'Sidebar emblem', 'Upload custom sidebar emblem.').subscribe((res: EnsureOtpResult) => {
-      this.busy = true;
-      this.hc.uploadSidebarLogo(file, file.type || 'image/png', res.totp).subscribe({
+    this.busy = true;
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.uploadSidebarLogo(file, file.type || 'image/png', totp)),
+    ).subscribe({
         next: r => {
           this.busy = false;
           this.sidebarCustom = !!(r?.logos?.sidebarCustom ?? true);
@@ -247,13 +248,13 @@ export class HcSplashComponent implements OnInit {
         },
         error: e => { this.busy = false; this.toastr.danger(e?.error || e?.message || 'Upload failed', 'Error'); },
       });
-    });
   }
 
   removeSidebarEmblem() {
-    this.otpAuth.ensureOtp$('/api/v2/hc/logo/sidebar/reset', 'Sidebar emblem', 'Remove custom sidebar emblem.').subscribe((res: EnsureOtpResult) => {
-      this.busy = true;
-      this.hc.resetSidebarLogo(res.totp).subscribe({
+    this.busy = true;
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.resetSidebarLogo(totp)),
+    ).subscribe({
         next: () => {
           this.busy = false;
           this.sidebarCustom = false;
@@ -263,6 +264,5 @@ export class HcSplashComponent implements OnInit {
         },
         error: e => { this.busy = false; this.toastr.danger(e?.error || e?.message || 'Remove failed', 'Error'); },
       });
-    });
   }
 }

@@ -528,7 +528,8 @@ export class HomeComponent implements AfterViewChecked, OnInit, OnDestroy {
   public hasChipTemps: boolean = false;
   public isDualPool: boolean = false;
   /** hcukOS beta4: multi-pool manager running (hc-dashboard shows all pools) */
-  public hcActive = false;
+  /** rc2: start hidden-stock; <hc-dashboard> emits false only if the hcukOS status cannot be loaded */
+  public hcActive = true;
   private historyMinTimestampMs: number | null = null;
   // History drain rendering (to avoid "laggy" incremental build)
   private historyDrainRenderThrottleMs: number = HOME_CFG.historyDrain.renderThrottleMs;

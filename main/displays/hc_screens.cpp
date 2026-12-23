@@ -12,6 +12,11 @@
 #include "../utils.h"
 
 // palette sampled from hashchaseruk-banner.jpg (same values as the web theme)
+
+// rc2: last theme applied, so overlays created later (alerts, paused banner) get the same colours
+static char s_themeName[24] = "hcukos";
+static bool s_followTheme = false;
+
 #define C_NAVY lv_color_hex(0x031736)
 #define C_NAVY_DEEP lv_color_hex(0x021029)
 #define C_PANEL lv_color_hex(0x0B1F3F)
@@ -751,6 +756,7 @@ bool HcScreens::showAlert(const hc::AlertLcd &a, const char *headerRight)
         hideAlert();
         return false;
     }
+    applyTheme(s_themeName, s_followTheme); // rc2: new alert overlay follows the current LCD theme
     return true;
 }
 
@@ -1103,56 +1109,81 @@ void HcScreens::setPaused(bool paused, const char *info)
     char buf[80];
     snprintf(buf, sizeof(buf), "#f26a1b HASHING PAUSED#  %s", info ? info : "");
     if (m_pausedTxt) lv_label_set_text(m_pausedTxt, buf);
+    applyTheme(s_themeName, s_followTheme); // rc2: paused banner follows the current LCD theme
 }
 
 
 // v2.1: optional LCD theme sync (default off = Classic hcukOS colours)
-static void restyleTree(lv_obj_t *obj, lv_color_t bg, lv_color_t panel, lv_color_t panel2, lv_color_t accent, lv_color_t accent2)
+// rc2: objects are recognised by their *role* (root screen, panel, chip, corner tick, bar, deep-navy box),
+// never by their current colour, so switching between themes (and back to Classic) always works.
+// lv_obj_get_width/height return 0 on screens that are not the active one, so sizes come from the style.
+struct HcThemePal { lv_color_t bg, bgDeep, panel, panel2, accent, accent2, barBg; };
+
+static bool sameColor(lv_color_t a, lv_color_t b) { return a.full == b.full; }
+
+static bool isTick(lv_obj_t *o)
+{
+    return lv_obj_get_style_width(o, LV_PART_MAIN) == 8 && lv_obj_get_style_height(o, LV_PART_MAIN) == 2
+        && lv_obj_get_style_border_width(o, LV_PART_MAIN) == 0;
+}
+
+static void restyleTree(lv_obj_t *obj, const HcThemePal &t, bool alertRoot)
 {
     if (!obj) return;
-    lv_color_t curBg = lv_obj_get_style_bg_color(obj, LV_PART_MAIN);
-    lv_color_t curBdr = lv_obj_get_style_border_color(obj, LV_PART_MAIN);
-    // Match against known base screen / panel / accent colours by checking radius & size
-    lv_coord_t w = lv_obj_get_width(obj), h = lv_obj_get_height(obj);
-    if (w == 320 && h == 170) {
-        lv_obj_set_style_bg_color(obj, bg, LV_PART_MAIN);
-    } else if (lv_obj_get_style_border_width(obj, LV_PART_MAIN) == 1 && lv_obj_get_style_radius(obj, LV_PART_MAIN) == 6) {
-        lv_obj_set_style_bg_color(obj, panel, LV_PART_MAIN);
-        lv_obj_set_style_bg_grad_color(obj, panel2, LV_PART_MAIN);
-        // keep green/red status borders intact; restyle navy/gold/orange borders
-        if (curBdr.full != C_GREEN.full && curBdr.full != C_RED.full) {
-            lv_obj_set_style_border_color(obj, accent2, LV_PART_MAIN);
+    const bool root = lv_obj_get_parent(obj) == nullptr || alertRoot;
+    const lv_coord_t bw = lv_obj_get_style_border_width(obj, LV_PART_MAIN);
+    const lv_coord_t rad = lv_obj_get_style_radius(obj, LV_PART_MAIN);
+    if (root) {
+        // screen background (gradient top -> deep bottom, as in Classic)
+        lv_obj_set_style_bg_color(obj, t.bg, LV_PART_MAIN);
+        lv_obj_set_style_bg_grad_color(obj, t.bgDeep, LV_PART_MAIN);
+    } else if (bw == 1 && (rad == 6 || rad == 9)) {
+        // panels (radius 6) and chips (radius 9)
+        lv_obj_set_style_bg_color(obj, t.panel, LV_PART_MAIN);
+        lv_obj_set_style_bg_grad_color(obj, t.panel2, LV_PART_MAIN);
+        // keep green/red status borders and the orange alert borders intact; restyle navy/gold borders
+        lv_color_t curBdr = lv_obj_get_style_border_color(obj, LV_PART_MAIN);
+        if (!sameColor(curBdr, C_GREEN) && !sameColor(curBdr, C_RED) && !sameColor(curBdr, C_ORANGE)) {
+            lv_obj_set_style_border_color(obj, t.accent2, LV_PART_MAIN);
         }
-    } else if (w == 8 && h == 2) {
+    } else if (isTick(obj)) {
         // corner ticks on panels
-        lv_obj_set_style_bg_color(obj, accent, LV_PART_MAIN);
-    } else if (curBg.full == C_NAVY_DEEP.full) {
-        lv_obj_set_style_bg_color(obj, bg, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(obj, t.accent, LV_PART_MAIN);
+    } else if (lv_obj_check_type(obj, &lv_bar_class)) {
+        lv_obj_set_style_bg_color(obj, t.barBg, LV_PART_MAIN);
+    } else if (bw == 1 && rad == 8 && lv_obj_get_style_bg_opa(obj, LV_PART_MAIN) != LV_OPA_TRANSP) {
+        // deep-navy boxes (hashrate box on the big-logo screen)
+        lv_obj_set_style_bg_color(obj, t.bgDeep, LV_PART_MAIN);
     }
     uint32_t cnt = lv_obj_get_child_cnt(obj);
     for (uint32_t i = 0; i < cnt; i++) {
-        restyleTree(lv_obj_get_child(obj, i), bg, panel, panel2, accent, accent2);
+        restyleTree(lv_obj_get_child(obj, i), t, false);
     }
 }
 
 void HcScreens::applyTheme(const char *themeName, bool followWebTheme)
 {
-    lv_color_t bg = C_NAVY, pan = C_PANEL, pan2 = C_PANEL2, acc = C_ORANGE, acc2 = C_GOLD;
+    HcThemePal t = {C_NAVY, C_NAVY_DEEP, C_PANEL, C_PANEL2, C_ORANGE, C_GOLD, C_BAR_BG};
     if (followWebTheme && themeName && themeName[0]) {
         if (!strcmp(themeName, "hcukos-dark")) {
-            bg = lv_color_hex(0x070A10); pan = lv_color_hex(0x101622); pan2 = lv_color_hex(0x0B0F18);
-            acc = lv_color_hex(0xF26A1B); acc2 = lv_color_hex(0xD98A2B);
+            t = {lv_color_hex(0x070A10), lv_color_hex(0x04060A), lv_color_hex(0x101622), lv_color_hex(0x0B0F18),
+                 lv_color_hex(0xF26A1B), lv_color_hex(0xD98A2B), lv_color_hex(0x05070C)};
         } else if (!strcmp(themeName, "hcukos-cyber")) {
-            bg = lv_color_hex(0x080414); pan = lv_color_hex(0x130A26); pan2 = lv_color_hex(0x0D071B);
-            acc = lv_color_hex(0x00F0FF); acc2 = lv_color_hex(0xFF2A85);
+            t = {lv_color_hex(0x080414), lv_color_hex(0x04020A), lv_color_hex(0x130A26), lv_color_hex(0x0D071B),
+                 lv_color_hex(0x00F0FF), lv_color_hex(0xFF2A85), lv_color_hex(0x05020C)};
         } else if (!strcmp(themeName, "dark") || !strcmp(themeName, "gaia-dark")) {
-            bg = lv_color_hex(0x0D1117); pan = lv_color_hex(0x161B22); pan2 = lv_color_hex(0x11151C);
-            acc = lv_color_hex(0x2F81F7); acc2 = lv_color_hex(0x58A6FF);
+            t = {lv_color_hex(0x0D1117), lv_color_hex(0x080B0F), lv_color_hex(0x161B22), lv_color_hex(0x11151C),
+                 lv_color_hex(0x2F81F7), lv_color_hex(0x58A6FF), lv_color_hex(0x090C10)};
         } else if (!strcmp(themeName, "cosmic")) {
-            bg = lv_color_hex(0x1B1B38); pan = lv_color_hex(0x252547); pan2 = lv_color_hex(0x1F1F3D);
-            acc = lv_color_hex(0xA16EFF); acc2 = lv_color_hex(0x00D68F);
+            t = {lv_color_hex(0x1B1B38), lv_color_hex(0x12122A), lv_color_hex(0x252547), lv_color_hex(0x1F1F3D),
+                 lv_color_hex(0xA16EFF), lv_color_hex(0x00D68F), lv_color_hex(0x14142C)};
         }
+        // "hcukos" (Classic) and the light themes keep the Classic hcukOS colours
     }
-    lv_obj_t *all[] = {home, pools, temps, best, stats, price, logoHr, qr};
-    for (lv_obj_t *s : all) restyleTree(s, bg, pan, pan2, acc, acc2);
+    lv_obj_t *all[] = {home, pools, temps, best, stats, price, logoHr, qr, splash};
+    for (lv_obj_t *s : all) restyleTree(s, t, false);
+    if (m_alert) restyleTree(m_alert, t, true);
+    if (m_paused) restyleTree(m_paused, t, true);
+    snprintf(s_themeName, sizeof(s_themeName), "%s", themeName ? themeName : "hcukos");
+    s_followTheme = followWebTheme;
 }

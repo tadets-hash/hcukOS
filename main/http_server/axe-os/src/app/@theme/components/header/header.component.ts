@@ -4,6 +4,7 @@ import { NbDialogService, NbMediaBreakpointsService, NbMenuService, NbSidebarSer
 import { LayoutService } from '../../../@core/utils.ts';
 import { SystemService } from '../../../services/system.service';
 import { OtpAuthService } from '../../../services/otp-auth.service';
+import { HcService } from '../../../pages/hcukos/hc.service';
 import { TranslateService } from '@ngx-translate/core';
 import { map, switchMap, takeUntil } from 'rxjs/operators';
 import { Subject, Observable } from 'rxjs';
@@ -158,6 +159,8 @@ export class HeaderComponent implements OnInit, OnDestroy {
       if (!savedTheme) {
         this.saveThemeToLocalStorage(this.currentTheme);
       }
+      // rc2: keep the miner''s stored web theme in step with the theme this browser shows (LCD follows web theme)
+      this.hcService.saveUiPrefs({ webTheme: this.currentTheme }).subscribe({ error: () => {} });
     }, _err => {
       // Backend not responding, use fallback theme and try legacy logo scheme
       if (!savedTheme) {
@@ -169,9 +172,13 @@ export class HeaderComponent implements OnInit, OnDestroy {
     });
   }
 
+  private readonly hcService = inject(HcService);
+
   changeTheme(themeName: string) {
     // Trigger Nebular theme change; saving happens in onThemeChange() after bootstrapping
     this.themeService.changeTheme(themeName);
+    // rc2: store the chosen web theme on the miner so the LCD (LCD follows web theme) switches live and keeps it after reboot
+    this.hcService.saveUiPrefs({ webTheme: themeName }).subscribe({ error: () => {} });
     // Keep logo in sync (if bootstrapping is false this will be the effective update)
     this.updateLogo();
   }

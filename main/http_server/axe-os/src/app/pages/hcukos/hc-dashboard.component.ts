@@ -33,13 +33,29 @@ export class HcDashboardComponent implements OnInit, OnDestroy {
   mempoolBase = '';
   heightUrl(coin: string | undefined, height: number): string { return blockExplorerUrl(coin, height, this.mempoolBase); }
 
+  /** rc2: consecutive failed status polls (a single hiccup must not flash the stock dashboard) */
+  private statusFails = 0;
+
   ngOnInit(): void {
+    // rc2: render the last known dashboard straight away (no blank / stock flash on tab switch)
+    if (this.hc.lastStatus) {
+      this.status = this.hc.lastStatus;
+      this.active = true;
+      this.poolNrs = this.pools.map(p => p.pool);
+      for (const p of this.pools) this.poolNames[p.pool] = p.name || p.host || '';
+    }
+    if (this.hc.lastTemplates) this.templates = this.hc.lastTemplates;
     this.subs.push(this.hc.getMempoolBase().pipe(catchError(() => of(''))).subscribe(b => this.mempoolBase = b));
     this.subs.push(interval(5000).pipe(
       startWith(0),
       switchMap(() => this.hc.getStatus().pipe(catchError(() => of(null)))),
     ).subscribe(r => {
-      if (!r) return;
+      if (!r) {
+        // rc2: only fall back to the stock dashboard if nothing was ever loaded and polling keeps failing
+        if (!this.status && ++this.statusFails >= 3) this.activeChange.emit(false);
+        return;
+      }
+      this.statusFails = 0;
       const st = r.status;
       if (st?.busy && this.status?.pools) st.pools = this.status.pools; // manager busy: keep the last list
       this.status = st;

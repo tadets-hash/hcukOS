@@ -1,7 +1,7 @@
 // hcukOS - REST client for /api/v2/hc/*
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Observable, Subject, map } from 'rxjs';
+import { Observable, Subject, map, tap } from 'rxjs';
 
 /** v2.0.0-alpha.3: a settings write the device could not store is an ERROR (never a green "Saved"); forms keep their values. */
 export function persistedOrThrow<T>(): (src: Observable<T>) => Observable<T> {
@@ -193,7 +193,12 @@ export class HcService {
     return h;
   }
 
-  getStatus(): Observable<{ status: HcStatus }> { return this.http.get<any>('/api/v2/hc/status'); }
+  /** rc2: last good dashboard payloads, so <hc-dashboard> renders at once when switching back to Dashboard */
+  lastStatus?: HcStatus;
+  lastTemplates?: HcTemplate[];
+  getStatus(): Observable<{ status: HcStatus }> {
+    return this.http.get<any>('/api/v2/hc/status').pipe(tap(r => { if (r?.status) this.lastStatus = r.status; }));
+  }
   getPools(): Observable<{ enabled: boolean; recheckMin: number; slots: HcSlot[]; base: HcProfile; status: HcStatus }> {
     return this.http.get<any>('/api/v2/hc/pools');
   }
@@ -293,7 +298,9 @@ export class HcService {
   }
 
   // --- beta5
-  getTemplates(): Observable<{ templates: HcTemplate[] }> { return this.http.get<any>('/api/v2/hc/templates'); }
+  getTemplates(): Observable<{ templates: HcTemplate[] }> {
+    return this.http.get<any>('/api/v2/hc/templates').pipe(tap(r => { if (r?.templates) this.lastTemplates = r.templates; }));
+  }
   getAlerts(since = 0): Observable<HcAlerts> { return this.http.get<HcAlerts>(`/api/v2/hc/alerts?since=${since}`); }
   saveAlerts(body: Partial<HcAlertConfig> & { webhookUrl?: string }, totp?: string) {
     return this.http.post<any>('/api/v2/hc/alerts', body, { headers: this.headers(totp) }).pipe(persistedOrThrow());

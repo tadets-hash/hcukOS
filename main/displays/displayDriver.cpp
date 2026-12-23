@@ -626,7 +626,7 @@ void DisplayDriver::updateState(int64_t now, bool btn1Press, bool btn2Press, boo
                 m_hcSplAuto = false;
                 enterState(UiState::HcSplash, now);
             } else {
-                enterState(UiState::Mining, now);
+                enterState(m_hc ? UiState::HcStats : UiState::Mining, now);
             }
         }
         break;
@@ -647,20 +647,20 @@ void DisplayDriver::updateState(int64_t now, bool btn1Press, bool btn2Press, boo
         if (ledControl(btn1Press, btn2Press)) {
             break;
         }
-        if (btn1Press || hc::splashRuntimeCount() == 0) enterState(UiState::Mining, now);
+        if (btn1Press || hc::splashRuntimeCount() == 0) enterState(m_hc ? UiState::HcStats : UiState::Mining, now);
         break;
     case UiState::ShowQR:
         if (btn1Press || btn2Press) {
             // abort enrollment
             otp.disableEnrollment();
-            enterState(UiState::Mining, now);
+            enterState(m_hc ? UiState::HcStats : UiState::Mining, now);
         }
         break;
     case UiState::Identify:
         if (btn1Press || btn2Press || (uint32_t) ms >= m_identifyDuration_ms) {
             m_isActiveOverlay = false;
             displayTurnOn();
-            enterState(UiState::Mining, now);
+            enterState(m_hc ? UiState::HcStats : UiState::Mining, now);
         } else {
             // blink: 500ms on, 500ms off
             if ((ms / 500) % 2 == 0) {
@@ -858,11 +858,13 @@ void DisplayDriver::handleAutoOffAndOverlays()
     bool alert = m_hc && m_hc->alertShown();
     // hcukOS beta5: quiet hours switch the LCD off (a button press shows it for 30 s)
     bool quiet = hc::quietNow();
-    // rc.2: a latched NEW ALL-TIME BEST stays on screen but does not keep the LCD lit through quiet hours
-    if (alert && quiet && m_hcAlertType != hc::ALERT_POSSIBLE_BLOCK) alert = false;
-    // rc.4 (item 7): with "wake for a new highest difficulty share" on, the LCD stays lit while the latched
-    // NEW ALL-TIME BEST is shown (it ends at dismiss, like POSSIBLE BLOCK!)
-    if (alert && quiet && m_hcAlertType == hc::ALERT_BEST_ALL && hc::quietWakeOnBest()) alert = true;
+    // v2.1 fix: check wakeOnBlock / wakeOnBest BEFORE clearing alert (previously line 862 cleared alert=false before checking wakeOnBest)
+    if (alert && quiet) {
+        bool keepLit = (m_hcAlertType == hc::ALERT_POSSIBLE_BLOCK && hc::quietWakeOnBlock()) ||
+                       (m_hcAlertType == hc::ALERT_BEST_ALL && hc::quietWakeOnBest()) ||
+                       (m_hcAlertType == hc::ALERT_TEST && hc::quietWakeOnBlock());
+        alert = keepLit;
+    }
     if (m_isActiveOverlay || m_foundBlockOverlay || alert) {
         displayTurnOn();
     } else if (quiet) {
@@ -884,6 +886,7 @@ void DisplayDriver::hcAlertService(int64_t now)
         PThreadGuard lock(m_lvglMutex);
         m_hc->hideAlert();
         m_hcAlertUntilUs = 0;
+        if (dismiss && hc::quietNow()) m_lastKeypressTime = now - 31000000LL; // v2.1: return cleanly to Quiet Hours sleep
     }
     if (!m_hc->alertShown() && (m_hcAlertType || hc::lcdAlertShown())) {
         m_hcAlertType = 0;
@@ -1614,6 +1617,8 @@ void DisplayDriver::hcHoldService(int64_t now)
         snprintf(t, sizeof(t), "Connecting to WiFi...");
     } else if (!hc::lcdMiningStarted()) {
         snprintf(t, sizeof(t), "%s%s  Starting miner...", m_hcIp[0] ? "WiFi " : "WiFi OK", m_hcIp);
+    } else if (!hc::lcdIsHashing() && !hc::lcdBuildReady()) {
+        snprintf(t, sizeof(t), "%s%s  Waiting for hashrate...", m_hcIp[0] ? "WiFi " : "WiFi OK", m_hcIp);
     } else if (!hc::lcdBuildReady()) {
         snprintf(t, sizeof(t), "%s%s  Connecting to pools...", m_hcIp[0] ? "WiFi " : "WiFi OK", m_hcIp);
     } else {
@@ -1667,6 +1672,14 @@ void DisplayDriver::hcLvglService(int64_t now)
         if (!ok) return;
         m_hcSettingsUs = 0;
         m_hcDataNew = true; // apply the latest data right away
+        {
+            m_hcFollowTheme = hc::lcdFollowTheme();
+            hc::webThemeCopy(m_hcWebTheme, sizeof(m_hcWebTheme));
+            if (m_hcFollowTheme) {
+                PThreadGuard lock(m_lvglMutex);
+                m_hc->applyTheme(m_hcWebTheme, true);
+            }
+        }
         // switch to the branded screens once (v2: the stats screen): straight from the boot splash,
         // or from the stock mining screen (alpha.3 only tried at this very moment; a running
         // animation / overlay then left the stock screen up until a button press)
@@ -1696,6 +1709,17 @@ void DisplayDriver::hcLvglService(int64_t now)
         m_hcIdleSec = hc::splashIdleSeconds();
         m_hcLogoTile = hc::splashLogoTile();
         m_hcRotSec = hc::v2LcdRotate() ? hc::v2LcdRotateSec() : 0;
+        bool follow = hc::lcdFollowTheme();
+        char wt[24] = "hcukos";
+        hc::webThemeCopy(wt, sizeof(wt));
+        if (follow != m_hcFollowTheme || strcmp(wt, m_hcWebTheme) != 0) {
+            m_hcFollowTheme = follow;
+            strlcpy(m_hcWebTheme, wt, sizeof(m_hcWebTheme));
+            if (m_hc) {
+                PThreadGuard lock(m_lvglMutex);
+                m_hc->applyTheme(m_hcWebTheme, m_hcFollowTheme);
+            }
+        }
     }
     // v2: pool QR link (Settings): rebuilt when saved
     uint32_t qg = hc::v2PoolQrGen();
@@ -1774,6 +1798,7 @@ void DisplayDriver::hcLvglService(int64_t now)
 
 void DisplayDriver::updateHcScreens()
 {
+    if (SYSTEM_MODULE.getCurrentHashrate() > 0.1f) hc::lcdMarkHashing();
     // system task (small PSRAM stack): gathers data without the LVGL lock; the LVGL task applies
     // it. Nothing here touches LVGL objects.
     if (!m_hc || !STRATUM_MANAGER) return;

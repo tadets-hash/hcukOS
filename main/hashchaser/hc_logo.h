@@ -18,7 +18,8 @@ static const int LOGO_HOME_W = 104;
 static const int LOGO_HOME_H = 76;
 static const size_t LOGO_HOME_BYTES = (size_t) LOGO_HOME_W * LOGO_HOME_H * 2;
 static const size_t LOGO_HEADER_MAX = 30000;
-enum LogoKind { LOGO_HOME = 0, LOGO_HEADER = 1 };
+static const size_t LOGO_SIDEBAR_MAX = 30000;
+enum LogoKind { LOGO_HOME = 0, LOGO_HEADER = 1, LOGO_SIDEBAR = 2 };
 
 enum LogoSaveResult {
     LOGO_SAVE_OK = 0,

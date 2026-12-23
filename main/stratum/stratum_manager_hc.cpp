@@ -554,7 +554,10 @@ bool StratumManagerHC::poolsToJson(JsonArray arr)
             // beta5: connection uptime and the network difficulty of its jobs (block odds)
             o["uptimeS"] = hc::connUptimeS(ch);
             o["networkDifficulty"] = m_networkDifficulty[ch];
-            o["coin"] = hc::coinTickerForChannel(ch); // beta6: auto-detected / manual ticker ("?" = ambiguous)
+            o["coin"] = hc::coinTickerForChannel(ch);
+            // v2.1: per-pool live ping RTT and share response latency (ms)
+            o["pingMs"] = m_pingTasks[ch] ? m_pingTasks[ch]->get_last_ping_rtt() : 0.0;
+            o["shareMs"] = m_lastShareMs[ch]; // beta6: auto-detected / manual ticker ("?" = ambiguous)
             int64_t now = esp_timer_get_time();
             if (f.offline) {
                 int64_t next = f.lastProbeUs + m_recheckUs - now;

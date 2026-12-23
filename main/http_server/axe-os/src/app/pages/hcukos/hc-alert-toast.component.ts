@@ -1,145 +1,125 @@
-// hcukOS beta5 - web alert toast (every page): POSSIBLE BLOCK! (never "block found": the pool decides)
-// and NEW BEST (all time / 24 hours). Polls /api/v2/hc/alerts?since=<seq>. Layout per the approved
-// mockups web-possible-block.png / web-new-best.png.
+// hcukOS beta5 + v2.1 - floating toast + clickable latched LCD alert details modal (mounted once in PagesComponent)
 import { Component, OnDestroy, OnInit } from '@angular/core';
-import { Subscription, catchError, interval, of, startWith, switchMap, filter } from 'rxjs';
-import { HcAlert, HcService, formatUptime } from './hc.service';
-
-const SEEN_KEY = 'hcukos.alertsSeen';
-const SHOW_WINDOW_S = 10 * 60; // alerts older than this are not popped up on page load
+import { Subscription, interval, startWith, switchMap } from 'rxjs';
+import { HcAlert, HcService, formatDiff, formatTs, formatUptime } from './hc.service';
 
 @Component({
   selector: 'hc-alert-toast',
   template: `
-  <ng-container *ngIf="cur as a">
-    <div class="hca-backdrop" (click)="close()"></div>
-    <div class="hca-toast" [class.hca-best]="a.type !== 'possible_block'" role="alertdialog" aria-live="assertive">
-      <div class="hca-head">
-        <span class="hca-title">{{ title(a) }}</span>
-        <span class="hca-pill" *ngIf="a.type === 'best_all_time'">All time</span>
-        <span class="hca-pill" *ngIf="a.type === 'best_24h'">24 hours</span>
-        <button type="button" class="hca-close" (click)="close()" aria-label="Close">×</button>
-      </div>
-      <ng-container *ngIf="a.type === 'possible_block' || a.type === 'test'; else bestTpl">
-        <div class="hca-vals">
-          <div><div class="hca-v">{{ num(a.diff) }}<small>{{ unit(a.diff) }}</small></div><div class="hca-k">Share</div></div>
-          <div class="hca-gt">&gt;</div>
-          <div><div class="hca-v">{{ num(a.other) }}<small>{{ unit(a.other) }}</small></div><div class="hca-k">Network</div></div>
+    <div class="hca-wrap" *ngIf="shown as a" [class.hca-block]="a.type === 'possible_block'" (click)="close()">
+      <div class="hca-bar"></div>
+      <div class="hca-body">
+        <div class="hca-top">
+          <span class="hca-tag">{{ title(a) }}</span>
+          <span class="hca-x" title="Dismiss">×</span>
         </div>
+        <div class="hca-val">{{ formatDiff(a.diff) }}</div>
         <div class="hca-meta">
-          <span class="hca-coin">{{ a.coin || 'BTC' }}</span>
           <span *ngIf="a.poolName">{{ a.poolName }}</span>
-          <span>{{ host }}</span>
-          <span *ngIf="a.worker">{{ a.worker }}</span>
-          <span *ngIf="a.ts">{{ clock(a.ts) }}</span>
+          <span *ngIf="a.coin && a.coin !== '?'">· {{ a.coin }}</span>
+          <span *ngIf="a.worker">· {{ a.worker }}</span>
+          <span *ngIf="a.ts">· {{ formatTs(a.ts) }}</span>
+          <span *ngIf="a.uptimeS">· up {{ formatUptime(a.uptimeS) }}</span>
         </div>
-        <div class="hca-box">{{ a.type === 'test' ? 'test alert · nothing was found' : 'check pool to confirm' }}</div>
-      </ng-container>
-      <ng-template #bestTpl>
-        <div class="hca-vals hca-sep">
-          <div><div class="hca-v">{{ num(a.diff) }}<small>{{ unit(a.diff) }}</small></div><div class="hca-k">Difficulty</div></div>
-          <div></div>
-          <div><div class="hca-v hca-dim">{{ num(a.other) }}<small>{{ unit(a.other) }}</small></div><div class="hca-k">Previous best</div></div>
+        <div class="hca-sub" *ngIf="a.type === 'possible_block'">Share met the job network difficulty ({{ formatDiff(a.other) }})</div>
+        <div class="hca-sub" *ngIf="a.type !== 'possible_block' && a.other">Previous best {{ formatDiff(a.other) }}</div>
+        <div class="hca-actions" *ngIf="lcdLatched" (click)="$event.stopPropagation()">
+          <button type="button" class="hca-dismiss" (click)="dismissLcd(); close()">Dismiss on LCD</button>
         </div>
-        <div class="hca-meta">
-          <span *ngIf="a.worker">{{ a.worker }}</span>
-          <span *ngIf="a.poolName">{{ a.poolName }}</span>
-          <span>{{ host }}</span>
-        </div>
-        <div class="hca-box">session uptime {{ uptime(a.uptimeS) }}</div>
-      </ng-template>
-      <div class="hca-lcd" *ngIf="lcdLatched">
-        <span>LCD is holding “{{ lcdTitle }}”</span>
-        <button type="button" class="hca-dismiss" (click)="dismissLcd(); close()">Dismiss on LCD</button>
       </div>
-      <div class="hca-more" *ngIf="queue.length > 1">+{{ queue.length - 1 }} more alert{{ queue.length > 2 ? 's' : '' }}</div>
     </div>
-  </ng-container>
-  <!-- rc.2 (item 9): latched LCD alert without a web toast -> small chip with Dismiss -->
-  <div class="hca-chip" *ngIf="!cur && lcdLatched" role="status">
-    <span class="hca-chip-dot" [class.hca-chip-block]="lcdAlert === 'possible_block'"></span>
-    LCD: <b>{{ lcdTitle }}</b>
-    <button type="button" class="hca-dismiss" (click)="dismissLcd()">Dismiss</button>
-  </div>`,
+
+    <!-- v2.1: clickable LCD: New All-Time Best / Possible Block! chip opens detail modal before dismissing -->
+    <div class="hca-chip" *ngIf="!shown && lcdLatched" (click)="openLcdModal()" title="Click to view share details before dismissing">
+      <span class="hca-chip-dot" [class.hca-chip-block]="lcdAlert === 'possible_block'"></span>
+      <span>LCD: <b>{{ lcdTitle }}</b></span>
+      <span class="hca-chip-view">Details</span>
+    </div>
+
+    <div class="hca-modal-bg" *ngIf="lcdModalOpen && lcdLatched" (click)="lcdModalOpen = false">
+      <div class="hca-modal" [class.hca-modal-block]="lcdAlert === 'possible_block'" (click)="$event.stopPropagation()">
+        <div class="hca-modal-head">
+          <span>LCD: {{ lcdTitle }}</span>
+          <button type="button" class="hca-modal-x" (click)="lcdModalOpen = false">×</button>
+        </div>
+        <div class="hca-modal-val" *ngIf="lcdDetail?.diff">{{ formatDiff(lcdDetail!.diff) }}</div>
+        <div class="hca-modal-grid" *ngIf="lcdDetail as d; else noDetail">
+          <div class="hca-m-row"><span>Share value</span><b>{{ formatDiff(d.diff) }}</b></div>
+          <div class="hca-m-row"><span>Pool</span><b>{{ d.poolName || (d.pool ? 'Pool ' + d.pool : '—') }}<small *ngIf="d.coin && d.coin !== '?'"> · {{ d.coin }}</small></b></div>
+          <div class="hca-m-row"><span>Time</span><b>{{ d.ts ? formatTs(d.ts) : 'Clock not synced' }}</b></div>
+          <div class="hca-m-row" *ngIf="d.worker"><span>Worker</span><b>{{ d.worker }}</b></div>
+          <div class="hca-m-row" *ngIf="d.other && d.type !== 'possible_block'"><span>Previous best</span><b>{{ formatDiff(d.other) }}</b></div>
+          <div class="hca-m-row" *ngIf="d.other && d.type === 'possible_block'"><span>Network diff</span><b>{{ formatDiff(d.other) }}</b></div>
+        </div>
+        <ng-template #noDetail>
+          <div class="hca-modal-note">This alert is currently latched on the miner's LCD screen.</div>
+        </ng-template>
+        <div class="hca-modal-foot">
+          <button type="button" class="hca-btn-sec" (click)="lcdModalOpen = false">Close</button>
+          <button type="button" class="hca-dismiss" (click)="dismissLcd()">Dismiss on LCD</button>
+        </div>
+      </div>
+    </div>
+  `,
   styleUrls: ['./hcukos.scss'],
 })
 export class HcAlertToastComponent implements OnInit, OnDestroy {
-  queue: HcAlert[] = [];
-  host = typeof location !== 'undefined' ? location.hostname : '';
+  shown: HcAlert | null = null;
+  private queue: HcAlert[] = [];
   private seq = -1;
-  private seen = new Set<string>();
   private sub?: Subscription;
-  private hideTimer?: any;
+  private timer: any;
+  formatDiff = formatDiff;
+  formatTs = formatTs;
+  formatUptime = formatUptime;
 
-  constructor(private hc: HcService) {}
-
-  get cur(): HcAlert | undefined { return this.queue[0]; }
-
-  /** rc.2 (item 9): alert latched on the LCD (Possible Block! / New All-Time Best) until dismissed */
   lcdAlert = 'none';
+  lcdDetail: HcAlert | null = null;
+  lcdModalOpen = false;
   get lcdLatched(): boolean { return this.lcdAlert === 'possible_block' || this.lcdAlert === 'best_all_time'; }
   get lcdTitle(): string { return this.lcdAlert === 'possible_block' ? 'Possible Block!' : 'New All-Time Best'; }
+
+  openLcdModal() { this.lcdModalOpen = true; }
   dismissLcd() {
     this.lcdAlert = 'none';
+    this.lcdDetail = null;
+    this.lcdModalOpen = false;
     this.hc.dismissLcdAlert().subscribe({ error: () => {} });
   }
 
+  constructor(private hc: HcService) {}
+
   ngOnInit(): void {
-    try { (JSON.parse(localStorage.getItem(SEEN_KEY) || '[]') as string[]).forEach(k => this.seen.add(k)); } catch { /* ignore */ }
-    this.sub = interval(5000).pipe(
-      startWith(0),
-      filter(() => typeof document === 'undefined' || !document.hidden),
-      switchMap(() => this.hc.getAlerts(Math.max(0, this.seq)).pipe(catchError(() => of(null)))),
-    ).subscribe(r => {
-      if (!r) return;
-      this.lcdAlert = r.lcdAlert || 'none';
-      const first = this.seq < 0;
-      if (r.seq < this.seq) this.seq = -1; // device restarted: sequence starts again
-      const now = r.now || 0;
-      for (const a of r.alerts || []) {
-        const key = `${a.type}:${a.ts}:${a.diff}`;
-        if (this.seen.has(key) || this.queue.some(q => q.seq === a.seq)) continue;
-        // on page load only recent alerts pop up (needs the clock); later every new one does
-        if (first && !(now && a.ts && now - a.ts <= SHOW_WINDOW_S)) { this.markSeen(key); continue; }
-        if (!r.config?.web) { this.markSeen(key); continue; }
-        this.queue.push(a);
-      }
-      this.seq = r.seq;
-      this.queue.sort((x, y) => (y.type === 'possible_block' ? 1 : 0) - (x.type === 'possible_block' ? 1 : 0) || y.seq - x.seq);
-      this.arm();
+    this.sub = interval(5000).pipe(startWith(0), switchMap(() => this.hc.getAlerts(this.seq < 0 ? 0 : this.seq))).subscribe({
+      next: r => {
+        this.lcdAlert = r.lcdAlert || 'none';
+        this.lcdDetail = r.lcdAlertDetail || (this.lcdLatched ? this.lcdDetail : null);
+        if (!this.lcdLatched) this.lcdModalOpen = false;
+        if (this.seq < 0) { this.seq = r.seq || 0; return; }
+        if (r.seq > this.seq) this.seq = r.seq;
+        if (!r.config?.web) return;
+        for (const a of (r.alerts || [])) {
+          if (a.type === 'best_all_time' || a.type === 'possible_block') this.lcdDetail = a;
+          this.queue.push(a);
+        }
+        if (!this.shown) this.next();
+      },
+      error: () => {},
     });
   }
-  ngOnDestroy(): void { this.sub?.unsubscribe(); clearTimeout(this.hideTimer); }
-
-  private markSeen(key: string) {
-    this.seen.add(key);
-    const arr = Array.from(this.seen).slice(-40);
-    try { localStorage.setItem(SEEN_KEY, JSON.stringify(arr)); } catch { /* ignore */ }
-  }
-  /** new-best alerts close by themselves after 30 s, a possible block stays until closed */
-  private arm() {
-    clearTimeout(this.hideTimer);
-    const a = this.cur;
-    if (a && a.type !== 'possible_block') this.hideTimer = setTimeout(() => this.close(), 30000);
-  }
-  close() {
-    const a = this.queue.shift();
-    if (a) this.markSeen(`${a.type}:${a.ts}:${a.diff}`);
-    this.arm();
-  }
+  ngOnDestroy(): void { this.sub?.unsubscribe(); clearTimeout(this.timer); }
 
   title(a: HcAlert): string {
-    return a.type === 'possible_block' ? 'POSSIBLE BLOCK!' : a.type === 'test' ? 'TEST ALERT' : 'NEW BEST';
+    if (a.type === 'possible_block') return 'POSSIBLE BLOCK!';
+    if (a.type === 'best_all_time') return 'New All-Time Best';
+    if (a.type === 'best_24h') return 'New 24h Best';
+    return 'Test Alert';
   }
-  private split(d: number): [string, string] {
-    if (!d || d <= 0) return ['—', ''];
-    const u = ['', 'k', 'M', 'G', 'T', 'P', 'E'];
-    let i = 0;
-    while (d >= 1000 && i < u.length - 1) { d /= 1000; i++; }
-    return [d >= 10 ? d.toFixed(1) : d.toFixed(2), u[i]];
+  close() { clearTimeout(this.timer); this.shown = null; this.next(); }
+  private next() {
+    this.shown = this.queue.shift() || null;
+    if (!this.shown) return;
+    clearTimeout(this.timer);
+    if (this.shown.type !== 'possible_block') this.timer = setTimeout(() => this.close(), 15000);
   }
-  num(d: number) { return this.split(d)[0]; }
-  unit(d: number) { return this.split(d)[1]; }
-  clock(ts: number) { return new Date(ts * 1000).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }); }
-  uptime(s: number) { return formatUptime(s); }
 }

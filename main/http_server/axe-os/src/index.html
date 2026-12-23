@@ -8,8 +8,78 @@
   <link rel="icon" type="image/x-icon" href="favicon.ico">
   <!-- preload font -->
   <link rel="preload" href="/assets/open-sans-v40-latin-regular.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+  <!-- hcukOS v2.1: inline critical base dark CSS & SVG size guard (prevents old NerdOS flash and dropped-CSS giant SVGs) -->
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: #031736;
+      color: #f6f5f5;
+      font-family: 'Open Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    svg { max-width: 100%; }
+    nb-sidebar svg, nb-icon svg, .menu-icon svg, .sidebar-toggle svg {
+      max-width: 1.5rem;
+      max-height: 1.5rem;
+      width: 1.25rem;
+      height: 1.25rem;
+    }
+    .hc-boot-splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+      background: radial-gradient(circle at 50% 35%, #0d2650 0%, #031736 65%, #020e24 100%);
+      color: #f6f5f5;
+      z-index: 99999;
+      text-align: center;
+      padding: 1.5rem;
+    }
+    .hc-boot-brand {
+      font-size: 2rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: #f6f5f5;
+    }
+    .hc-boot-brand span { color: #f26a1b; }
+    .hc-boot-sub {
+      font-size: 0.85rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #d3a049;
+    }
+    .hc-boot-ring {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 3px solid rgba(211, 160, 73, 0.22);
+      border-top-color: #f26a1b;
+      animation: hcBootSpin 0.85s linear infinite;
+    }
+    @keyframes hcBootSpin { to { transform: rotate(360deg); } }
+  </style>
+  <script>
+    window.addEventListener('error', function(e) {
+      var el = e && e.target;
+      if (el && el.tagName === 'LINK' && el.rel === 'stylesheet' && !el.dataset.hcRetried) {
+        el.dataset.hcRetried = '1';
+        var href = el.href.split('?')[0];
+        setTimeout(function() { el.href = href + '?r=' + Date.now(); }, 350);
+      }
+    }, true);
+  </script>
 </head>
 <body>
-  <app-root></app-root>
+  <app-root>
+    <div class="hc-boot-splash" role="status" aria-live="polite">
+      <div class="hc-boot-brand">hcuk<span>OS</span></div>
+      <div class="hc-boot-ring"></div>
+      <div class="hc-boot-sub">Loading dashboard…</div>
+    </div>
+  </app-root>
 </body>
 </html>

@@ -18,7 +18,7 @@ void beta5Service(int tick, const int *effPermilleBySlot);
 void setChannelSlots(const volatile int *slots); // configured pool (slot) of every connection
 
 // ------------------------------------------------------------- templates (stratum manager task)
-void templateUpdate(int ch, const char *coinb1, const char *coinb2, int en1Len, int en2Len);
+void templateUpdate(int ch, const char *coinb1, const char *coinb2, int en1Len, int en2Len, const char *jobId = nullptr);
 void templateClear(int ch);
 void templatesToJson(JsonObject obj);
 // beta6: coin of a connection ("BTC", ..., "?" = ambiguous) and the smallest units per coin
@@ -27,6 +27,8 @@ uint64_t coinUnitsForChannel(int ch);
 uint8_t coinIdForChannel(int ch);   // v2: CoinId (COIN_UNKNOWN = "?")
 // v2: height and the miner's payout of the current job of a connection (false = no template)
 bool templateBlockInfo(int ch, uint32_t *height, uint64_t *payoutSat);
+// v2.1: height-offset fix — look up cached height/payout by winning share's job_id first
+bool templateBlockInfoForJob(int ch, const char *jobId, uint32_t *height, uint64_t *payoutSat);
 
 // ------------------------------------------------------------- connections
 void connEvent(int ch, bool connected);
@@ -58,7 +60,8 @@ struct AlertLcd {
 // latest alert for the LCD (false = none newer than `afterSeq`)
 bool alertLcdLatest(uint32_t afterSeq, AlertLcd &out);
 bool alertLcdWake(uint8_t type);
-bool quietWakeOnBest();                       // rc.4 (item 7)               // possible block wakes the LCD even in quiet hours
+bool quietWakeOnBest();
+bool quietWakeOnBlock();                       // rc.4 (item 7)               // possible block wakes the LCD even in quiet hours
 // rc.2 (item 9): POSSIBLE BLOCK! and NEW ALL-TIME BEST stay on the LCD until dismissed (button or web)
 inline bool alertLatches(uint8_t type) { return type == ALERT_POSSIBLE_BLOCK || type == ALERT_BEST_ALL; }
 // a new alert may replace the one on screen unless a latched one has a higher priority (block > all-time > rest)
@@ -80,7 +83,9 @@ bool quietFromJson(JsonObjectConst in);
 
 // ------------------------------------------------------------- chart history
 void histToJson(JsonObject obj, const char *range); // "1h" | "3h" | "24h" | "7d"
-void histPrefsToJson(JsonObject obj);               // chart legend chips + range (NVS config)
+void histPrefsToJson(JsonObject obj);
+bool lcdFollowTheme();
+void webThemeCopy(char *buf, size_t len);               // chart legend chips + range (NVS config)
 bool histPrefsFromJson(JsonObjectConst in);
 void memToJson(JsonObject obj);                     // heap / PSRAM / NVS budget
 

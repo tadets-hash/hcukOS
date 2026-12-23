@@ -90,6 +90,7 @@
       <div class="form-row">
         <label class="form-label"></label>
         <div class="form-control-wrapper"><nb-checkbox [(ngModel)]="lcdScreens">hcukOS LCD screens (off = stock NerdOS screens in hcukOS colours)</nb-checkbox></div>
+      <div class="form-control-wrapper" style="margin-top:.4rem"><nb-checkbox [(ngModel)]="lcdFollowTheme" (checkedChange)="saveLcdThemeSync($event)">LCD follows web theme (off = keep classic hcukOS colours)</nb-checkbox></div>
       </div>
       <div class="hc-hint" *ngIf="info?.lcd">
         LCD status: <b>{{ lcdStateText() }}</b><span *ngIf="info?.lcd?.failures"> · failed builds: {{ info?.lcd?.failures }}</span>
@@ -133,3 +134,38 @@
     </nb-card>
   </div>
 </div>
+
+
+<nb-card class="hc-card">
+  <nb-card-header class="hc-title">Sidebar emblem</nb-card-header>
+  <nb-card-body>
+    <p class="hc-hint" style="margin-top:0">
+      Upload a small custom emblem (PNG, JPEG, WebP or GIF, up to 30 KB) shown discreetly at the bottom of the web UI sidebar under the navigation menu.
+    </p>
+    <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:.75rem">
+      <div style="width:96px;height:64px;border:1px dashed #284573;border-radius:6px;display:flex;align-items:center;justify-content:center;background:#071a37;overflow:hidden">
+        <img *ngIf="sidebarCustom" [src]="sidebarSrc" alt="Sidebar emblem" [style.opacity]="sidebarOpacity / 100" style="max-width:88px;max-height:56px;object-fit:contain" />
+        <span *ngIf="!sidebarCustom" class="hc-hint" style="font-size:.75rem">None</span>
+      </div>
+      <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
+        <label class="hc-file-btn">
+          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" (change)="uploadSidebarEmblem($event)" [disabled]="busy || !info?.supported" />
+          <span>Upload emblem</span>
+        </label>
+        <button nbButton size="small" status="danger" outline *ngIf="sidebarCustom" [disabled]="busy" (click)="removeSidebarEmblem()">Remove</button>
+      </div>
+    </div>
+    <div class="hc-form-row" style="margin-bottom:.6rem;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap">
+      <label style="min-width:95px">Opacity: <b>{{ sidebarOpacity }}%</b></label>
+      <input type="range" min="5" max="100" step="5" [(ngModel)]="sidebarOpacity" (change)="saveSidebarPrefs()" style="width:180px;accent-color:#f26a1b" />
+    </div>
+    <div class="hc-form-row" style="display:flex;align-items:center;gap:.75rem;flex-wrap:wrap">
+      <label style="min-width:95px">Position:</label>
+      <nb-select size="small" [(selected)]="sidebarPos" (selectedChange)="saveSidebarPrefs()">
+        <nb-option value="left">Bottom Left (default)</nb-option>
+        <nb-option value="center">Bottom Centre</nb-option>
+        <nb-option value="right">Bottom Right</nb-option>
+      </nb-select>
+    </div>
+  </nb-card-body>
+</nb-card>

@@ -133,7 +133,7 @@ static esp_err_t sendLogo(httpd_req_t *req, int kind)
     size_t len = hc::logoLen(kind);
     if (!len) return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no custom logo");
     char mime[32] = "application/octet-stream";
-    if (kind == hc::LOGO_HEADER) hc::logoMime(kind, mime, sizeof(mime));
+    if (kind == hc::LOGO_HEADER || kind == hc::LOGO_SIDEBAR) hc::logoMime(kind, mime, sizeof(mime));
     httpd_resp_set_type(req, mime);
     httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
@@ -176,7 +176,7 @@ static esp_err_t receiveLogo(httpd_req_t *req, int kind)
         got += (size_t) r;
     }
     // a header logo must really be an image: check the magic bytes
-    if (kind == hc::LOGO_HEADER) {
+    if (kind == hc::LOGO_HEADER || kind == hc::LOGO_SIDEBAR) {
         bool png = len > 8 && !memcmp(buf, "\x89PNG", 4), jpg = len > 3 && buf[0] == 0xff && buf[1] == 0xd8,
              webp = len > 12 && !memcmp(buf, "RIFF", 4) && !memcmp(buf + 8, "WEBP", 4), gif = len > 6 && !memcmp(buf, "GIF8", 4);
         if (!png && !jpg && !webp && !gif) { heap_caps_free(buf); return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "not an image file"); }
@@ -219,6 +219,7 @@ esp_err_t GET_hc(httpd_req_t *req)
     }
 
     if (pathIs(p, "logo/header")) return sendLogo(req, hc::LOGO_HEADER);
+    if (pathIs(p, "logo/sidebar")) return sendLogo(req, hc::LOGO_SIDEBAR);
     if (pathIs(p, "logo/home.raw")) return sendLogo(req, hc::LOGO_HOME);
 
     if (pathIs(p, "status")) {
@@ -328,8 +329,10 @@ esp_err_t POST_hc(httpd_req_t *req)
         }
         if (pathIs(p, "logo/home")) return receiveLogo(req, hc::LOGO_HOME);
         if (pathIs(p, "logo/header")) return receiveLogo(req, hc::LOGO_HEADER);
-        if (pathIs(p, "logo/home/reset") || pathIs(p, "logo/header/reset")) {
-            bool ok = hc::logoDelete(pathIs(p, "logo/home/reset") ? hc::LOGO_HOME : hc::LOGO_HEADER);
+        if (pathIs(p, "logo/sidebar")) return receiveLogo(req, hc::LOGO_SIDEBAR);
+        if (pathIs(p, "logo/home/reset") || pathIs(p, "logo/header/reset") || pathIs(p, "logo/sidebar/reset")) {
+            int k = pathIs(p, "logo/home/reset") ? hc::LOGO_HOME : (pathIs(p, "logo/sidebar/reset") ? hc::LOGO_SIDEBAR : hc::LOGO_HEADER);
+            bool ok = hc::logoDelete(k);
             if (!ok) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "reset failed");
             resp["ok"] = true;
             hc::logoToJson(resp["logos"].to<JsonObject>());
@@ -379,6 +382,14 @@ esp_err_t POST_hc(httpd_req_t *req)
     }
     if (pathIs(p, "best/reset")) {
         hc::bestResetTop(); // alpha.3: Top Shares + session best only
+        resp["ok"] = true;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
+    }
+    if (pathIs(p, "best/clear-blocks")) {
+        // v2.1: separate Clear Blocks Found (does NOT wipe best shares)
+        hc::v2ClearBlocks();
+        hc::v2FlushAndWait(2500);
         resp["ok"] = true;
         httpd_resp_set_type(req, "application/json");
         return sendJsonResponse(req, resp);
@@ -442,6 +453,17 @@ esp_err_t POST_hc(httpd_req_t *req)
         Config::cfgSetStr("hc_swarm", out.c_str());
         if (!Config::flushAndWait(2000)) return sendNotPersisted(req, resp);
         resp["ok"] = true;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
+    }
+
+    if (pathIs(p, "best/block-status")) {
+        uint32_t bts = doc["ts"] | 0u;
+        uint32_t bh = doc["height"] | 0u;
+        const char *stStr = doc["status"] | "pending";
+        uint8_t st = !strcmp(stStr, "confirmed") ? 1 : (!strcmp(stStr, "orphaned") ? 2 : 0);
+        bool ok = hc::v2SetBlockStatus(bts, bh, st);
+        resp["ok"] = ok;
         httpd_resp_set_type(req, "application/json");
         return sendJsonResponse(req, resp);
     }

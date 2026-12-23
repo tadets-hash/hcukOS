@@ -24,6 +24,9 @@ void v2Share(int ch, int slot, double diff, double netDiff, uint32_t ts, uint16_
 uint32_t v2Tag(int ch);           // coin + pool host tag of a connection (ShareRec.rsv)
 void v2Reset(bool includeAllTime);
 void v2ResetTop(); // alpha.3: Top 100 only
+void v2ClearBlocks(); // v2.1: clear ONLY Blocks Found list + counters
+void v2CaptureWinningBlock(int ch, const char *jobId, const uint8_t hashBe[32]); // v2.1: exact job height + block hash
+bool v2SetBlockStatus(uint32_t ts, uint32_t height, uint8_t status); // v2.1: 0=pending,1=confirmed,2=orphaned
 void v2BestToJson(JsonObject obj, uint32_t now); // windows (24 h .. all time), top 100, blocks, hosts
 const char *v2HostName(uint8_t idx, char *buf, size_t len);
 // 30 days of hourly averages (hashrate GH/s, temperatures 0.1 degC)

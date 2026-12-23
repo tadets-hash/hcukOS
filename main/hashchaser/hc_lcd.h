@@ -22,6 +22,8 @@ bool lcdAppReady();                 // WiFi + web server up and mining started >
 // v2.0.0-alpha.4: the screens are built as soon as the web server is up and mining has run for
 // 5 s (alpha.3 waited for lcdAppReady, 15 s, and only from the stock mining screen); lcdAppReady()
 // still gates the flash reads of the running-LCD images in the service task.
+void lcdMarkHashing();              // v2.1: called once live hashrate > 0
+bool lcdIsHashing();
 bool lcdMiningStarted();
 bool lcdBuildReady();
 // true when the screens will be built this boot as far as the crash markers can tell (pure read,

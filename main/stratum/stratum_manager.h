@@ -46,6 +46,8 @@ class StratumManager {
     StratumApiV1Message m_stratum_api_v1_message;        ///< API message handler
     PoolMode m_poolmode;                                 // default FAILOVER
     uint64_t m_lastSubmitResponseTimestamp = 0;              ///< Timestamp of last submitted share response
+    int64_t m_lastSubmitUs[STRATUM_MAX_CONN]{};              ///< hcukOS v2.1: per-pool submit timestamp
+    float m_lastShareMs[STRATUM_MAX_CONN]{};                 ///< hcukOS v2.1: per-pool share response RTT (ms)
 
     StratumTaskBase *m_stratumTasks[STRATUM_MAX_CONN]{};                    ///< Primary and secondary Stratum tasks
     PingTask *m_pingTasks[STRATUM_MAX_CONN]{};
@@ -148,6 +150,8 @@ class StratumManager {
     // Submit shares to the active Stratum pool
     // version_rolled = full rolled version (base | rolled bits)
     // version_base   = original block template version
+    void recordShareResponse(int pool);
+    float getLastShareMs(int pool) const { int i = cidx(pool); return m_lastShareMs[i]; }
     void submitShare(int pool, const char *jobid, const char *extranonce_2, const uint32_t ntime, const uint32_t nonce,
                      const uint32_t version_rolled, const uint32_t version_base);
 

@@ -152,6 +152,8 @@ class DisplayDriver {
     int8_t m_hcCh[STRATUM_MAX_CONN] = {}; // v2: connection of each LCD pool row    // v2: "HASHING PAUSED" banner (LVGL task)
     int m_hcPricePage = 0;           // v2.0.0-alpha.2: page of the multi-coin price screen
     int m_hcRotSec = 10;             // v2: LCD rotation interval (0 = off)
+    bool m_hcFollowTheme = false;
+    char m_hcWebTheme[24] = "hcukos";
     volatile bool m_hcDataNew = false;
     char m_hcNames[6][24] = {};
     int64_t m_hcNamesUs = 0;

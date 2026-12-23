@@ -18,7 +18,10 @@ enum CoinId : uint8_t {
     COIN_AUTO = 0, // setting only: detect
     COIN_BTC = 1, COIN_BCH = 2, COIN_XEC = 3, COIN_DGB = 4, COIN_LCC = 5, COIN_PPC = 6, COIN_NMC = 7, COIN_AUR = 8,
     COIN_BC2 = 9, // rc.1 item 29: Bitcoin II (SHA-256); appended, ids are stored in NVS
-    COIN_COUNT = 10,
+    COIN_FB = 10, // v2.1: Fractal Bitcoin (SHA-256)
+    COIN_BCH2 = 11, // v2.1: Bitcoin Cash II / BCH2 (SHA-256)
+    COIN_5TRAT = 12, // v2.1: 5TRAT (SHA-256, no exchange price)
+    COIN_COUNT = 13,
     COIN_UNKNOWN = 255 // result only: ambiguous ("?")
 };
 enum CoinSrc : uint8_t { CSRC_NONE = 0, CSRC_MANUAL, CSRC_NAME, CSRC_ADDR, CSRC_CHAIN, CSRC_WITNESS };
@@ -35,6 +38,9 @@ inline const char *coinTicker(int id)
     case COIN_NMC: return "NMC";
     case COIN_AUR: return "AUR";
     case COIN_BC2: return "BC2";
+    case COIN_FB: return "FB";
+    case COIN_BCH2: return "BCH2";
+    case COIN_5TRAT: return "5TRAT";
     case COIN_AUTO: return "Auto";
     default: return "?";
     }
@@ -111,6 +117,10 @@ inline bool coinHasSub(const char *hay, const char *word)
 inline int coinFromLabel(const char *s)
 {
     if (!s || !s[0]) return COIN_AUTO;
+    // v2.1: 5TRAT, BCH2, FB checked before BCH / BTC so substrings never misclassify
+    if (coinHasSub(s, "5trat") || coinHasSub(s, "5tratum")) return COIN_5TRAT;
+    if (coinHasSub(s, "bch2") || coinHasSub(s, "bch-2") || coinHasSub(s, "bitcoincash2") || coinHasSub(s, "bitcoincashii") || coinHasSub(s, "bitcoin-cash-2") || coinHasSub(s, "bitcoin-cash-ii")) return COIN_BCH2;
+    if (coinHasSub(s, "fractal") || coinHasSub(s, "fracattack") || coinHasToken(s, "fb")) return COIN_FB;
     if (coinHasSub(s, "bitcoincash") || coinHasSub(s, "bitcoin-cash") || coinHasSub(s, "bitcoin cash") || coinHasToken(s, "bch") || coinHasToken(s, "bchn")) return COIN_BCH;
     if (coinHasSub(s, "litecoincash") || coinHasSub(s, "litecoin-cash") || coinHasToken(s, "lcc")) return COIN_LCC;
     if (coinHasSub(s, "ecash") || coinHasToken(s, "xec")) return COIN_XEC;

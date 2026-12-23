@@ -257,6 +257,7 @@ void StratumManager::dispatch(int pool, JsonDocument &doc)
     }
 
     case STRATUM_RESULT: {
+        recordShareResponse(pool);
         if (m_stratum_api_v1_message.response_success) {
             ESP_LOGI(tag, "message result accepted");
             acceptedShare(pool);
@@ -298,7 +299,19 @@ void StratumManager::submitShare(int pool, const char *jobid, const char *extran
         ESP_LOGE(m_tag, "selected pool not connected");
         return;
     }
+    m_lastSubmitUs[pool] = esp_timer_get_time();
     m_stratumTasks[pool]->submitShare(jobid, extranonce_2, ntime, nonce, version_rolled, version_base);
+}
+
+void StratumManager::recordShareResponse(int pool)
+{
+    if (pool < 0 || pool >= STRATUM_MAX_CONN) return;
+    int64_t t0 = m_lastSubmitUs[pool];
+    if (t0 <= 0) return;
+    int64_t dtUs = esp_timer_get_time() - t0;
+    if (dtUs > 0 && dtUs < 30000000LL) {
+        m_lastShareMs[pool] = (float) dtUs / 1000.0f;
+    }
 }
 
 // --- stratum config related; mutexed
@@ -514,7 +527,7 @@ void StratumManager::processCoinbase(int pool, const mining_notify *notify)
     if (pool < 0 || pool >= STRATUM_MAX_CONN || !m_extranonce1[pool]) return;
     // hcukOS beta5: dashboard block template (height, reward, tag, payout, OP_RETURN)
     hc::templateUpdate(pool, notify->coinbase_1, notify->coinbase_2, (int) (strlen(m_extranonce1[pool]) / 2),
-                       m_extranonce2_len[pool]);
+                       m_extranonce2_len[pool], notify->job_id);
     // SV2 pools use the hex-string overload via enqueueExtendedJob — skip V1 path
     if (m_stratumConfig[pool] && m_stratumConfig[pool]->isSV2()) return;
 

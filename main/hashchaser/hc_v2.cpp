@@ -10,6 +10,7 @@
 #include <time.h>
 
 #include "esp_flash.h"
+#include "esp_rom_crc.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -225,7 +226,80 @@ static int64_t s_dayKey = -1;
 static uint32_t s_dayHour = 0;
 static double s_dayBest = 0;
 
-struct PendingBlock { bool used; int ch; int slot; double diff, net; uint32_t ts, up; uint16_t worker; uint32_t tag; };
+// v2.1: per-block winning hash & status stored in dedicated 4 KB flash sector 0xFD4000 (OTA-safe, keeps Hist2 <= 16 KB)
+static const uint32_t BLKMETA_FLASH = 0xFD4000;
+static const uint32_t BLKMETA_MAGIC = 0x314D4248; // 'HBM1'
+struct BlockMetaEnt {
+    uint32_t ts;
+    uint32_t height;
+    uint8_t hash[32];
+    uint8_t hasHash;
+    uint8_t status; // 0 = pending/auto, 1 = confirmed, 2 = orphaned
+    uint8_t rsv[2];
+};
+struct BlockMetaStore {
+    uint32_t magic;
+    uint32_t crc;
+    BlockMetaEnt ent[BLOCKS_N];
+};
+static_assert(sizeof(BlockMetaStore) <= 4096, "BlockMetaStore fits in one 4KB sector");
+static BlockMetaStore s_bmeta{};
+static volatile bool s_bmetaDirty = false;
+
+struct WinCapture {
+    bool valid;
+    int64_t atUs;
+    uint32_t height;
+    uint64_t rewardSat;
+    uint8_t hash[32];
+};
+static WinCapture s_winCap[NUM_SLOTS]{};
+
+static void bmetaLoad()
+{
+    memset(&s_bmeta, 0, sizeof(s_bmeta));
+    s_bmeta.magic = BLKMETA_MAGIC;
+    if (!s_flashOk) return;
+    BlockMetaStore tmp{};
+    if (esp_flash_read(esp_flash_default_chip, &tmp, BLKMETA_FLASH, sizeof(tmp)) != ESP_OK) return;
+    if (tmp.magic != BLKMETA_MAGIC) return;
+    uint32_t c = esp_rom_crc32_le(0, (const uint8_t *) tmp.ent, sizeof(tmp.ent));
+    if (c != tmp.crc) return;
+    s_bmeta = tmp;
+}
+
+static void bmetaFlush()
+{
+    if (!s_bmetaDirty || !s_flashOk) return;
+    BlockMetaStore cp;
+    {
+        PThreadGuard g(s_mutex);
+        s_bmeta.magic = BLKMETA_MAGIC;
+        s_bmeta.crc = esp_rom_crc32_le(0, (const uint8_t *) s_bmeta.ent, sizeof(s_bmeta.ent));
+        cp = s_bmeta;
+        s_bmetaDirty = false;
+    }
+    if (esp_flash_erase_region(esp_flash_default_chip, BLKMETA_FLASH, 0x1000) == ESP_OK) {
+        esp_flash_write(esp_flash_default_chip, &cp, BLKMETA_FLASH, sizeof(cp));
+    }
+}
+
+void v2CaptureWinningBlock(int ch, const char *jobId, const uint8_t hashBe[32])
+{
+    if (ch < 0 || ch >= NUM_SLOTS) return;
+    uint32_t h = 0;
+    uint64_t sat = 0;
+    templateBlockInfoForJob(ch, jobId, &h, &sat);
+    PThreadGuard g(s_mutex);
+    s_winCap[ch].valid = true;
+    s_winCap[ch].atUs = esp_timer_get_time();
+    s_winCap[ch].height = h;
+    s_winCap[ch].rewardSat = sat;
+    if (hashBe) memcpy(s_winCap[ch].hash, hashBe, 32);
+    else memset(s_winCap[ch].hash, 0, 32);
+}
+
+struct PendingBlock { bool used; int ch; int slot; double diff, net; uint32_t ts, up; uint16_t worker; uint32_t tag; uint32_t height; uint64_t rewardSat; bool hasHash; uint8_t hash[32]; };
 static PendingBlock s_pending[4];
 
 static bool flashRead(uint32_t addr, void *dst, size_t len)
@@ -352,6 +426,7 @@ void v2Init()
     }
     s_h->reset();
     histLoad();
+    bmetaLoad();
     s_lastFlushUs = esp_timer_get_time();
 }
 
@@ -447,7 +522,14 @@ void v2Share(int ch, int slot, double diff, double netDiff, uint32_t ts, uint16_
     if (block) {
         for (auto &p : s_pending) {
             if (p.used) continue;
-            p = PendingBlock{true, c, slot, diff, netDiff, ts, up, worker, tag};
+            uint32_t capH = 0; uint64_t capSat = 0; bool capHash = false; uint8_t h32[32] = {};
+            if (s_winCap[c].valid && (esp_timer_get_time() - s_winCap[c].atUs) < 5000000LL) {
+                capH = s_winCap[c].height; capSat = s_winCap[c].rewardSat; capHash = true;
+                memcpy(h32, s_winCap[c].hash, 32);
+                s_winCap[c].valid = false;
+            }
+            p = PendingBlock{true, c, slot, diff, netDiff, ts, up, worker, tag, capH, capSat, capHash, {}};
+            if (capHash) memcpy(p.hash, h32, 32);
             break;
         }
     }
@@ -472,6 +554,36 @@ void v2ResetTop()
     s_h->resetTop();
     s_dirty = true;
     s_forceFlush = true;
+}
+
+void v2ClearBlocks()
+{
+    if (!s_h) return;
+    PThreadGuard g(s_mutex);
+    s_h->resetBlocks();
+    memset(s_bmeta.ent, 0, sizeof(s_bmeta.ent));
+    s_bmetaDirty = true;
+    s_dirty = true;
+    s_forceFlush = true;
+}
+
+bool v2SetBlockStatus(uint32_t ts, uint32_t height, uint8_t status)
+{
+    if (!s_h || status > 2) return false;
+    PThreadGuard g(s_mutex);
+    int n = s_h->blockCount();
+    for (int i = 0; i < n; i++) {
+        const BlockRec &b = s_h->blockAt(i);
+        if ((ts && b.ts == ts) || (!ts && height && b.height == height)) {
+            uint32_t slotIdx = (s_h->blockHead + BLOCKS_N * 2 - 1 - (uint32_t) i) % BLOCKS_N;
+            s_bmeta.ent[slotIdx].ts = b.ts;
+            s_bmeta.ent[slotIdx].height = b.height;
+            s_bmeta.ent[slotIdx].status = status;
+            s_bmetaDirty = true;
+            return true;
+        }
+    }
+    return false;
 }
 
 const char *v2HostName(uint8_t idx, char *buf, size_t len)
@@ -591,6 +703,18 @@ void v2BestToJson(JsonObject obj, uint32_t now)
         o["slot"] = b.slot != 0xff ? b.slot + 1 : 0;
         o["workerIdx"] = b.worker;
         tagJson(o, b.coin, b.host);
+        uint32_t slotIdx = (cp->blockHead + BLOCKS_N * 2 - 1 - (uint32_t) i) % BLOCKS_N;
+        const BlockMetaEnt &bm = s_bmeta.ent[slotIdx];
+        bool match = (bm.ts && bm.ts == b.ts) || (!bm.ts && bm.height && bm.height == b.height);
+        if (match && bm.hasHash) {
+            char hex[65];
+            for (int k = 0; k < 32; k++) snprintf(hex + 2 * k, 3, "%02x", bm.hash[k]);
+            o["blockHash"] = hex;
+        } else {
+            o["blockHash"] = "";
+        }
+        uint8_t st = match ? bm.status : 0;
+        o["status"] = st == 1 ? "confirmed" : (st == 2 ? "orphaned" : "pending");
     }
     obj["blockTotal"] = cp->blockTotal;
     free(cp);
@@ -772,6 +896,13 @@ static void priceTask(void *)
         uint32_t needGecko = 0;
         for (int k = 0; k < n; k++) {
             int coin = rows[k].coin;
+            if (coin == COIN_5TRAT) {
+                PThreadGuard g(s_priceMutex);
+                s_pe[coin].price = 0;
+                s_pe[coin].state = PS_NONE;
+                snprintf(s_pe[coin].key, sizeof(s_pe[coin].key), "%s", cur);
+                continue;
+            }
             {
                 PThreadGuard g(s_priceMutex);
                 PriceEnt &e = s_pe[coin];
@@ -907,15 +1038,25 @@ static void processPending()
         b.ch = (uint8_t) p.ch;
         b.coin = (uint8_t) (p.tag & 0xff);
         b.host = (uint8_t) ((p.tag >> 8) & 0xff);
-        uint32_t h = 0;
-        uint64_t sat = 0;
-        if (templateBlockInfo(p.ch, &h, &sat)) {
-            b.height = h;
-            b.rewardSat = sat;
+        // v2.1 height-offset fix: use exact job height & reward captured at share time (fallback to template only if 0)
+        if (p.height > 0) {
+            b.height = p.height;
+            b.rewardSat = p.rewardSat;
+        } else {
+            uint32_t h = 0; uint64_t sat = 0;
+            if (templateBlockInfo(p.ch, &h, &sat)) { b.height = h; b.rewardSat = sat; }
         }
         {
             PThreadGuard g(s_mutex);
+            uint32_t idx = s_h->blockHead % BLOCKS_N;
             s_h->blockAdd(b);
+            s_bmeta.ent[idx].ts = b.ts;
+            s_bmeta.ent[idx].height = b.height;
+            s_bmeta.ent[idx].hasHash = p.hasHash ? 1 : 0;
+            if (p.hasHash) memcpy(s_bmeta.ent[idx].hash, p.hash, 32);
+            else memset(s_bmeta.ent[idx].hash, 0, 32);
+            s_bmeta.ent[idx].status = 0;
+            s_bmetaDirty = true;
         }
         ESP_LOGW(TAG, "POSSIBLE BLOCK logged: share %.0f >= network %.0f, height %u", b.diff, b.netDiff, (unsigned) b.height);
         s_dirty = true;
@@ -933,6 +1074,7 @@ void v2Service(int tick)
     }
     int64_t now = esp_timer_get_time();
     int64_t since = now - s_lastFlushUs;
+    if (s_bmetaDirty) bmetaFlush();
     if (s_h && (s_forceFlush || (s_bestDirty && since > 5LL * 60LL * 1000000LL) ||
                 (s_dirty && since > 30LL * 60LL * 1000000LL)))
         v2DoFlush();

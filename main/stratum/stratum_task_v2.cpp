@@ -669,6 +669,8 @@ void StratumTaskV2::handleSubmitSharesSuccess(const uint8_t *payload, uint32_t l
             accepted_count = 1000;
         }
         for (uint32_t i = 0; i < accepted_count; i++) {
+            m_manager->recordShareResponse(m_index);
+
             m_manager->acceptedShare(m_index);
         }
         m_manager->m_lastSubmitResponseTimestamp = esp_timer_get_time();
@@ -682,6 +684,8 @@ void StratumTaskV2::handleSubmitSharesError(const uint8_t *payload, uint32_t len
     if (sv2_parse_submit_shares_error(payload, len, &channel_id, &seq_num,
                                        error_code, sizeof(error_code)) == 0) {
         ESP_LOGW(m_tag, "Share rejected: %s", error_code);
+        m_manager->recordShareResponse(m_index);
+
         m_manager->rejectedShare(m_index);
         m_manager->m_lastSubmitResponseTimestamp = esp_timer_get_time();
     }

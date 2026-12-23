@@ -507,3 +507,43 @@ $hc-navy-2: #13294b;
 .hcd-ft2-chips div { display: flex; justify-content: space-between; align-items: baseline; font-size: .7rem; color: #8aa0b8; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
 .hcd-ft2-chips b { font-size: .85rem; color: #f6f5f5; letter-spacing: .02em; }
 .hcd-ft2-chips b small { font-size: .55rem; color: $hc-gold-hi; margin-left: 1px; }
+
+
+// hcukOS v2.1 theme polish for hcukOS Dark & hcukOS Cyberpunk
+:host-context(.nb-theme-hcukos-dark) {
+  .hc-pool-card, .hc-stat-card, .hc-card {
+    background: linear-gradient(180deg, #111724 0%, #0b0f18 100%) !important;
+    border-color: #243045 !important;
+  }
+}
+:host-context(.nb-theme-hcukos-cyber) {
+  .hc-pool-card, .hc-stat-card, .hc-card {
+    background: linear-gradient(180deg, #160c2d 0%, #0d071b 100%) !important;
+    border-color: #3d2473 !important;
+    box-shadow: 0 0 12px rgba(0, 240, 255, 0.08);
+  }
+  .hc-pool-latency { color: #00f0ff; }
+}
+
+// hcukOS v2.1: pool card bottom-right latency footer & clickable LCD alert modal
+.hcd-pool-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .6rem; }
+.hc-pool-latency { margin-left: auto; font-variant-numeric: tabular-nums; font-size: .78rem; color: #d3a049; white-space: nowrap; }
+.hca-chip { cursor: pointer; transition: transform .12s ease, border-color .15s ease; }
+.hca-chip:hover { transform: translateY(-1px); border-color: #f26a1b; }
+.hca-chip-view { margin-left: .45rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: #d3a049; }
+.hca-modal-bg { position: fixed; inset: 0; background: rgba(2, 10, 26, 0.72); backdrop-filter: blur(4px); z-index: 10500; display: flex; align-items: center; justify-content: center; padding: 1rem; }
+.hca-modal { width: 100%; max-width: 400px; background: #0b1f3f; border: 1px solid #d3a049; border-radius: 10px; padding: 1rem 1.15rem; color: #f6f5f5; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55); }
+.hca-modal-block { border-color: #1ed07a; }
+.hca-modal-head { display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: .95rem; color: #e7c27a; margin-bottom: .6rem; }
+.hca-modal-x { background: none; border: 0; color: #a3b2cc; font-size: 1.35rem; line-height: 1; cursor: pointer; }
+.hca-modal-val { font-size: 1.65rem; font-weight: 800; color: #f26a1b; margin-bottom: .75rem; font-variant-numeric: tabular-nums; }
+.hca-modal-grid { display: flex; flex-direction: column; gap: .4rem; margin-bottom: .9rem; }
+.hca-m-row { display: flex; justify-content: space-between; gap: .75rem; font-size: .86rem; border-bottom: 1px solid rgba(163, 178, 204, 0.14); padding-bottom: .3rem; }
+.hca-m-row span { color: #a3b2cc; }
+.hca-modal-note { font-size: .86rem; color: #a3b2cc; margin-bottom: .9rem; }
+.hca-modal-foot { display: flex; justify-content: flex-end; gap: .5rem; }
+.hca-btn-sec { background: rgba(163, 178, 204, 0.15); color: #f6f5f5; border: 1px solid rgba(163, 178, 204, 0.25); border-radius: 5px; padding: .35rem .75rem; font-size: .82rem; cursor: pointer; }
+
+.hcb-st { background: rgba(211, 160, 73, 0.16); color: #e7c27a; border: 1px solid rgba(211, 160, 73, 0.4); border-radius: 4px; padding: .12rem .45rem; font-size: .74rem; cursor: pointer; font-weight: 600; }
+.hcb-st-ok { background: rgba(30, 208, 122, 0.16); color: #1ed07a; border-color: rgba(30, 208, 122, 0.45); }
+.hcb-st-orp { background: rgba(224, 72, 72, 0.16); color: #ff7a7a; border-color: rgba(224, 72, 72, 0.45); }

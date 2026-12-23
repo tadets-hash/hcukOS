@@ -228,6 +228,12 @@ struct Hist2 {
     }
 
     // ---- blocks found
+    void resetBlocks()
+    {
+        memset(blocks, 0, sizeof(blocks));
+        blockTotal = 0;
+        blockHead = 0;
+    }
     void blockAdd(const BlockRec &b)
     {
         blocks[blockHead] = b;

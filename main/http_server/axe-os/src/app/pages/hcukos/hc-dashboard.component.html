@@ -68,6 +68,7 @@
         <span *ngIf="p.offlineForS != null">offline {{ secs(p.offlineForS) }}</span>
         <span *ngIf="p.nextRecheckS != null">recheck in {{ secs(p.nextRecheckS) }}</span>
         <span *ngIf="p.bestDiff">best <b class="hcd-foot-best">{{ diff(p.bestDiff) }}</b></span>
+        <span class="hc-pool-latency" *ngIf="(p.pingMs && p.pingMs > 0) || (p.shareMs && p.shareMs > 0)" title="Ping RTT and share submit response latency">Ping {{ p.pingMs && p.pingMs > 0 ? (p.pingMs | number:'1.0-0') + ' ms' : '—' }} · Share {{ p.shareMs && p.shareMs > 0 ? (p.shareMs | number:'1.0-0') + ' ms' : '—' }}</span>
       </div>
     </div>
   </div>

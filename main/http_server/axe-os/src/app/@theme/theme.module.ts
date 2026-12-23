@@ -3,6 +3,8 @@ import { ModuleWithProviders, NgModule } from "@angular/core";
 import { CORPORATE_THEME } from "./styles/theme.corporate";
 import { GAIA_THEME } from "./styles/theme.gaia";
 import { HCUKOS_THEME } from "./styles/theme.hcukos";
+import { HCUKOS_DARK_THEME } from "./styles/theme.hcukos-dark";
+import { HCUKOS_CYBER_THEME } from "./styles/theme.hcukos-cyber";
 import {
     NbActionsModule,
     NbLayoutModule,
@@ -123,7 +125,7 @@ const PIPES = [
             {
               name: 'hcukos',
             },
-            [ CORPORATE_THEME, GAIA_THEME, HCUKOS_THEME ],
+            [ CORPORATE_THEME, GAIA_THEME, HCUKOS_THEME, HCUKOS_DARK_THEME, HCUKOS_CYBER_THEME ],
           ).providers || [],
         ],
       };

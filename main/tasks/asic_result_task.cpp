@@ -1,3 +1,5 @@
+#include "hashchaser/hc_v2.h"
+#include "hashchaser/hc_v2fw.h"
 #include <string.h>
 
 #include "esp_log.h"
@@ -93,8 +95,15 @@ void ASIC_result_task(void *pvParameters)
         // now we have the original job and can `or` the version
         asic_result.rolled_version |= job->version;
 
-        // check the nonce difficulty
-        double nonce_diff = test_nonce_value(job, asic_result.nonce, asic_result.rolled_version);
+        // check the nonce difficulty (hcukOS v2.1: also capture winning block hash & exact job height)
+        uint8_t hash_le[32];
+        double nonce_diff = test_nonce_value_hash(job, asic_result.nonce, asic_result.rolled_version, hash_le);
+        double job_net_diff = hc::netDiffFromBits(job->target);
+        if (job_net_diff > 0 && nonce_diff >= job_net_diff) {
+            uint8_t hash_be[32];
+            for (int bi = 0; bi < 32; bi++) hash_be[bi] = hash_le[31 - bi];
+            hc::v2CaptureWinningBlock(job->pool_id, job->jobid, hash_be);
+        }
 
         // get best known session diff
         char bestDiffString[16];

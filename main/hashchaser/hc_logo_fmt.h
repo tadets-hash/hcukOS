@@ -14,6 +14,9 @@ static const uint32_t LOGO_FLASH_BASE = 0xFB7000;
 static const uint32_t LOGO_HOME_AREA = 0x5000;   // 5 sectors
 static const uint32_t LOGO_HEADER_AREA = 0x8000; // 8 sectors
 static const uint32_t LOGO_FLASH_END = LOGO_FLASH_BASE + LOGO_HOME_AREA + LOGO_HEADER_AREA; // 0xFC4000
+// v2.1: sidebar emblem in 8 unused sectors right after hc_hist (0xFCC000..0xFD4000), OTA-safe
+static const uint32_t LOGO_SIDEBAR_BASE = 0xFCC000;
+static const uint32_t LOGO_SIDEBAR_AREA = 0x8000;
 static const uint32_t LOGO_SECTOR = 0x1000;
 static const uint32_t LOGO_HDR_SIZE = 48;
 static const uint32_t LOGO_MAGIC = 0x474C4348; // 'HCLG'
@@ -29,11 +32,13 @@ struct LogoHdr {
 };
 static_assert(sizeof(LogoHdr) == 48, "logo header size");
 
-inline uint32_t logoAreaBase(int kind) // kind 0 = home, 1 = header
+inline uint32_t logoAreaBase(int kind) // kind 0 = home, 1 = header, 2 = sidebar
 {
-    return kind == 0 ? LOGO_FLASH_BASE : LOGO_FLASH_BASE + LOGO_HOME_AREA;
+    if (kind == 0) return LOGO_FLASH_BASE;
+    if (kind == 2) return LOGO_SIDEBAR_BASE;
+    return LOGO_FLASH_BASE + LOGO_HOME_AREA;
 }
-inline uint32_t logoAreaSize(int kind) { return kind == 0 ? LOGO_HOME_AREA : LOGO_HEADER_AREA; }
+inline uint32_t logoAreaSize(int kind) { return kind == 0 ? LOGO_HOME_AREA : (kind == 2 ? LOGO_SIDEBAR_AREA : LOGO_HEADER_AREA); }
 
 // In-memory model of "erase + write payload + write header last + read-back CRC".
 // Used by logoSave on the device and by the host test (fake flash).
@@ -45,7 +50,7 @@ int logoCommitAndVerify(uint8_t *bounce, size_t bounceLen, const uint8_t *data, 
                         Erase erase, Write write, Read read)
 {
     if (!bounce || bounceLen < LOGO_HDR_SIZE || !data || !crc32) return -1;
-    if (kind != 0 && kind != 1) return -1;
+    if (kind != 0 && kind != 1 && kind != 2) return -1;
     const uint32_t area = logoAreaSize(kind);
     if (len == 0 || LOGO_HDR_SIZE + len > area) return -1;
     if (!erase(0, area)) return -2;

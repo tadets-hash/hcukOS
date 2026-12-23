@@ -30,7 +30,65 @@ export class HcBestComponent implements OnInit, OnDestroy {
 
   /** rc.2 (item 10): clickable block heights */
   mempoolBase = '';
-  heightUrl(coin: string | undefined, height: number): string { return blockExplorerUrl(coin, height, this.mempoolBase); }
+  heightUrl(coin: string | undefined, height: number, hash?: string): string { return blockExplorerUrl(coin, height, this.mempoolBase, hash); }
+  shortHash(h?: string): string { return h && h.length > 14 ? h.slice(0, 8) + '…' + h.slice(-6) : (h || '—'); }
+  private autoStatus = new Map<string, 'confirmed' | 'orphaned'>();
+  private verifiedKeys = new Set<string>();
+
+  blockStatus(b: HcBlock): 'pending' | 'confirmed' | 'orphaned' {
+    if (b.status === 'confirmed' || b.status === 'orphaned') return b.status;
+    const k = (b.blockHash || '') + ':' + b.height;
+    return this.autoStatus.get(k) || 'pending';
+  }
+
+  private verifyBlocksClientSide(blocks: HcBlock[]) {
+    for (const b of blocks) {
+      if (!b.blockHash || b.status === 'confirmed' || b.status === 'orphaned') continue;
+      const k = b.blockHash + ':' + b.height;
+      if (this.verifiedKeys.has(k)) continue;
+      const c = (b.coin || '').toUpperCase();
+      let url = '';
+      if (c === 'BTC') {
+        const base = (this.mempoolBase || '').trim().replace(/\/+$/, '') || 'https://mempool.space';
+        url = base + '/api/block/' + b.blockHash + '/status';
+      } else if (c === 'FB') {
+        url = 'https://mempool.fractalbitcoin.io/api/block/' + b.blockHash + '/status';
+      }
+      if (!url) continue;
+      this.verifiedKeys.add(k);
+      fetch(url).then(r => r.ok ? r.json() : null).then(d => {
+        if (d && typeof d.in_best_chain === 'boolean') {
+          this.autoStatus.set(k, d.in_best_chain ? 'confirmed' : 'orphaned');
+        }
+      }).catch(() => {});
+    }
+  }
+
+  cycleBlockStatus(b: HcBlock) {
+    const cur = this.blockStatus(b);
+    const next: 'pending' | 'confirmed' | 'orphaned' = cur === 'pending' ? 'confirmed' : (cur === 'confirmed' ? 'orphaned' : 'pending');
+    this.otpAuth.ensureOtp$('/api/v2/hc/best/block-status', 'Block status', 'Save manual block status override.').subscribe((res: EnsureOtpResult) => {
+      this.hc.setBlockStatus(b.ts, b.height, next, res.totp).subscribe({
+        next: () => { b.status = next; this.toastr.success('Block status set to ' + next, 'Blocks found'); },
+        error: e => this.toastr.danger(e?.error || e?.message || 'Failed to save status', 'Error'),
+      });
+    });
+  }
+
+  clearBlocksFound() {
+    this.askYes.ask('Clear Blocks Found', 'This clears ONLY the Blocks Found list and counter. Your Best Shares, Top 100, and daily history are NOT affected.', true).subscribe(yes => {
+      if (!yes) return;
+      this.otpAuth.ensureOtp$('/api/v2/hc/best/clear-blocks', 'Clear Blocks Found', 'Enter TOTP to clear the Blocks Found list.').subscribe((res: EnsureOtpResult) => {
+        this.hc.clearBlocksFound(res.totp).subscribe({
+          next: () => {
+            if (this.best?.v2) { this.best.v2.blocks = []; this.best.v2.blockTotal = 0; }
+            this.toastr.success('Blocks Found list cleared', 'Blocks found');
+          },
+          error: e => this.toastr.danger(e?.error || e?.message || 'Failed to clear blocks', 'Error'),
+        });
+      });
+    });
+  }
 
   ngOnInit(): void {
     this.hc.getMempoolBase().subscribe({ next: b => this.mempoolBase = b, error: () => {} });
@@ -38,7 +96,7 @@ export class HcBestComponent implements OnInit, OnDestroy {
     // item 28: the CSV export carries the miner's hostname
     this.hc.getV2().subscribe({ next: v => this.minerHost = String(v?.hostname || v?.hostnamePreview || v?.minerNameClean || ''), error: () => {} });
     this.sub = interval(15000).pipe(startWith(0), switchMap(() => this.hc.getBest())).subscribe({
-      next: b => this.best = b,
+      next: b => { this.best = b; if (b?.v2?.blocks?.length) this.verifyBlocksClientSide(b.v2.blocks); },
       error: e => this.toastr.danger('Could not load best shares: ' + e.message, 'Error'),
     });
     this.sub2 = interval(15000).pipe(startWith(0), switchMap(() => this.hc.getStatus())).subscribe({

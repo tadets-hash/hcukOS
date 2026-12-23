@@ -50,17 +50,24 @@ export function maskDonationUser(user: string): string {
 
 /** rc.2 (item 10): block explorer link for a height. BTC: the custom Mempool URL from Settings (Misc) when set,
  *  else mempool.space; BCH / XEC / DGB: a public explorer; other coins: no link (empty string) */
-export function blockExplorerUrl(coin: string | undefined, height: number | undefined, mempoolBase?: string): string {
-  if (!height || height <= 0) return '';
+export function blockExplorerUrl(coin: string | undefined, height: number | undefined, mempoolBase?: string, blockHash?: string): string {
+  const h = (blockHash || '').trim();
+  if (!h && (!height || height <= 0)) return '';
   const c = (coin || '').toUpperCase();
+  const ref = h || String(height);
   if (c === 'BTC' || c === '' || c === '?') {
     const base = (mempoolBase || '').trim().replace(/\/+$/, '') || 'https://mempool.space';
-    return /^https?:\/\//i.test(base) ? base + '/block/' + height : 'https://mempool.space/block/' + height;
+    return /^https?:\/\//i.test(base) ? base + '/block/' + ref : 'https://mempool.space/block/' + ref;
   }
-  if (c === 'BCH') return 'https://blockchair.com/bitcoin-cash/block/' + height;
-  if (c === 'XEC') return 'https://explorer.e.cash/block-height/' + height;
-  if (c === 'DGB') return 'https://chainz.cryptoid.info/dgb/block.dws?' + height + '.htm';
-  if (c === 'AUR') return 'https://chainz.cryptoid.info/aur/block.dws?' + height + '.htm'; // rc.3 (item 12)
+  if (c === 'BCH') return 'https://blockchair.com/bitcoin-cash/block/' + ref;
+  if (c === 'XEC') return h ? ('https://explorer.e.cash/block/' + h) : ('https://explorer.e.cash/block-height/' + height);
+  if (c === 'BC2') return 'https://bitcoinii.ddns.net/block/' + ref;
+  if (c === 'PPC') return 'https://chainz.cryptoid.info/ppc/block.dws?' + ref + '.htm';
+  if (c === 'DGB') return 'https://chainz.cryptoid.info/dgb/block.dws?' + ref + '.htm';
+  if (c === 'BCH2') return 'https://bch2.org/explorer/block/' + ref;
+  if (c === 'FB') return 'https://mempool.fractalbitcoin.io/block/' + ref;
+  if (c === '5TRAT') return 'https://explorer.5trat.com/block/' + ref;
+  if (c === 'AUR') return 'https://chainz.cryptoid.info/aur/block.dws?' + ref + '.htm';
   return '';
 }
 
@@ -69,6 +76,7 @@ export interface HcProfile {
   percent: number[]; poolOn: boolean[];
 }
 export interface HcPoolStatus {
+  pingMs?: number; shareMs?: number;
   pool: number; connection: number; status: 'idle' | 'connecting' | 'online' | 'on_backup' | 'offline' | 'redistributed';
   statusCode: number; presetPermille: number; effectivePermille: number; gh: number;
   onBackup?: boolean; endpointPool?: number; endpointBackup?: boolean; host?: string; connected?: boolean;
@@ -123,6 +131,7 @@ export interface HcShare {
 }
 /** v2: long history (raw flash): windows 7..365 days, top 100, blocks found */
 export interface HcBlock {
+  blockHash?: string; status?: 'pending' | 'confirmed' | 'orphaned';
   diff: number; netDiff: number; ts: number; height: number; rewardSat: number; unitsPerCoin: number; uptimeS: number;
   slot: number; workerIdx: number; coin: string; host: string;
 }
@@ -164,14 +173,14 @@ export interface HcAlertConfig {
 }
 export interface HcAlerts { config: HcAlertConfig; seq: number; alerts: HcAlert[]; now: number;
   /** rc.2 (item 9): alert latched on the LCD ('possible_block' | 'best_all_time' | ... | 'none') */
-  lcdAlert?: string; lcdAlertSeq?: number; }
+  lcdAlert?: string; lcdAlertSeq?: number; lcdAlertDetail?: HcAlert; }
 /** beta5: chart history (t = unix seconds, or negative seconds-ago before the clock is synced) */
 export interface HcHistory {
   range: string; timeValid: boolean; now: number; uptime: number; windowS: number; step?: number; error?: string;
   t: number[]; total: number[]; pools: number[][]; asic: (number | null)[]; vr: (number | null)[];
   rejects: { t: number; pool: number }[]; hourlyPoints?: number;
 }
-export interface HcUiPrefs { chart: string; range: string; saved: boolean; }
+export interface HcUiPrefs { chart: string; range: string; saved: boolean; webTheme?: string; lcdFollowTheme?: boolean; sidebarEmblemOpacity?: number; sidebarEmblemPos?: 'left' | 'center' | 'right'; }
 export interface HcQuiet { enabled: boolean; days: number; start: number; end: number; wakeOnBlock: boolean; wakeOnBest?: boolean; active?: boolean; mode?: string; }
 
 @Injectable({ providedIn: 'root' })
@@ -217,6 +226,21 @@ export class HcService {
   }
   resetBestAllTime(totp?: string) {
     return this.http.post<any>('/api/v2/hc/best/reset-alltime', {}, { headers: this.headers(totp) });
+  }
+  getUiPrefs(): Observable<HcUiPrefs> { return this.http.get<HcUiPrefs>('/api/v2/hc/ui'); }
+  saveUiPrefs(p: Partial<HcUiPrefs>) { return this.http.post<any>('/api/v2/hc/ui', p); }
+  clearBlocksFound(totp?: string) {
+    return this.http.post<any>('/api/v2/hc/best/clear-blocks', {}, { headers: this.headers(totp) });
+  }
+  setBlockStatus(ts: number, height: number, status: 'pending' | 'confirmed' | 'orphaned', totp?: string) {
+    return this.http.post<any>('/api/v2/hc/best/block-status', { ts, height, status }, { headers: this.headers(totp) });
+  }
+  uploadSidebarLogo(file: Blob, mime: string, totp?: string) {
+    const headers = this.headers(totp).set('Content-Type', mime || 'image/png');
+    return this.http.post<any>('/api/v2/hc/logo/sidebar', file, { headers });
+  }
+  resetSidebarLogo(totp?: string) {
+    return this.http.post<any>('/api/v2/hc/logo/sidebar/reset', {}, { headers: this.headers(totp) });
   }
   applySplash(slot: number, totp?: string) {
     return this.http.post<any>('/api/v2/hc/splash/apply' + (slot > 0 ? '?slot=' + slot : ''), {}, { headers: this.headers(totp) });
@@ -335,7 +359,21 @@ export function unitsToCoin(units?: number, perCoin = 1e8): string {
   const dec = Math.max(0, Math.round(Math.log10(perCoin || 1e8)));
   return (units / (perCoin || 1e8)).toFixed(dec);
 }
-export const COIN_CHOICES = ['Auto', 'BTC', 'BCH', 'XEC', 'DGB', 'LCC', 'PPC', 'NMC', 'AUR', 'BC2'];
+export const COIN_CHOICES: { value: string; label: string }[] = [
+  { value: 'Auto', label: 'Auto (detect)' },
+  { value: '5TRAT', label: '5TRAT' },
+  { value: 'FB', label: 'FB (Fractal Bitcoin)' },
+  { value: 'BCH2', label: 'BCH2 (Bitcoin Cash II)' },
+  { value: 'DGB', label: 'DGB (DigiByte)' },
+  { value: 'PPC', label: 'PPC (Peercoin)' },
+  { value: 'BC2', label: 'BC2 (Bitcoin II)' },
+  { value: 'XEC', label: 'XEC (eCash)' },
+  { value: 'BCH', label: 'BCH (Bitcoin Cash)' },
+  { value: 'BTC', label: 'BTC (Bitcoin)' },
+  { value: 'AUR', label: 'AUR (Auroracoin)' },
+  { value: 'NMC', label: 'NMC (Namecoin)' },
+  { value: 'LCC', label: 'LCC (Litecoin Cash)' },
+];
 /** beta6: enabled pools that point at the same host with the same Worker/User string */
 export function duplicateWorkers(slots: { slot: number; enabled: boolean; url: string; port: number; user: string }[]):
     { host: string; user: string; pools: number[] }[] {

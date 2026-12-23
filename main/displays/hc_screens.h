@@ -71,7 +71,9 @@ class HcScreens {
 
     // returns false when an object could not be created (caller falls back to the stock screens)
     bool init();
-    void update(const HcLcdData &d);           // LVGL mutex held
+    void update(const HcLcdData &d);
+    // v2.1: optional LCD theme sync (default off = Classic hcukOS colours)
+    void applyTheme(const char *themeName, bool followWebTheme);           // LVGL mutex held
     void setDefaultLogo(const lv_img_dsc_t *custom); // beta6: user home logo (nullptr = HashChaserUK)
     void setLogo(const lv_img_dsc_t *thumb);   // nullptr = HashChaserUK brand logo
     void setSplash(const lv_img_dsc_t *img);   // image shown on the splash screen

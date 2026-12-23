@@ -90,20 +90,26 @@
   </nb-card>
 
   <nb-card class="hc-card" *ngIf="best.v2">
-    <nb-card-header class="hc-title">Blocks found · {{ best.v2.blockTotal || 0 }}</nb-card-header>
+    <nb-card-header class="hc-title" style="display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap">
+      <span>Blocks found · {{ best.v2.blockTotal || 0 }}</span>
+      <button nbButton size="tiny" status="danger" outline *ngIf="(best.v2.blocks?.length || best.v2.blockTotal)" (click)="clearBlocksFound()">Clear Blocks Found</button>
+    </nb-card-header>
     <nb-card-body class="hc-table-wrap">
       <table class="hc-table">
-        <thead><tr><th>Date and time · Europe/London</th><th>Ticker</th><th>Height</th><th>Difficulty</th><th>Network</th><th>Reward</th><th>Pool</th><th>Worker</th><th>Uptime</th></tr></thead>
+        <thead><tr><th>Date and time · Europe/London</th><th>Ticker</th><th>Height</th><th>Status</th><th>Block hash</th><th>Difficulty</th><th>Network</th><th>Reward</th><th>Pool</th><th>Worker</th><th>Uptime</th></tr></thead>
         <tbody>
           <tr *ngFor="let b of best.v2.blocks">
-            <td>{{ formatTs(b.ts) }}</td><td><b>{{ b.coin }}</b></td><td><a *ngIf="heightUrl(b.coin, b.height) as hu; else plainBh" [href]="hu" target="_blank" rel="noopener">{{ b.height }} ↗</a><ng-template #plainBh>{{ b.height || '—' }}</ng-template></td>
+            <td>{{ formatTs(b.ts) }}</td><td><b>{{ b.coin }}</b></td>
+            <td><a *ngIf="heightUrl(b.coin, b.height, b.blockHash) as hu; else plainBh" [href]="hu" target="_blank" rel="noopener">{{ b.height }} ↗</a><ng-template #plainBh>{{ b.height || '—' }}</ng-template></td>
+            <td><button type="button" class="hcb-st" [class.hcb-st-ok]="blockStatus(b) === 'confirmed'" [class.hcb-st-orp]="blockStatus(b) === 'orphaned'" (click)="cycleBlockStatus(b)" title="Click to cycle status (Pending / Confirmed / Orphaned)">{{ blockStatus(b) | titlecase }}</button></td>
+            <td><a *ngIf="b.blockHash && heightUrl(b.coin, b.height, b.blockHash) as hhu; else rawHash" [href]="hhu" target="_blank" rel="noopener" [title]="b.blockHash" style="font-family:monospace;font-size:.78rem">{{ shortHash(b.blockHash) }} ↗</a><ng-template #rawHash><span style="font-family:monospace;font-size:.78rem" [title]="b.blockHash || ''">{{ b.blockHash ? shortHash(b.blockHash) : '—' }}</span></ng-template></td>
             <td><b>{{ formatDiff(b.diff) }}</b></td><td>{{ formatDiff(b.netDiff) }}</td>
             <td>{{ reward(b) }}</td>
             <td [title]="b.host">{{ b.slot ? 'P' + b.slot : '' }} {{ b.host }}</td>
             <td>{{ workerName(b.workerIdx) }}</td>
             <td>{{ formatUptime(b.uptimeS) }}</td>
           </tr>
-          <tr *ngIf="!best.v2.blocks.length"><td colspan="9" class="hc-hint">No block found yet. A share at or above the network difficulty of its job is logged here (and raises the POSSIBLE BLOCK alert). Only the pool can confirm the block.</td></tr>
+          <tr *ngIf="!best.v2.blocks.length"><td colspan="11" class="hc-hint">No block found yet. A share at or above the network difficulty of its job is logged here (and raises the POSSIBLE BLOCK alert). Only the pool can confirm the block.</td></tr>
         </tbody>
       </table>
     </nb-card-body>

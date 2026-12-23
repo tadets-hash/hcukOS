@@ -38,6 +38,7 @@ void calculate_merkle_root_hash(const char *coinbase_tx, const uint8_t merkle_br
 void construct_bm_job(mining_notify *params, const char *merkle_root, const uint32_t version_mask, bm_job *new_job);
 
 double test_nonce_value(const bm_job *job, const uint32_t nonce, const uint32_t rolled_version);
+double test_nonce_value_hash(const bm_job *job, const uint32_t nonce, const uint32_t rolled_version, uint8_t hash_out[32]);
 
 char *extranonce_2_generate(uint32_t extranonce_2, uint32_t length);
 

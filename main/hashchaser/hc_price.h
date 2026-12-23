@@ -90,6 +90,9 @@ inline const char *geckoId(int coin)
     case COIN_NMC: return "namecoin";
     case COIN_AUR: return "auroracoin";
     case COIN_BC2: return "bitcoinii"; // rc.1 item 29: CoinGecko id, verified 2026-12-16 (symbol BC2, bitcoin-ii.org); Coinbase does not list BC2
+    case COIN_FB: return "fractal-bitcoin"; // v2.1: Fractal Bitcoin
+    case COIN_BCH2: return "bitcoin-cash-2"; // v2.1: BCH2
+    case COIN_5TRAT: return ""; // v2.1: 5TRAT is not exchange-traded; price stays blank
     default: return "";
     }
 }

@@ -15,3 +15,28 @@
     transition: opacity 0.5s;
   }
 }
+
+.hc-sb-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.hc-sb-menu {
+  flex: 1 0 auto;
+}
+.hc-sb-emblem {
+  display: flex;
+  align-items: flex-end;
+  padding: 0.75rem 1rem 0.9rem;
+  pointer-events: none;
+  img {
+    max-width: 72px;
+    max-height: 44px;
+    object-fit: contain;
+    display: block;
+    transition: opacity 0.2s ease;
+  }
+}
+::ng-deep nb-sidebar.compacted .hc-sb-emblem {
+  display: none;
+}

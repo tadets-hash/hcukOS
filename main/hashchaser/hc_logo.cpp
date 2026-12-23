@@ -21,11 +21,12 @@ static const uint32_t LMAGIC = LOGO_MAGIC;
 
 static uint32_t base(int kind) { return logoAreaBase(kind); }
 static uint32_t area(int kind) { return logoAreaSize(kind); }
-static size_t maxLen(int kind) { return kind == LOGO_HOME ? LOGO_HOME_BYTES : LOGO_HEADER_MAX; }
+static size_t maxLen(int kind) { return kind == LOGO_HOME ? LOGO_HOME_BYTES : (kind == LOGO_SIDEBAR ? LOGO_SIDEBAR_MAX : LOGO_HEADER_MAX); }
+static bool validKind(int kind) { return kind == LOGO_HOME || kind == LOGO_HEADER || kind == LOGO_SIDEBAR; }
 
 static bool readHdr(int kind, LogoHdr &h)
 {
-    if ((kind != LOGO_HOME && kind != LOGO_HEADER) || !splashSupported()) return false;
+    if (!validKind(kind) || !splashSupported()) return false;
     if (esp_flash_read(esp_flash_default_chip, &h, base(kind), sizeof(h)) != ESP_OK) return false;
     if (h.magic != LMAGIC || h.version != 1 || h.kind != (uint32_t) kind || h.len == 0 || h.len > maxLen(kind)) return false;
     if (kind == LOGO_HOME && h.len != LOGO_HOME_BYTES) return false;
@@ -64,7 +65,7 @@ bool logoRead(int kind, size_t offset, uint8_t *dst, size_t len)
 
 bool logoDelete(int kind)
 {
-    if ((kind != LOGO_HOME && kind != LOGO_HEADER) || !splashSupported()) return false;
+    if (!validKind(kind) || !splashSupported()) return false;
     bool ok = esp_flash_erase_region(esp_flash_default_chip, base(kind), 0x1000) == ESP_OK; // header sector
     if (kind == LOGO_HOME) logoRuntimeDirty();
     return ok;
@@ -91,7 +92,7 @@ int logoSave(int kind, const uint8_t *data, size_t len, const char *mime, const 
         if (err) *err = logoSaveError(code);
         return code;
     };
-    if ((kind != LOGO_HOME && kind != LOGO_HEADER) || !data || len == 0 || len > maxLen(kind))
+    if (!validKind(kind) || !data || len == 0 || len > maxLen(kind))
         return fail(LOGO_SAVE_BAD_ARG);
     if (kind == LOGO_HOME && len != LOGO_HOME_BYTES) return fail(LOGO_SAVE_BAD_ARG);
     if (!splashSupported()) return fail(LOGO_SAVE_NO_FLASH);
@@ -197,6 +198,9 @@ void logoToJson(JsonObject o)
     o["homeLoaded"] = s_cur >= 0;
     o["headerCustom"] = logoValid(LOGO_HEADER);
     o["headerKey"] = logoCrc(LOGO_HEADER);
+    o["sidebarMaxBytes"] = (uint32_t) LOGO_SIDEBAR_MAX;
+    o["sidebarCustom"] = logoValid(LOGO_SIDEBAR);
+    o["sidebarKey"] = logoCrc(LOGO_SIDEBAR);
 }
 
 } // namespace hc

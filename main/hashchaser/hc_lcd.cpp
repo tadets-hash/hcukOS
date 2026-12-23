@@ -17,6 +17,7 @@ static const char *TAG = "hc_lcd";
 namespace hc {
 
 static volatile int64_t s_miningStartUs = 0;
+static volatile bool s_hashing = false;
 static volatile int s_state = LCD_WAITING;
 static char s_why[48] = "";
 static volatile int64_t s_builtAtUs = 0;
@@ -62,6 +63,16 @@ bool lcdAppReady()
     return esp_timer_get_time() - s_miningStartUs >= 15LL * 1000000LL;
 }
 
+void lcdMarkHashing()
+{
+    s_hashing = true;
+}
+
+bool lcdIsHashing()
+{
+    return s_hashing;
+}
+
 bool lcdMiningStarted()
 {
     return s_miningStartUs != 0;
@@ -70,7 +81,10 @@ bool lcdMiningStarted()
 bool lcdBuildReady()
 {
     if (!s_miningStartUs || !bootReached(BOOT_WEB)) return false;
-    return esp_timer_get_time() - s_miningStartUs >= 5LL * 1000000LL;
+    int64_t elapsed = esp_timer_get_time() - s_miningStartUs;
+    // v2.1: keep boot loading screen until OS is loaded AND miner is actively hashing (45 s safety cap if pools offline)
+    if (s_hashing) return elapsed >= 2LL * 1000000LL;
+    return elapsed >= 45LL * 1000000LL;
 }
 
 bool lcdBuildExpected()

@@ -26,7 +26,9 @@ export class HeaderComponent implements OnInit, OnDestroy {
   private sidebarState: 'expanded' | 'compact' | 'collapsed' = 'expanded';
 
   themes = [
-    { value: 'hcukos',    name: 'hcukOS' },
+    { value: 'hcukos',       name: 'hcukOS' },
+    { value: 'hcukos-dark',  name: 'hcukOS Dark' },
+    { value: 'hcukos-cyber', name: 'hcukOS Cyberpunk' },
     { value: 'cosmic',    name: 'Default' },
     { value: 'default',   name: 'Light' },
     { value: 'dark',      name: 'Dark' },

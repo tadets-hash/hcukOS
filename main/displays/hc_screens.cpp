@@ -1104,3 +1104,55 @@ void HcScreens::setPaused(bool paused, const char *info)
     snprintf(buf, sizeof(buf), "#f26a1b HASHING PAUSED#  %s", info ? info : "");
     if (m_pausedTxt) lv_label_set_text(m_pausedTxt, buf);
 }
+
+
+// v2.1: optional LCD theme sync (default off = Classic hcukOS colours)
+static void restyleTree(lv_obj_t *obj, lv_color_t bg, lv_color_t panel, lv_color_t panel2, lv_color_t accent, lv_color_t accent2)
+{
+    if (!obj) return;
+    lv_color_t curBg = lv_obj_get_style_bg_color(obj, LV_PART_MAIN);
+    lv_color_t curBdr = lv_obj_get_style_border_color(obj, LV_PART_MAIN);
+    // Match against known base screen / panel / accent colours by checking radius & size
+    lv_coord_t w = lv_obj_get_width(obj), h = lv_obj_get_height(obj);
+    if (w == 320 && h == 170) {
+        lv_obj_set_style_bg_color(obj, bg, LV_PART_MAIN);
+    } else if (lv_obj_get_style_border_width(obj, LV_PART_MAIN) == 1 && lv_obj_get_style_radius(obj, LV_PART_MAIN) == 6) {
+        lv_obj_set_style_bg_color(obj, panel, LV_PART_MAIN);
+        lv_obj_set_style_bg_grad_color(obj, panel2, LV_PART_MAIN);
+        // keep green/red status borders intact; restyle navy/gold/orange borders
+        if (curBdr.full != C_GREEN.full && curBdr.full != C_RED.full) {
+            lv_obj_set_style_border_color(obj, accent2, LV_PART_MAIN);
+        }
+    } else if (w == 8 && h == 2) {
+        // corner ticks on panels
+        lv_obj_set_style_bg_color(obj, accent, LV_PART_MAIN);
+    } else if (curBg.full == C_NAVY_DEEP.full) {
+        lv_obj_set_style_bg_color(obj, bg, LV_PART_MAIN);
+    }
+    uint32_t cnt = lv_obj_get_child_cnt(obj);
+    for (uint32_t i = 0; i < cnt; i++) {
+        restyleTree(lv_obj_get_child(obj, i), bg, panel, panel2, accent, accent2);
+    }
+}
+
+void HcScreens::applyTheme(const char *themeName, bool followWebTheme)
+{
+    lv_color_t bg = C_NAVY, pan = C_PANEL, pan2 = C_PANEL2, acc = C_ORANGE, acc2 = C_GOLD;
+    if (followWebTheme && themeName && themeName[0]) {
+        if (!strcmp(themeName, "hcukos-dark")) {
+            bg = lv_color_hex(0x070A10); pan = lv_color_hex(0x101622); pan2 = lv_color_hex(0x0B0F18);
+            acc = lv_color_hex(0xF26A1B); acc2 = lv_color_hex(0xD98A2B);
+        } else if (!strcmp(themeName, "hcukos-cyber")) {
+            bg = lv_color_hex(0x080414); pan = lv_color_hex(0x130A26); pan2 = lv_color_hex(0x0D071B);
+            acc = lv_color_hex(0x00F0FF); acc2 = lv_color_hex(0xFF2A85);
+        } else if (!strcmp(themeName, "dark") || !strcmp(themeName, "gaia-dark")) {
+            bg = lv_color_hex(0x0D1117); pan = lv_color_hex(0x161B22); pan2 = lv_color_hex(0x11151C);
+            acc = lv_color_hex(0x2F81F7); acc2 = lv_color_hex(0x58A6FF);
+        } else if (!strcmp(themeName, "cosmic")) {
+            bg = lv_color_hex(0x1B1B38); pan = lv_color_hex(0x252547); pan2 = lv_color_hex(0x1F1F3D);
+            acc = lv_color_hex(0xA16EFF); acc2 = lv_color_hex(0x00D68F);
+        }
+    }
+    lv_obj_t *all[] = {home, pools, temps, best, stats, price, logoHr, qr};
+    for (lv_obj_t *s : all) restyleTree(s, bg, pan, pan2, acc, acc2);
+}

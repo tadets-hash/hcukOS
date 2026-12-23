@@ -78,7 +78,12 @@ void templateClear(int ch)
     s_tpl[ch].valid = false;
 }
 
-void templateUpdate(int ch, const char *coinb1, const char *coinb2, int en1Len, int en2Len)
+struct JobHeightEnt { char jobId[32]; uint32_t height; uint64_t payoutSat; };
+static const int JOB_HIST_N = 8;
+static JobHeightEnt s_jobHist[NUM_SLOTS][JOB_HIST_N] = {};
+static uint8_t s_jobHistHead[NUM_SLOTS] = {};
+
+void templateUpdate(int ch, const char *coinb1, const char *coinb2, int en1Len, int en2Len, const char *jobId)
 {
     if (ch < 0 || ch >= NUM_SLOTS || !coinb1 || !coinb2) return;
     time_t now = 0;
@@ -110,6 +115,13 @@ void templateUpdate(int ch, const char *coinb1, const char *coinb2, int en1Len, 
     }
     if (t.nOpReturn) opReturnLabel(t.opData, t.opLen, v.opLabel, sizeof(v.opLabel));
     else v.opLabel[0] = 0;
+    if (jobId && jobId[0]) {
+        JobHeightEnt &je = s_jobHist[ch][s_jobHistHead[ch] % JOB_HIST_N];
+        snprintf(je.jobId, sizeof(je.jobId), "%s", jobId);
+        je.height = t.height;
+        je.payoutSat = t.payoutSat;
+        s_jobHistHead[ch] = (uint8_t) ((s_jobHistHead[ch] + 1) % JOB_HIST_N);
+    }
 }
 
 // ================================================================== coin (beta6)
@@ -193,6 +205,26 @@ bool templateBlockInfo(int ch, uint32_t *height, uint64_t *payoutSat)
     if (!v.valid) return false;
     if (height) *height = v.height;
     if (payoutSat) *payoutSat = v.payoutSat;
+    return true;
+}
+
+bool templateBlockInfoForJob(int ch, const char *jobId, uint32_t *height, uint64_t *payoutSat)
+{
+    if (ch < 0 || ch >= NUM_SLOTS) return false;
+    PThreadGuard g(s_tplMutex);
+    if (jobId && jobId[0]) {
+        for (int i = 0; i < JOB_HIST_N; i++) {
+            int idx = (s_jobHistHead[ch] + JOB_HIST_N - 1 - i) % JOB_HIST_N;
+            if (s_jobHist[ch][idx].jobId[0] && !strcmp(s_jobHist[ch][idx].jobId, jobId)) {
+                if (height) *height = s_jobHist[ch][idx].height;
+                if (payoutSat) *payoutSat = s_jobHist[ch][idx].payoutSat;
+                return true;
+            }
+        }
+    }
+    if (!s_tpl[ch].valid) return false;
+    if (height) *height = s_tpl[ch].height;
+    if (payoutSat) *payoutSat = s_tpl[ch].payoutSat;
     return true;
 }
 uint64_t coinUnitsForChannel(int ch)
@@ -572,15 +604,36 @@ void histToJson(JsonObject obj, const char *range)
 }
 
 // ================================================================== UI prefs (chart chips)
+bool lcdFollowTheme()
+{
+    return Config::cfgGetBool("hc_lcd_thm", false);
+}
+
+void webThemeCopy(char *buf, size_t len)
+{
+    if (!buf || !len) return;
+    char *t = Config::cfgGetStrAlloc("hc_web_thm", "hcukos");
+    snprintf(buf, len, "%s", (t && t[0]) ? t : "hcukos");
+    free(t);
+}
+
 void histPrefsToJson(JsonObject obj)
 {
     char *c = Config::cfgGetStrAlloc("hc_ui_chart", "");
     char *r = Config::cfgGetStrAlloc("hc_ui_rng", "1h");
+    char *wt = Config::cfgGetStrAlloc("hc_web_thm", "hcukos");
+    char *sbp = Config::cfgGetStrAlloc("hc_sb_pos", "left");
     obj["chart"] = c ? c : "";
     obj["range"] = r ? r : "1h";
     obj["saved"] = c && c[0];
+    obj["webTheme"] = (wt && wt[0]) ? wt : "hcukos";
+    obj["lcdFollowTheme"] = Config::cfgGetBool("hc_lcd_thm", false);
+    obj["sidebarEmblemOpacity"] = (int) Config::cfgGetU16("hc_sb_opa", 35);
+    obj["sidebarEmblemPos"] = (sbp && sbp[0]) ? sbp : "left";
     free(c);
     free(r);
+    free(wt);
+    free(sbp);
 }
 
 bool histPrefsFromJson(JsonObjectConst in)
@@ -598,6 +651,26 @@ bool histPrefsFromJson(JsonObjectConst in)
     const char *r = in["range"] | (const char *) nullptr;
     if (r && (!strcmp(r, "1h") || !strcmp(r, "3h") || !strcmp(r, "24h") || !strcmp(r, "7d") || !strcmp(r, "30d"))) {
         setIfChanged("hc_ui_rng", r, "1h");
+        any = true;
+    }
+    const char *wt = in["webTheme"] | (const char *) nullptr;
+    if (wt && strlen(wt) > 0 && strlen(wt) < 24) {
+        setIfChanged("hc_web_thm", wt, "hcukos");
+        any = true;
+    }
+    if (in["lcdFollowTheme"].is<bool>()) {
+        bool v = in["lcdFollowTheme"].as<bool>();
+        if (Config::cfgGetBool("hc_lcd_thm", false) != v) Config::cfgSetBool("hc_lcd_thm", v);
+        any = true;
+    }
+    if (!in["sidebarEmblemOpacity"].isNull()) {
+        uint16_t opa = (uint16_t) clampInt(in["sidebarEmblemOpacity"].as<int>(), 5, 100);
+        if (Config::cfgGetU16("hc_sb_opa", 35) != opa) Config::cfgSetU16("hc_sb_opa", opa);
+        any = true;
+    }
+    const char *sbp = in["sidebarEmblemPos"] | (const char *) nullptr;
+    if (sbp && (!strcmp(sbp, "left") || !strcmp(sbp, "center") || !strcmp(sbp, "right"))) {
+        setIfChanged("hc_sb_pos", sbp, "left");
         any = true;
     }
     return any;
@@ -680,6 +753,7 @@ struct AlertRec {
 static const int ALERT_N = 8;
 static pthread_mutex_t s_alertMutex = PTHREAD_MUTEX_INITIALIZER;
 static AlertRec s_alerts[ALERT_N];
+static AlertRec s_lcdLatchedRec{};
 static uint32_t s_alertSeq = 0;       // last seq used
 static volatile uint32_t s_lcdSeq = 0; // last seq published to the LCD (names resolved)
 static uint32_t s_hookSeq = 0;
@@ -855,11 +929,31 @@ void alertsToJson(JsonObject obj, uint32_t sinceSeq)
         obj["seq"] = upto;
     }
     {
-        // rc.2 (item 9): the alert latched on the LCD (web shows a Dismiss button)
+        // rc.2 (item 9) + v2.1: latched LCD alert + full details (share value, pool, time) for clickable modal
         uint32_t ls = 0;
         uint8_t lt = lcdAlertShown(&ls);
         obj["lcdAlert"] = alertTypeName(lt);
         obj["lcdAlertSeq"] = ls;
+        if (lt != ALERT_NONE) {
+            PThreadGuard g(s_alertMutex);
+            AlertRec *la = ls ? alertBySeqLocked(ls) : nullptr;
+            AlertRec rec{};
+            bool have = false;
+            if (la) { rec = *la; have = true; }
+            else if (s_lcdLatchedRec.type == lt && s_lcdLatchedRec.diff > 0) { rec = s_lcdLatchedRec; have = true; }
+            if (have) {
+                JsonObject d = obj["lcdAlertDetail"].to<JsonObject>();
+                d["type"] = alertTypeName(rec.type);
+                d["diff"] = rec.diff;
+                d["other"] = rec.other;
+                d["pool"] = rec.slot == 0xff ? 0 : rec.slot + 1;
+                d["poolName"] = rec.pool;
+                d["worker"] = rec.worker;
+                d["coin"] = rec.coin[0] ? rec.coin : "?";
+                d["ts"] = rec.ts;
+                d["uptimeS"] = rec.uptimeS;
+            }
+        }
     }
     time_t now = 0;
     time(&now);
@@ -914,6 +1008,14 @@ static volatile bool s_lcdDismiss = false;
 
 void lcdAlertSetShown(uint8_t type, uint32_t seq)
 {
+    if (type != ALERT_NONE && seq) {
+        PThreadGuard g(s_alertMutex);
+        AlertRec *a = alertBySeqLocked(seq);
+        if (a) s_lcdLatchedRec = *a;
+    } else if (type == ALERT_NONE) {
+        PThreadGuard g(s_alertMutex);
+        memset(&s_lcdLatchedRec, 0, sizeof(s_lcdLatchedRec));
+    }
     s_lcdShownSeq = seq;
     s_lcdShown = type;
 }
@@ -936,7 +1038,8 @@ bool lcdAlertDismissTake()
     return true;
 }
 
-bool quietWakeOnBest() { return s_qWakeBest; } // rc.4 (item 7)
+bool quietWakeOnBest() { return s_qWakeBest; }
+bool quietWakeOnBlock() { return s_qcfg.wake; } // rc.4 (item 7)
 
 bool alertLcdWake(uint8_t type)
 {

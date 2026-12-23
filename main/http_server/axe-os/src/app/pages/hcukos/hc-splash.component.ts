@@ -35,12 +35,28 @@ export class HcSplashComponent implements OnInit {
   idleSeconds = 60;
   logoTile = true;
   lcdScreens = true;
+  lcdFollowTheme = false;
+  sidebarCustom = false;
+  sidebarKey = 0;
+  sidebarOpacity = 35;
+  sidebarPos: 'left' | 'center' | 'right' = 'left';
+  get sidebarSrc(): string { return '/api/v2/hc/logo/sidebar?k=' + this.sidebarKey; }
   restartRequired = false;
 
   constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService,
               private systemService: SystemService, private askYes: HcConfirmService) {}
 
-  ngOnInit(): void { this.load(); }
+  ngOnInit(): void {
+    this.load();
+    this.hc.getUiPrefs().subscribe({
+      next: p => {
+        this.lcdFollowTheme = !!p.lcdFollowTheme;
+        if (typeof p.sidebarEmblemOpacity === 'number') this.sidebarOpacity = p.sidebarEmblemOpacity;
+        if (p.sidebarEmblemPos === 'left' || p.sidebarEmblemPos === 'center' || p.sidebarEmblemPos === 'right') this.sidebarPos = p.sidebarEmblemPos;
+      },
+      error: () => {},
+    });
+  }
 
   load() {
     this.hc.getSplash().subscribe({
@@ -189,6 +205,64 @@ export class HcSplashComponent implements OnInit {
     ).subscribe({
       next: () => this.toastr.success('Restarting…', 'System'),
       error: () => this.toastr.danger('Restart failed', 'Error'),
+    });
+  }
+
+  saveLcdThemeSync(val: boolean) {
+    this.lcdFollowTheme = val;
+    this.hc.saveUiPrefs({ lcdFollowTheme: val } as any).subscribe({
+      next: () => this.toastr.success(val ? 'LCD will follow your web theme' : 'LCD set to classic hcukOS colours', 'LCD Theme'),
+      error: () => this.toastr.danger('Could not save LCD theme sync', 'Error'),
+    });
+  }
+
+  saveSidebarPrefs() {
+    this.hc.saveUiPrefs({ sidebarEmblemOpacity: this.sidebarOpacity, sidebarEmblemPos: this.sidebarPos } as any).subscribe({
+      next: () => {
+        window.dispatchEvent(new CustomEvent('hc-sidebar-emblem'));
+        this.toastr.success('Sidebar emblem settings saved', 'Sidebar emblem');
+      },
+      error: () => this.toastr.danger('Could not save sidebar emblem settings', 'Error'),
+    });
+  }
+
+  uploadSidebarEmblem(ev: Event) {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (file.size > 30000) {
+      this.toastr.warning('Image must be 30 KB or smaller (got ' + Math.round(file.size / 1024) + ' KB)', 'Sidebar emblem');
+      return;
+    }
+    this.otpAuth.ensureOtp$('/api/v2/hc/logo/sidebar', 'Sidebar emblem', 'Upload custom sidebar emblem.').subscribe((res: EnsureOtpResult) => {
+      this.busy = true;
+      this.hc.uploadSidebarLogo(file, file.type || 'image/png', res.totp).subscribe({
+        next: r => {
+          this.busy = false;
+          this.sidebarCustom = !!(r?.logos?.sidebarCustom ?? true);
+          this.sidebarKey = r?.logos?.sidebarKey || Date.now();
+          window.dispatchEvent(new CustomEvent('hc-sidebar-emblem'));
+          this.toastr.success('Sidebar emblem uploaded', 'Sidebar emblem');
+        },
+        error: e => { this.busy = false; this.toastr.danger(e?.error || e?.message || 'Upload failed', 'Error'); },
+      });
+    });
+  }
+
+  removeSidebarEmblem() {
+    this.otpAuth.ensureOtp$('/api/v2/hc/logo/sidebar/reset', 'Sidebar emblem', 'Remove custom sidebar emblem.').subscribe((res: EnsureOtpResult) => {
+      this.busy = true;
+      this.hc.resetSidebarLogo(res.totp).subscribe({
+        next: () => {
+          this.busy = false;
+          this.sidebarCustom = false;
+          this.sidebarKey = 0;
+          window.dispatchEvent(new CustomEvent('hc-sidebar-emblem'));
+          this.toastr.success('Sidebar emblem removed', 'Sidebar emblem');
+        },
+        error: e => { this.busy = false; this.toastr.danger(e?.error || e?.message || 'Remove failed', 'Error'); },
+      });
     });
   }
 }

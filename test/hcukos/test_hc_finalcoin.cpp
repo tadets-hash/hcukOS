@@ -61,6 +61,33 @@ int main()
         s.tag = "/ViaBTC/"; s.height = 928000; s.totalSat = 312500000ULL;
         chk(detectCoin(s).id != COIN_BC2, "BTC-like template without BC2 text is not BC2");
     }
+    // v2.1.0-rc3: "5tratumOS" in a StratumOS coinbase tag is the pool software, not the 5TRAT coin
+    // (Tabit P1 "David" = AxeBCH on StratumOS: legacy address, pool name "David", coin set to Auto)
+    {
+        const char *tag = "ckpool!/mined by WillItMod on 5tratumOS/";
+        CoinSignals s; s.host = "192.168.50.250"; s.name = "David"; s.user = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa.Tabit";
+        s.tag = tag; s.tplValid = true; s.height = 928000; s.totalSat = 312500000ULL; s.payoutSpkType = SPK_P2PKH;
+        CoinResult r = detectCoin(s);
+        chk(r.id != COIN_5TRAT, "rc3: StratumOS 5tratumOS tag is not 5TRAT");
+        chk(r.id == COIN_UNKNOWN, "rc3: StratumOS 5tratumOS tag, legacy addr, Auto -> ? (unknown)");
+        s.override_ = COIN_BCH; r = detectCoin(s);
+        chk(r.id == COIN_BCH && r.src == CSRC_MANUAL, "rc3: StratumOS template with manual BCH -> BCH (manual)");
+        chk(coinFromLabel(tag) == COIN_AUTO, "rc3: coinFromLabel(5tratumOS tag) is no hint");
+        chk(coinFromLabel("5tratumOS") == COIN_AUTO && coinFromLabel("5tratum") == COIN_AUTO, "rc3: 5tratumOS / 5tratum are no 5TRAT hint");
+        chk(coinFromLabel("mined by WillItMod on 5TRATUMOS") == COIN_AUTO, "rc3: upper-case 5TRATUMOS is no 5TRAT hint");
+        // explicit 5TRAT labels still detected
+        chk(coinFromLabel("5TRAT") == COIN_5TRAT, "rc3: label 5TRAT");
+        chk(coinFromLabel("/5TRAT/") == COIN_5TRAT, "rc3: label /5TRAT/");
+        chk(coinFromLabel("5trat-solo") == COIN_5TRAT, "rc3: label 5trat-solo");
+        chk(coinFromLabel("5trat_pool") == COIN_5TRAT, "rc3: label 5trat_pool");
+        chk(coinFromLabel("pool.5trat.com") == COIN_5TRAT, "rc3: host pool.5trat.com");
+        s.override_ = COIN_AUTO; s.tag = ""; s.name = "5TRAT solo";
+        chk(detectCoin(s).id == COIN_5TRAT, "rc3: pool name 5TRAT solo -> 5TRAT");
+        s.name = "David"; s.tag = "ckpool!/5TRAT/";
+        chk(detectCoin(s).id == COIN_5TRAT, "rc3: coinbase /5TRAT/ -> 5TRAT");
+        s.tag = ""; s.host = "5trat-solo.example";
+        chk(detectCoin(s).id == COIN_5TRAT, "rc3: host 5trat-solo -> 5TRAT");
+    }
     printf("finalcoin: %d ok, %d failed\n", ok, bad);
     return bad ? 1 : 0;
 }

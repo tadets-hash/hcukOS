@@ -558,7 +558,10 @@ $hc-navy-2: #13294b;
 
 // hcukOS v2.1.0-rc2: Schedules - compact dark-navy controls (day pills, action buttons, checkboxes, sliders)
 :host ::ng-deep .hc-sched-cols,
-:host ::ng-deep .hc-profile {
+:host ::ng-deep .hc-profile,
+// hcukOS v2.1.0-rc3: Pools page - same compact dark-navy controls for the manager checkbox, the pool table
+// TLS / ESub / Verify force / On checkboxes and the Stratum settings card
+:host ::ng-deep .hc-pools-page {
   .hc-days button[nbbutton],
   button[nbbutton][status="basic"] {
     background: #06183a !important;

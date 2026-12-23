@@ -1,4 +1,4 @@
-<div class="hc-page" *ngIf="loaded; else loadingTpl">
+<div class="hc-page hc-pools-page" *ngIf="loaded; else loadingTpl">
   <!-- rc.2 (item 14): transparency banner while the fresh-install donation pools are in use -->
   <hc-donate-banner *ngIf="status?.defaultsActive" [showLink]="false"></hc-donate-banner>
   <div *ngIf="status?.safe?.safeMode" class="hc-safe">
@@ -84,7 +84,7 @@
               <td><input nbInput fieldSize="small" [(ngModel)]="s.name" [ngModelOptions]="{standalone: true}" [name]="'poolName'+s.slot" maxlength="24" placeholder="name" /></td>
               <td>
                 <select class="hc-select" [(ngModel)]="s.coin" [ngModelOptions]="{standalone: true}" [name]="'poolCoin'+s.slot" [title]="'Auto = detected from the pool name / address / coinbase. Currently: ' + coinNow(s.slot)">
-                  <option *ngFor="let c of coinChoices" [value]="c">{{ c }}</option>
+                  <option *ngFor="let c of coinChoices" [value]="c.value">{{ c.label }}</option>
                 </select>
                 <div class="hc-hint">now: <b>{{ coinNow(s.slot) }}</b></div>
               </td>

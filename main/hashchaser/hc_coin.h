@@ -118,7 +118,9 @@ inline int coinFromLabel(const char *s)
 {
     if (!s || !s[0]) return COIN_AUTO;
     // v2.1: 5TRAT, BCH2, FB checked before BCH / BTC so substrings never misclassify
-    if (coinHasSub(s, "5trat") || coinHasSub(s, "5tratum")) return COIN_5TRAT;
+    // v2.1.0-rc3: whole token "5trat" only ("5TRAT", "/5TRAT/", "5trat-solo", "pool.5trat.com"). The substring test
+    // also matched the "5tratumOS" software signature in StratumOS coinbase tags ("mined by ... on 5tratumOS/").
+    if (coinHasToken(s, "5trat")) return COIN_5TRAT;
     if (coinHasSub(s, "bch2") || coinHasSub(s, "bch-2") || coinHasSub(s, "bitcoincash2") || coinHasSub(s, "bitcoincashii") || coinHasSub(s, "bitcoin-cash-2") || coinHasSub(s, "bitcoin-cash-ii")) return COIN_BCH2;
     if (coinHasSub(s, "fractal") || coinHasSub(s, "fracattack") || coinHasToken(s, "fb")) return COIN_FB;
     if (coinHasSub(s, "bitcoincash") || coinHasSub(s, "bitcoin-cash") || coinHasSub(s, "bitcoin cash") || coinHasToken(s, "bch") || coinHasToken(s, "bchn")) return COIN_BCH;

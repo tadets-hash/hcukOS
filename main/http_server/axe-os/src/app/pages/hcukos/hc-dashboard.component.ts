@@ -2,16 +2,18 @@
 //   total hashrate + split | 6 pool cards in one row | chart (1H/3H/24H/7D, legend saved on the device)
 //   | Status · compact Block template (P1-P6) · Fans | stock ASIC stats row + footer (home page).
 // Shown on the stock dashboard while the multi-pool manager is running.
-import { Component, EventEmitter, Input, OnDestroy, OnInit, Output } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
 import { Subscription, catchError, interval, of, startWith, switchMap } from 'rxjs';
-import { HcPoolStatus, HcService, HcStatus, HcTemplate, SPLIT_COLORS, STATUS_LABEL, blockExplorerUrl, blockChance, formatGh, formatUptime, oddsLabel, satToBtc, unitsToCoin } from './hc.service';
+import { HcPoolStatus, HcService, HcSlot, HcStatus, HcTemplate, SPLIT_COLORS, STATUS_LABEL, blockExplorerUrl, blockChance, formatGh, formatUptime, oddsLabel, satToBtc, unitsToCoin } from './hc.service';
+import { PoolWalletLink, resolvePoolWalletUrl } from './hc-pool-link';
 
 @Component({
   selector: 'hc-dashboard',
   templateUrl: './hc-dashboard.component.html',
   styleUrls: ['./hcukos.scss'],
 })
-export class HcDashboardComponent implements OnInit, OnDestroy {
+export class HcDashboardComponent implements OnInit, OnChanges, OnDestroy {
   /** stock dashboard data (IDashboardV2) for temperatures / power / shares / fans */
   @Input() info: any;
   @Output() activeChange = new EventEmitter<boolean>();
@@ -27,7 +29,53 @@ export class HcDashboardComponent implements OnInit, OnDestroy {
   poolNames: { [pool: number]: string } = {};
   private subs: Subscription[] = [];
 
-  constructor(private hc: HcService) {}
+  private slotConfigs: { [slot: number]: HcSlot } = {};
+  private stockSysInfo: any = null;
+  private lastEmittedGh = -1;
+
+  constructor(private hc: HcService, private http: HttpClient) {}
+
+  ngOnChanges(): void {
+    this.emitLiveHashrate();
+  }
+
+  private emitLiveHashrate(): void {
+    const gh = this.hashGh;
+    if (gh > 0 && Math.abs(gh - this.lastEmittedGh) >= 0.5) {
+      this.lastEmittedGh = gh;
+      try { window.dispatchEvent(new CustomEvent('hc-live-hashrate', { detail: gh })); } catch {}
+    }
+  }
+
+  /** rc5: live clickable pool wallet / stats dashboard link for a pool card */
+  poolWalletLink(p: HcPoolStatus): PoolWalletLink | null {
+    const slot = this.slotConfigs[p.pool];
+    let host = p.host || '';
+    let port: number | undefined = undefined;
+    let user = '';
+    if (slot) {
+      if (p.endpointBackup && slot.backup?.enabled && slot.backup?.url) {
+        host = slot.backup.url || host;
+        port = slot.backup.port;
+        user = slot.backup.user || slot.user || '';
+      } else {
+        host = slot.url || host;
+        port = slot.port;
+        user = slot.user || '';
+      }
+    } else if (this.stockSysInfo) {
+      if (p.pool === 1) {
+        host = this.stockSysInfo.stratumURL || host;
+        port = this.stockSysInfo.stratumPort;
+        user = this.stockSysInfo.stratumUser || '';
+      } else if (p.pool === 2) {
+        host = this.stockSysInfo.fallbackStratumURL || host;
+        port = this.stockSysInfo.fallbackStratumPort;
+        user = this.stockSysInfo.fallbackStratumUser || '';
+      }
+    }
+    return resolvePoolWalletUrl(host, port, user);
+  }
 
   /** rc.2 (item 10): custom Mempool URL from Settings ('' = mempool.space) */
   mempoolBase = '';
@@ -46,6 +94,15 @@ export class HcDashboardComponent implements OnInit, OnDestroy {
     }
     if (this.hc.lastTemplates) this.templates = this.hc.lastTemplates;
     this.subs.push(this.hc.getMempoolBase().pipe(catchError(() => of(''))).subscribe(b => this.mempoolBase = b));
+    this.subs.push(this.hc.getPools().pipe(catchError(() => of(null))).subscribe(r => {
+      if (!r?.slots) return;
+      const m: { [slot: number]: HcSlot } = {};
+      for (const sl of r.slots) m[sl.slot] = sl;
+      this.slotConfigs = m;
+    }));
+    this.subs.push(this.http.get<any>('/api/system/info').pipe(catchError(() => of(null))).subscribe(r => {
+      if (r) this.stockSysInfo = r;
+    }));
     this.subs.push(interval(5000).pipe(
       startWith(0),
       switchMap(() => this.hc.getStatus().pipe(catchError(() => of(null)))),
@@ -59,6 +116,7 @@ export class HcDashboardComponent implements OnInit, OnDestroy {
       const st = r.status;
       if (st?.busy && this.status?.pools) st.pools = this.status.pools; // manager busy: keep the last list
       this.status = st;
+      this.emitLiveHashrate();
       const nrs = this.pools.map(p => p.pool);
       if (nrs.join(',') !== this.poolNrs.join(',')) this.poolNrs = nrs;
       const names: { [k: number]: string } = {};

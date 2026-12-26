@@ -5,6 +5,7 @@ import { NbToastrService } from '@nebular/theme';
 import { switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
 import { HcService, HcV2Settings } from './hc.service';
+import { loadPoolLinkOverridesText, savePoolLinkOverridesText } from './hc-pool-link';
 
 @Component({
   selector: 'hc-v2-settings',
@@ -41,6 +42,13 @@ import { HcService, HcV2Settings } from './hc.service';
           <option value="GBP">GBP</option><option value="USD">USD</option><option value="EUR">EUR</option></select>
         <small class="hc-hint">Coin price screen: Coinbase public spot price of the coin your main pool mines (every 5 min, only while the hcukOS LCD screens are on).</small>
       </div>
+            <div class="hc-form-row mt-2" style="align-items:flex-start">
+        <label style="padding-top:.3rem">Pool link overrides</label>
+        <textarea nbInput fullWidth rows="2" [(ngModel)]="poolLinkOverrides"
+                  placeholder="Optional: host:port=https://example.com/wallet/{address} (one per line, supports {address})"
+                  style="min-width:18rem; flex:1; font-size:.78rem"></textarea>
+      </div>
+      <div class="hc-hint">Optional custom dashboard URL overrides for the Dashboard Pool Card quick link (saved per browser). Exact <code>host:port</code>, then <code>host</code>, or a bare URL with <code>&#123;address&#125;</code>.</div>
       <div class="hc-actions"><button type="button" nbButton size="small" status="primary" [disabled]="saving" (click)="save()">Save</button>
         <span class="hc-orange" *ngIf="restart"> Saved — restart the miner to apply the miner name.</span></div>
     </nb-card-body>
@@ -53,6 +61,7 @@ export class HcV2SettingsComponent implements OnInit {
   arHours = 24;
   saving = false;
   restart = false;
+  poolLinkOverrides = loadPoolLinkOverridesText();
   constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService) {}
   ngOnInit(): void { this.load(); }
   load() {
@@ -79,6 +88,7 @@ export class HcV2SettingsComponent implements OnInit {
     return o.replace(/-+$/, '');
   }
   save() {
+    savePoolLinkOverridesText(this.poolLinkOverrides);
     if (!this.s) return;
     const h = Math.round(+this.arHours || 0);
     const max = this.s.autoRebootMax || 5000;

@@ -7,7 +7,8 @@ import { OtpAuthService } from '../../../services/otp-auth.service';
 import { HcService } from '../../../pages/hcukos/hc.service';
 import { TranslateService } from '@ngx-translate/core';
 import { map, switchMap, takeUntil } from 'rxjs/operators';
-import { Subject, Observable } from 'rxjs';
+import { Subject, Observable, interval } from 'rxjs';
+import { formatTabTitle } from '../../../pages/hcukos/hc-pool-link';
 import { IIdentifyV2 } from 'src/app/models/IIdentifyV2';
 
 @Component({
@@ -77,14 +78,23 @@ export class HeaderComponent implements OnInit, OnDestroy {
   /** v2 final (items 4, 8): IP + hostname / miner name in the header, browser tab "hcukOS · <name>" */
   hostIp = '';
   hostName = '';
+  liveHashGh = 0;
+  private onLiveHashrate = (e: Event) => {
+    const gh = Number((e as CustomEvent).detail || 0);
+    if (isFinite(gh) && gh >= 0) {
+      this.liveHashGh = gh;
+      this.setTabTitle();
+    }
+  };
   private setTabTitle() {
     const n = this.minerName || this.hostName;
-    document.title = n ? `hcukOS · ${n}` : 'hcukOS';
+    document.title = formatTabTitle(n, this.liveHashGh);
   }
 
   ngOnInit() {
     this.loadSidebarStateFromLocalStorage();
     window.addEventListener('hc-miner-name', this.onMinerName);
+    window.addEventListener('hc-live-hashrate', this.onLiveHashrate);
     this.http.get<any>('/api/v2/hc/v2').subscribe({
       next: r => { this.minerName = String(r?.minerNameClean || ''); this.setTabTitle(); },
       error: () => {},
@@ -92,8 +102,24 @@ export class HeaderComponent implements OnInit, OnDestroy {
     window.addEventListener('hc-header-logo', this.onHeaderLogo);
     this.http.get<any>('/api/system/info').subscribe({
       // rc.3 (item 9): in setup (AP) mode the station IP is 0.0.0.0: show the address this page was opened on
-      next: r => { const ip = String(r?.hostip || ''); this.hostIp = ip && ip !== '0.0.0.0' ? ip : (/^\d+\.\d+\.\d+\.\d+$/.test(location.hostname) ? location.hostname : ''); this.hostName = String(r?.hostname || ''); this.setTabTitle(); },
+      next: r => {
+        const ip = String(r?.hostip || '');
+        this.hostIp = ip && ip !== '0.0.0.0' ? ip : (/^\d+\.\d+\.\d+\.\d+$/.test(location.hostname) ? location.hostname : '');
+        this.hostName = String(r?.hostname || '');
+        const gh = Number(r?.hashRate ?? r?.performance?.hashRate ?? 0);
+        if (isFinite(gh) && gh > 0) this.liveHashGh = gh;
+        this.setTabTitle();
+      },
       error: () => this.setTabTitle(),
+    });
+    interval(10000).pipe(takeUntil(this.destroy$)).subscribe(() => {
+      this.http.get<any>('/api/system/info').subscribe({
+        next: r => {
+          const gh = Number(r?.hashRate ?? r?.performance?.hashRate ?? 0);
+          if (isFinite(gh) && gh > 0) { this.liveHashGh = gh; this.setTabTitle(); }
+        },
+        error: () => {},
+      });
     });
     this.http.get<any>('/api/v2/hc/splash').subscribe({
       next: r => { if (r?.logos?.headerCustom) this.headerLogoSrc = '/api/v2/hc/logo/header?v=' + r.logos.headerKey; },
@@ -209,6 +235,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
 
   ngOnDestroy() {
     window.removeEventListener('hc-miner-name', this.onMinerName);
+    window.removeEventListener('hc-live-hashrate', this.onLiveHashrate);
     window.removeEventListener('hc-header-logo', this.onHeaderLogo);
     this.destroy$.next();
     this.destroy$.complete();

@@ -6,6 +6,7 @@ import { NbToastrService } from '@nebular/theme';
 import { switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
 import { HcAlertConfig, HcService } from './hc.service';
+import { HC_CELEBRATION_OPTIONS, HcCelebrationConfig, HcCelebrationService, HcCelebrationStyle } from './hc-celebration.service';
 
 @Component({
   selector: 'hc-alerts-card',
@@ -34,6 +35,24 @@ import { HcAlertConfig, HcService } from './hc.service';
       <div class="hc-form-row hc-lcd-latched" *ngIf="lcdAlert === 'possible_block' || lcdAlert === 'best_all_time'">
         <span>LCD is holding <b>{{ lcdAlert === 'possible_block' ? 'Possible Block!' : 'New All-Time Best' }}</b></span>
         <button nbButton size="tiny" status="warning" (click)="dismissLcd()">Dismiss</button>
+      </div>
+      <div class="hc-celeb-box mt-2">
+        <div class="hc-celeb-title">Web UI celebrations <span class="hc-badge hc-badge-gold">lightweight · zero hash overhead</span></div>
+        <div class="hc-form-row hc-celeb-row">
+          <label for="hc-celeb-best">New All-Time Best celebration</label>
+          <select id="hc-celeb-best" class="hc-select" [(ngModel)]="celebCfg.bestStyle" (ngModelChange)="saveCelebrations()">
+            <option *ngFor="let opt of celebOptions" [value]="opt.value">{{ opt.label }}</option>
+          </select>
+          <button type="button" nbButton size="tiny" status="warning" [disabled]="celebCfg.bestStyle === 'off'" (click)="previewCelebration('best')">Preview</button>
+        </div>
+        <div class="hc-form-row hc-celeb-row">
+          <label for="hc-celeb-block">Possible Block celebration</label>
+          <select id="hc-celeb-block" class="hc-select" [(ngModel)]="celebCfg.blockStyle" (ngModelChange)="saveCelebrations()">
+            <option *ngFor="let opt of celebOptions" [value]="opt.value">{{ opt.label }}</option>
+          </select>
+          <button type="button" nbButton size="tiny" status="warning" [disabled]="celebCfg.blockStyle === 'off'" (click)="previewCelebration('block')">Preview</button>
+        </div>
+        <div class="hc-hint">Celebrations are saved per browser and trigger automatically when a web alert arrives.</div>
       </div>
       <div class="hc-form-row mt-2">
         <nb-toggle [(ngModel)]="cfg.webhook">Webhook (Telegram / Discord)</nb-toggle>
@@ -76,8 +95,19 @@ export class HcAlertsCardComponent implements OnInit {
   url = '';
   clearUrl = false;
   saving = false;
+  readonly celebOptions = HC_CELEBRATION_OPTIONS;
+  celebCfg: HcCelebrationConfig;
 
-  constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService) {}
+  constructor(private hc: HcService, private toastr: NbToastrService, private otpAuth: OtpAuthService, private celeb: HcCelebrationService) {
+    this.celebCfg = this.celeb.getConfig();
+  }
+  saveCelebrations() {
+    this.celebCfg = this.celeb.saveConfig(this.celebCfg);
+  }
+  previewCelebration(kind: 'best' | 'block') {
+    const style: HcCelebrationStyle = kind === 'block' ? this.celebCfg.blockStyle : this.celebCfg.bestStyle;
+    this.celeb.preview(style, kind);
+  }
 
   ngOnInit(): void { this.load(); }
   load() {

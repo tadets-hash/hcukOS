@@ -72,6 +72,8 @@
           <span *ngIf="p.bestDiff">best <b class="hcd-foot-best">{{ diff(p.bestDiff) }}</b></span>
         </div>
         <div class="hcd-pool-lat">
+          <a class="hcd-pool-link" *ngIf="poolWalletLink(p) as lnk" [href]="lnk.url" target="_blank" rel="noopener"
+             [title]="'Open live ' + lnk.label + ' wallet / stats page'">{{ lnk.label }} ↗</a>
           <span class="hc-pool-latency" *ngIf="(p.pingMs && p.pingMs > 0) || (p.shareMs && p.shareMs > 0)" title="Ping RTT and share submit response latency">Ping {{ p.pingMs && p.pingMs > 0 ? (p.pingMs | number:'1.0-0') + ' ms' : '—' }} · Share {{ p.shareMs && p.shareMs > 0 ? (p.shareMs | number:'1.0-0') + ' ms' : '—' }}</span>
         </div>
       </div>
@@ -99,7 +101,7 @@
   <hc-graphs [pools]="poolNrs" [poolNames]="poolNames" [status]="pools"></hc-graphs>
 
   <div class="hcd-mid">
-    <div class="hcd-card hcd-status hcd-status-wide">
+    <div class="hcd-card hcd-status hcd-status-wide hcd-best-card">
       <div class="hcd-label">Status</div>
       <div class="hcd-status-grid">
         <div class="hcd-row"><span>ASIC</span><b>{{ info?.thermal?.asicTemp | number:'1.0-0' }}<small>°C</small></b></div>

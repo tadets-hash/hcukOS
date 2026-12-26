@@ -137,3 +137,83 @@ mat-icon{
 
 /* Importing Bootstrap SCSS file. */
 @import 'bootstrap/scss/bootstrap';
+
+/* ── hcukOS v2.1.0-rc5: Unified wordmark branding (26 Dec 2026) ─────────────── */
+.hc-wm { font-weight: 800; letter-spacing: 0.02em; white-space: nowrap; }
+.hc-wm-hc { color: #FFFFFF !important; }
+.hc-wm-uk { color: #EF3B4D !important; }
+.hc-wm-os { color: #2DD4BF !important; }
+
+/* ── hcukOS v2.1.0-rc5: Sleek nb-toggle & properly centred nb-checkbox ─────── */
+nb-toggle {
+  .toggle {
+    width: 2.75rem !important;
+    height: 1.45rem !important;
+    border-radius: 999px !important;
+    position: relative !important;
+    padding: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    transition: background-color 0.18s ease, border-color 0.18s ease !important;
+  }
+  .toggle-switcher {
+    width: 1.125rem !important;
+    height: 1.125rem !important;
+    border-radius: 50% !important;
+    top: 50% !important;
+    left: 0.125rem !important;
+    transform: translateY(-50%) !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35) !important;
+    transition: left 0.18s ease, background-color 0.18s ease !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+  .toggle.checked .toggle-switcher {
+    left: calc(100% - 1.25rem) !important;
+    transform: translateY(-50%) !important;
+  }
+  /* Never show oversized checkmark icon inside the round toggle knob */
+  .toggle-switcher nb-icon,
+  .toggle-switcher svg,
+  .toggle-switcher .nb-icon {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+  }
+}
+
+nb-checkbox {
+  .custom-checkbox {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    overflow: hidden !important;
+    padding: 0 !important;
+    box-sizing: border-box !important;
+    line-height: 1 !important;
+  }
+  .custom-checkbox nb-icon,
+  .custom-checkbox .custom-checkbox-icon {
+    width: 0.72rem !important;
+    height: 0.72rem !important;
+    max-width: 0.72rem !important;
+    max-height: 0.72rem !important;
+    font-size: 0.72rem !important;
+    line-height: 1 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    margin: 0 !important;
+    position: static !important;
+    transform: none !important;
+  }
+  .custom-checkbox nb-icon svg,
+  .custom-checkbox .custom-checkbox-icon svg {
+    width: 0.72rem !important;
+    height: 0.72rem !important;
+    max-width: 0.72rem !important;
+    max-height: 0.72rem !important;
+    display: block !important;
+  }
+}

@@ -10,7 +10,7 @@ import { HttpClient } from '@angular/common/http';
   template: `
     <div class="hc-brand-foot">
       <div class="hc-bf-os">
-        <div class="hc-bf-name">hcuk<em>OS</em></div>
+        <div class="hc-bf-name hc-wm"><span class="hc-wm-hc">hc</span><span class="hc-wm-uk">uk</span><span class="hc-wm-os">OS</span></div>
         <div class="hc-bf-sub">hcukOS · forked from <a href="https://github.com/shufps/ESP-Miner-NerdQAxePlus" target="_blank" rel="noopener">NerdOS</a></div>
       </div>
       <a class="hc-bf-ix" *ngIf="isQx" href="https://x.com/IxTechCrypto" target="_blank" rel="noopener" title="IxTech on X">

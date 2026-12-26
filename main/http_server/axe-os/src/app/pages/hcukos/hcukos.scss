@@ -605,7 +605,9 @@ $hc-navy-2: #13294b;
   nb-checkbox .custom-checkbox nb-icon,
   nb-checkbox .custom-checkbox .custom-checkbox-icon {
     color: #1a0c02 !important;
-    font-size: .8rem !important;
+    font-size: .72rem !important;
+    width: .72rem !important;
+    height: .72rem !important;
   }
   nb-checkbox:hover .custom-checkbox { border-color: #f26a1b !important; }
 
@@ -638,4 +640,64 @@ $hc-navy-2: #13294b;
   input.hc-range::-moz-range-progress { height: 4px; border-radius: 3px; background: #f26a1b; }
   input.hc-range::-moz-range-thumb { width: 11px; height: 11px; border-radius: 50%; background: #f26a1b; border: 2px solid #0b1f3f; }
   input.hc-range:disabled { opacity: .4; cursor: default; }
+}
+
+// hcukOS v2.1.0-rc5: Dashboard Pool-Wallet Quick Link & Alerts Celebration selectors
+.hcd-pool-lat {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .45rem;
+  width: 100%;
+  min-height: 1.15rem;
+  line-height: 1.15rem;
+}
+.hcd-pool-lat .hc-pool-latency { margin-left: auto; }
+.hcd-pool-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .2rem;
+  font-size: .7rem;
+  font-weight: 700;
+  color: #2dd4bf !important;
+  text-decoration: none;
+  padding: .08rem .38rem;
+  border-radius: 999px;
+  border: 1px solid rgba(45, 212, 191, .35);
+  background: rgba(45, 212, 191, .08);
+  white-space: nowrap;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.hcd-pool-link:hover {
+  background: rgba(45, 212, 191, .18);
+  border-color: rgba(45, 212, 191, .75);
+  color: #ffffff !important;
+}
+.hc-celeb-box {
+  padding: .6rem .75rem;
+  border-radius: 8px;
+  border: 1px solid rgba(211, 160, 73, .24);
+  background: rgba(5, 21, 52, .38);
+}
+.hc-celeb-title {
+  font-size: .78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: #d3a049;
+  margin-bottom: .4rem;
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+}
+.hc-celeb-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-top: .35rem;
+}
+.hc-celeb-row label {
+  min-width: 13.5rem;
+  margin: 0;
 }

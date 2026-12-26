@@ -9,6 +9,7 @@ import { NbButtonModule, NbCardModule, NbCheckboxModule, NbInputModule, NbSelect
 import { HcChartComponent } from './hc-chart.component';
 import { HcClockComponent, HcGraphsComponent, HcHeartbeatComponent } from './hc-graphs.component';
 import { HcAlertToastComponent } from './hc-alert-toast.component';
+import { HcCelebrationOverlayComponent } from './hc-celebration-overlay.component';
 import { HcAlertsCardComponent } from './hc-alerts-card.component';
 import { HcQuietCardComponent } from './hc-quiet-card.component';
 import { HcLogosCardComponent } from './hc-logos-card.component';
@@ -31,11 +32,11 @@ import { HcCoffeeCardComponent, HcLcdRotateComponent, HcV2SettingsComponent } fr
 @NgModule({
   declarations: [HcConfirmComponent, HcBackupPromptComponent, HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcProfileEditorComponent, HcSplashComponent,
                  HcSplitComponent, HcDashboardComponent, HcBrandFooterComponent,
-                 HcChartComponent, HcGraphsComponent, HcClockComponent, HcHeartbeatComponent, HcAlertToastComponent, HcAlertsCardComponent, HcQuietCardComponent, HcBackupCardComponent, HcLogosCardComponent, HcHeaderLogoCardComponent,
+                 HcChartComponent, HcGraphsComponent, HcClockComponent, HcHeartbeatComponent, HcAlertToastComponent, HcCelebrationOverlayComponent, HcAlertsCardComponent, HcQuietCardComponent, HcBackupCardComponent, HcLogosCardComponent, HcHeaderLogoCardComponent,
                  HcV2SettingsComponent, HcLcdRotateComponent, HcCoffeeCardComponent, HcStorageCardComponent, HcDonateBannerComponent, HcStratumCardComponent],
   imports: [RouterModule, CommonModule, FormsModule, NbCardModule, NbButtonModule, NbCheckboxModule, NbInputModule, NbSelectModule, NbToggleModule, HttpClientModule],
   exports: [HcPoolsComponent, HcSchedulesComponent, HcBestComponent, HcSplashComponent, HcSplitComponent, HcDashboardComponent, HcBrandFooterComponent,
-            HcChartComponent, HcGraphsComponent, HcClockComponent, HcHeartbeatComponent, HcAlertToastComponent, HcAlertsCardComponent, HcQuietCardComponent, HcBackupCardComponent, HcLogosCardComponent, HcHeaderLogoCardComponent,
+            HcChartComponent, HcGraphsComponent, HcClockComponent, HcHeartbeatComponent, HcAlertToastComponent, HcCelebrationOverlayComponent, HcAlertsCardComponent, HcQuietCardComponent, HcBackupCardComponent, HcLogosCardComponent, HcHeaderLogoCardComponent,
                  HcV2SettingsComponent, HcLcdRotateComponent, HcCoffeeCardComponent, HcStorageCardComponent, HcDonateBannerComponent, HcStratumCardComponent],
 })
 export class HcukosModule {}

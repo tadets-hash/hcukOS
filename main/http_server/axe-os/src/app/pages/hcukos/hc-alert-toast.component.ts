@@ -2,6 +2,7 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { Subscription, interval, startWith, switchMap } from 'rxjs';
 import { HcAlert, HcService, formatDiff, formatTs, formatUptime } from './hc.service';
+import { HcCelebrationService } from './hc-celebration.service';
 
 @Component({
   selector: 'hc-alert-toast',
@@ -87,7 +88,7 @@ export class HcAlertToastComponent implements OnInit, OnDestroy {
     this.hc.dismissLcdAlert().subscribe({ error: () => {} });
   }
 
-  constructor(private hc: HcService) {}
+  constructor(private hc: HcService, private celeb: HcCelebrationService) {}
 
   ngOnInit(): void {
     this.sub = interval(5000).pipe(startWith(0), switchMap(() => this.hc.getAlerts(this.seq < 0 ? 0 : this.seq))).subscribe({
@@ -119,6 +120,8 @@ export class HcAlertToastComponent implements OnInit, OnDestroy {
   private next() {
     this.shown = this.queue.shift() || null;
     if (!this.shown) return;
+    if (this.shown.type === 'possible_block') this.celeb.trigger('block');
+    else if (this.shown.type === 'best_all_time') this.celeb.trigger('best');
     clearTimeout(this.timer);
     if (this.shown.type !== 'possible_block') this.timer = setTimeout(() => this.close(), 15000);
   }

@@ -255,8 +255,7 @@ nb-select {
   min-width: 0;
   overflow: hidden;
   .header-hcukos__banner { height: 48px; width: auto; max-width: 100%; object-fit: contain; border-radius: 4px; }
-  .header-hcukos__os { font-weight: 800; font-size: 1.35rem; color: #f6f5f5; letter-spacing: .02em; white-space: nowrap;
-    span { color: #f26a1b; } }
+  .header-hcukos__os { font-weight: 800; font-size: 1.35rem; color: #FFFFFF; letter-spacing: .02em; white-space: nowrap; }
 }
 // v2.0.0-alpha.4: the banner keeps its alpha.1 place (centred in the header); alpha.2/3 gave the miner name
 // an equal flexible share (flex: 1 1 0), which pushed the banner left and put the name in the middle.

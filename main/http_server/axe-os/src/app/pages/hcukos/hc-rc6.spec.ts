@@ -1,0 +1,50 @@
+// hcukOS v2.1.0-rc6 unit tests: full-semver update comparison (incl. -rcN) and Rabid Mining z0 link
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { GithubUpdateService } from '../../services/github-update.service';
+import { resolvePoolWalletUrl } from './hc-pool-link';
+
+describe('hcukOS v2.1.0-rc6 update version comparison', () => {
+  let svc: GithubUpdateService;
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    svc = TestBed.inject(GithubUpdateService);
+  });
+
+  it('orders release candidates numerically', () => {
+    expect(svc.compareVersions('hcukOS v2.1.0-rc5', 'v2.1.0-rc6')).toBe(-1);
+    expect(svc.compareVersions('hcukOS v2.1.0-rc6', 'v2.1.0-rc5')).toBe(1);
+    expect(svc.compareVersions('hcukOS v2.1.0-rc6', 'v2.1.0-rc6')).toBe(0);
+    expect(svc.compareVersions('v2.1.0-rc9', 'v2.1.0-rc10')).toBe(-1);
+  });
+
+  it('treats the final release as newer than its release candidates', () => {
+    expect(svc.compareVersions('hcukOS v2.1.0-rc6', 'v2.1.0')).toBe(-1);
+    expect(svc.compareVersions('hcukOS v2.1.0', 'v2.1.0-rc6')).toBe(1);
+  });
+
+  it('compares core versions and pre-release stages', () => {
+    expect(svc.compareVersions('hcukOS v2.0.0', 'v2.1.0-rc1')).toBe(-1);
+    expect(svc.compareVersions('hcukOS v2.1.0-rc6', 'v2.2.0-alpha.1')).toBe(-1);
+    expect(svc.compareVersions('v2.1.0-alpha.3', 'v2.1.0-beta.1')).toBe(-1);
+    expect(svc.compareVersions('v2.1.0-beta.9', 'v2.1.0-rc1')).toBe(-1);
+    expect(svc.compareVersions('hcukOS v2.1.0-rc5', 'v2.0.0')).toBe(1);
+  });
+
+  it('reports update status correctly', () => {
+    const rel = (tag: string) => ({ tag_name: tag } as any);
+    expect(svc.getUpdateStatus('hcukOS v2.1.0-rc5', rel('v2.1.0-rc6'))).toBe('update-available' as any);
+    expect(svc.getUpdateStatus('hcukOS v2.1.0-rc6', rel('v2.1.0-rc6'))).toBe('up-to-date' as any);
+  });
+});
+
+describe('hcukOS v2.1.0-rc6 Rabid Mining z0 link', () => {
+  it('links z0.rabidmining.com to the z0 my-stats page', () => {
+    const l = resolvePoolWalletUrl('z0.rabidmining.com', 23333, 'z0w123.rig1', []);
+    expect(l?.url).toBe('https://pool.rabidmining.com/z0#mystats');
+  });
+  it('does not change other pools', () => {
+    expect(resolvePoolWalletUrl('public-pool.io', 21496, 'bc1qabc.x', [])?.label).toBe('Public Pool');
+  });
+});

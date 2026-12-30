@@ -105,7 +105,7 @@ class StratumTaskBase {
 /**
  * @brief Stratum V1 task - handles JSON-RPC based Stratum V1 protocol.
  */
-class StratumTaskV1 : public StratumTaskBase {
+class StratumTaskV1 : public virtual StratumTaskBase {
     friend StratumManager;
 
   protected:

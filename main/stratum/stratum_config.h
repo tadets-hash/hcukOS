@@ -23,7 +23,11 @@ class StratumConfig {
     bool m_enonceSub = false;
     bool m_tls = false;
     StratumProtocol m_protocol = STRATUM_V1;
-    uint32_t m_suggestDiff = 0; // rc.2 (item 17): per-pool mining.suggest_difficulty, 0 = global setting
+    uint32_t m_suggestDiff = 0;
+    // rc6 (X-03): SV2 options of the endpoint this connection currently uses (owned copies)
+    char *m_sv2Auth = nullptr;
+    uint16_t m_sv2Channel = 0;
+    bool m_sv2RequireAuth = false; // rc.2 (item 17): per-pool mining.suggest_difficulty, 0 = global setting
 
   public:
     StratumConfig(int pool);
@@ -33,6 +37,7 @@ class StratumConfig {
         safe_free(m_host);
         safe_free(m_user);
         safe_free(m_password);
+        safe_free(m_sv2Auth);
     }
 
     void copyInto(StratumConfig *dst);
@@ -96,6 +101,12 @@ class StratumConfig {
     bool isSV2() {
         return m_protocol == STRATUM_V2;
     }
+
+    // rc6 (X-03)
+    void setSv2Opts(const char *auth, uint16_t channel, bool requireAuth);
+    const char *getSv2Auth() const { return m_sv2Auth ? m_sv2Auth : ""; }
+    uint16_t getSv2Channel() const { return m_sv2Channel; }
+    bool getSv2RequireAuth() const { return m_sv2RequireAuth; }
 
     //static void toLog(const StratumConfig &cfg, const char* prefix="");
 };

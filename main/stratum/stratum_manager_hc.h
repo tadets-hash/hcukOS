@@ -9,6 +9,11 @@
 #include "../hashchaser/hc_config.h"
 #include "../hashchaser/hc_core.h"
 
+// rc6 (X-03): max simultaneous SV2 sessions in multi-pool mode (see release notes for the RAM budget)
+#ifndef HC_SV2_MAX_SESSIONS
+#define HC_SV2_MAX_SESSIONS 6
+#endif
+
 namespace hc {
 // a reachability probe the HashChaser service runs outside of the manager lock
 struct ProbeReq {
@@ -53,6 +58,8 @@ class StratumManagerHC : public StratumManagerDualPool {
     void applyEndpointLocked(int ch);
     int statusLocked(int ch);
     int channelForSlotLocked(int slot) const;
+    bool sv2AllowedLocked(int ch);
+    bool m_wantSv2[STRATUM_MAX_CONN] = {false}; // endpoint asks for SV2
 
     bool reloadConfig(int index) override;
     void verifyCfg(int pool, uint16_t *mode, uint16_t *maxFee, bool *force) override;

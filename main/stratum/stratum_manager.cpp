@@ -90,6 +90,11 @@ bool StratumManager::reloadConfig(int index)
 
 StratumTaskBase* StratumManager::createTask(int index)
 {
+    // rc6 (X-03): the multi-pool manager picks SV1/SV2 per endpoint at runtime, so its connections get a
+    // task that can speak both protocols.
+    if (isHcManager()) {
+        return new StratumTaskFlex(this, index);
+    }
     if (m_stratumConfig[index]->isSV2()) {
         return new StratumTaskV2(this, index);
     }

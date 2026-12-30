@@ -88,8 +88,19 @@
                 </select>
                 <div class="hc-hint">now: <b>{{ coinNow(s.slot) }}</b></div>
               </td>
-              <td><select class="hc-select" disabled title="hcukOS multi-pool connects with Stratum V1. Stratum V2 (experimental) is only available for the stock pools 1/2 with the multi-pool manager off (Settings page).">
-                <option>SV1</option></select></td>
+              <td class="hc-proto">
+                <select class="hc-select" [(ngModel)]="s.protocol" [ngModelOptions]="{standalone: true}" [name]="'proto'+s.slot"
+                  title="Stratum protocol of this pool: SV1 (JSON) or SV2 (Noise-encrypted, experimental)">
+                  <option [ngValue]="0">SV1</option>
+                  <option [ngValue]="1">SV2</option>
+                </select>
+                <div *ngIf="+s.protocol === 1" class="hc-sv2-opts">
+                  <input nbInput fieldSize="tiny" [(ngModel)]="s.sv2AuthorityPubkey" [ngModelOptions]="{standalone: true}" [name]="'sv2pk'+s.slot"
+                    placeholder="authority key (optional)" title="SV2 authority public key (base58). Empty = encrypted but the pool identity is not checked." />
+                  <nb-checkbox [(checked)]="s.sv2RequireAuth"
+                    title="Refuse to connect unless the pool's certificate matches the authority key">require auth</nb-checkbox>
+                </div>
+              </td>
               <td><input nbInput fieldSize="small" [(ngModel)]="s.url" placeholder="pool.example.com" /></td>
               <td><input nbInput fieldSize="small" type="number" [(ngModel)]="s.port" style="max-width: 6rem" /></td>
               <td><input nbInput fieldSize="small" [(ngModel)]="s.user" placeholder="address.worker" /></td>
@@ -122,7 +133,19 @@
               <td class="hc-hint">backup</td>
               <td><nb-toggle [(checked)]="s.backup.enabled" status="warning"></nb-toggle></td>
               <td></td>
-              <td><select class="hc-select" disabled title="Backups connect with Stratum V1 (multi-pool)."><option>SV1</option></select></td>
+              <td class="hc-proto">
+                <select class="hc-select" [(ngModel)]="s.backup.protocol" [ngModelOptions]="{standalone: true}" [name]="'bproto'+s.slot"
+                  [disabled]="!s.backup.enabled" title="Stratum protocol of this backup (independent of its pool)">
+                  <option [ngValue]="0">SV1</option>
+                  <option [ngValue]="1">SV2</option>
+                </select>
+                <div *ngIf="+s.backup.protocol === 1" class="hc-sv2-opts">
+                  <input nbInput fieldSize="tiny" [(ngModel)]="s.backup.sv2AuthorityPubkey" [ngModelOptions]="{standalone: true}" [name]="'bsv2pk'+s.slot"
+                    [disabled]="!s.backup.enabled" placeholder="authority key (optional)" />
+                  <nb-checkbox [(checked)]="s.backup.sv2RequireAuth"
+                    [disabled]="!s.backup.enabled">require auth</nb-checkbox>
+                </div>
+              </td>
               <td><input nbInput fieldSize="small" [(ngModel)]="s.backup.url" placeholder="backup.example.com" [disabled]="!s.backup.enabled" /></td>
               <td><input nbInput fieldSize="small" type="number" [(ngModel)]="s.backup.port" style="max-width: 6rem" [disabled]="!s.backup.enabled" /></td>
               <td><input nbInput fieldSize="small" [(ngModel)]="s.backup.user" placeholder="address.worker" [disabled]="!s.backup.enabled" /></td>
@@ -148,13 +171,20 @@
         The pool sees one worker sending shares from two connections (its hashrate and best-share stats get mixed). Give each pool a
         distinct suffix, e.g. <code>{{ d.user }}_p{{ d.pools[0] }}</code> and <code>{{ d.user }}_p{{ d.pools[1] }}</code>.
       </div>
+      <!-- rc6 (X-06): Rabid Mining z0 quick preset -->
+      <div class="hc-presets" style="margin:.6rem 0;display:flex;flex-wrap:wrap;gap:.5rem;align-items:center">
+        <span class="hc-hint" style="margin:0">Quick presets:</span>
+        <button type="button" nbButton size="tiny" status="basic" *ngFor="let i of presetSlots()" (click)="applyRabidZ0(i)"
+          [title]="'Fill pool ' + (i + 1) + ' with z0.rabidmining.com:23333 (SHA-256). Nothing is saved until you press Save pools.'">Pool {{ i + 1 }} → Rabid Mining z0 (:23333)</button>
+      </div>
+      <div class="hc-hint" *ngIf="sv2Note()" style="margin:.3rem 0">{{ sv2Note() }}</div>
       <small class="hc-hint"><b>Name</b> is only a local label (LCD, dashboard, alerts); it is never sent to the pool. The pool identifies you by
         <b>Worker / user</b> (<code>address.worker</code>): use a distinct <code>.suffix</code> per pool.<br />
         <b>Coin:</b> Auto detects BTC / BCH / XEC / DGB / LCC / PPC / NMC / AUR / BC2 from the pool name, the address in the user and the block
         template; "?" means it can't tell (e.g. BTC vs BCH with legacy addresses): pick the coin manually. It only sets the ticker, reward and odds.<br />
         Host without "stratum+tcp://". Pools 1/2 are the same pools as on the Settings page.
         A pool switches to its backup after 90 s without work and goes back when the pool answers again (checked every
-        {{ recheckMin }} min). hcukOS connects with Stratum V1 in multi-pool mode.<br />
+        {{ recheckMin }} min). <b>Protocol</b>: each pool and each backup chooses SV1 or SV2 independently (rc6).<br />
         <b>ESub</b> = mining.extranonce.subscribe (only if the pool asks for it). <b>Verify</b> = coinbase verification of the pool's
         block template: <i>Address</i> checks that your address is paid in the coinbase, <i>Addr + fee</i> also checks the pool fee is
         at most the set %; <i>force</i> stops sending shares to that pool (its share is redistributed) while the check fails.

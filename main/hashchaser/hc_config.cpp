@@ -36,6 +36,70 @@ void freeSlot(SlotCfg &s)
     free(s.host); s.host = nullptr;
     free(s.user); s.user = nullptr;
     free(s.pass); s.pass = nullptr;
+    free(s.sv2Auth); s.sv2Auth = nullptr;
+}
+
+// rc6 (X-03): SV2 authority key / channel type / require-auth of one endpoint.
+// Slots 1/2 (not backups) keep the stock keys so the Settings / Stratum card and the Pools page agree.
+static void sv2Key(char *buf, size_t len, int slot, bool backup, const char *field)
+{
+    snprintf(buf, len, backup ? "hc_b%d_%s" : "hc_s%d_%s", slot + 1, field);
+}
+
+void loadSv2Opts(int slot, bool backup, SlotCfg &out)
+{
+    char k[24];
+    free(out.sv2Auth);
+    out.sv2Auth = nullptr;
+    if (slot < 0 || slot >= NUM_SLOTS) {
+        out.sv2Auth = strdup("");
+        out.sv2Channel = 0;
+        out.sv2RequireAuth = false;
+        return;
+    }
+    if (!backup && slot == 0) {
+        out.sv2Auth = Config::getSV2AuthorityPubkey();
+        out.sv2Channel = Config::getSV2ChannelType();
+        out.sv2RequireAuth = Config::isSV2RequireAuth();
+    } else if (!backup && slot == 1) {
+        out.sv2Auth = Config::getFallbackSV2AuthorityPubkey();
+        out.sv2Channel = Config::getFallbackSV2ChannelType();
+        out.sv2RequireAuth = Config::isFallbackSV2RequireAuth();
+    } else {
+        sv2Key(k, sizeof(k), slot, backup, "sv2pk");   out.sv2Auth = Config::cfgGetStrAlloc(k, "");
+        sv2Key(k, sizeof(k), slot, backup, "sv2ch");   out.sv2Channel = Config::cfgGetU16(k, 0);
+        sv2Key(k, sizeof(k), slot, backup, "sv2auth"); out.sv2RequireAuth = Config::cfgGetU16(k, 0) != 0;
+    }
+    if (!out.sv2Auth) out.sv2Auth = strdup("");
+    if (out.sv2Channel != 1) out.sv2Channel = 0;
+}
+
+static bool okStr(const char *s, size_t max);
+static void saveSv2Opts(int slot, bool backup, JsonObjectConst o)
+{
+    if (slot < 0 || slot >= NUM_SLOTS) return;
+    char k[24];
+    bool stock = !backup && slot < 2;
+    if (o["sv2AuthorityPubkey"].is<const char *>()) {
+        const char *v = o["sv2AuthorityPubkey"].as<const char *>();
+        if (okStr(v, 80)) {
+            if (stock && slot == 0) Config::setSV2AuthorityPubkey(v);
+            else if (stock) Config::setFallbackSV2AuthorityPubkey(v);
+            else { sv2Key(k, sizeof(k), slot, backup, "sv2pk"); Config::cfgSetStr(k, v); }
+        }
+    }
+    if (!o["sv2ChannelType"].isNull()) {
+        uint16_t v = o["sv2ChannelType"].as<int>() == 1 ? 1 : 0;
+        if (stock && slot == 0) Config::setSV2ChannelType(v);
+        else if (stock) Config::setFallbackSV2ChannelType(v);
+        else { sv2Key(k, sizeof(k), slot, backup, "sv2ch"); Config::cfgSetU16(k, v); }
+    }
+    if (o["sv2RequireAuth"].is<bool>()) {
+        bool v = o["sv2RequireAuth"].as<bool>();
+        if (stock && slot == 0) Config::setSV2RequireAuth(v);
+        else if (stock) Config::setFallbackSV2RequireAuth(v);
+        else { sv2Key(k, sizeof(k), slot, backup, "sv2auth"); Config::cfgSetU16(k, v ? 1 : 0); }
+    }
 }
 
 void loadSlot(int slot, SlotCfg &out)
@@ -74,13 +138,14 @@ void loadSlot(int slot, SlotCfg &out)
         key(k, sizeof(k), slot, "pass"); out.pass = Config::cfgGetStrAlloc(k, "x");
         key(k, sizeof(k), slot, "tls");  out.tls = Config::cfgGetU16(k, 0) != 0;
         key(k, sizeof(k), slot, "esub"); out.enonceSub = Config::cfgGetU16(k, 0) != 0;
-        out.protocol = 0;
+        key(k, sizeof(k), slot, "proto"); out.protocol = Config::cfgGetU16(k, 0) == 1 ? 1 : 0; // rc6
     }
     if (!out.host) out.host = strdup("");
     if (!out.user) out.user = strdup("");
     if (!out.pass) out.pass = strdup("");
     key(k, sizeof(k), slot, "sdiff");
     out.suggestDiff = (uint32_t) Config::cfgGetU64(k, 0);
+    loadSv2Opts(slot, false, out);
 }
 
 static void bkey(char *buf, size_t len, int slot, const char *field)
@@ -104,12 +169,13 @@ void loadBackup(int slot, SlotCfg &out)
     bkey(k, sizeof(k), slot, "pass"); out.pass = Config::cfgGetStrAlloc(k, "x");
     bkey(k, sizeof(k), slot, "tls");  out.tls = Config::cfgGetU16(k, 0) != 0;
     bkey(k, sizeof(k), slot, "esub"); out.enonceSub = Config::cfgGetU16(k, 0) != 0;
-    out.protocol = 0;
+    bkey(k, sizeof(k), slot, "proto"); out.protocol = Config::cfgGetU16(k, 0) == 1 ? 1 : 0; // rc6
     if (!out.host) out.host = strdup("");
     if (!out.user) out.user = strdup("");
     if (!out.pass) out.pass = strdup("");
     key(k, sizeof(k), slot, "sdiff"); // rc.2: a backup suggests the same difficulty as its pool
     out.suggestDiff = (uint32_t) Config::cfgGetU64(k, 0);
+    loadSv2Opts(slot, true, out);
 }
 
 bool backupUsable(int slot)
@@ -173,6 +239,11 @@ static void saveBackup(int slot, JsonObjectConst o)
     if (o["port"].is<uint16_t>()) { bkey(k, sizeof(k), slot, "port"); Config::cfgSetU16(k, o["port"].as<uint16_t>()); }
     if (o["tls"].is<bool>()) { bkey(k, sizeof(k), slot, "tls"); Config::cfgSetU16(k, o["tls"].as<bool>() ? 1 : 0); }
     if (o["enonceSubscribe"].is<bool>()) { bkey(k, sizeof(k), slot, "esub"); Config::cfgSetU16(k, o["enonceSubscribe"].as<bool>() ? 1 : 0); }
+    if (!o["protocol"].isNull() && o["protocol"].is<long long>()) { // rc6 (X-03)
+        bkey(k, sizeof(k), slot, "proto");
+        Config::cfgSetU16(k, o["protocol"].as<int>() == 1 ? 1 : 0);
+    }
+    saveSv2Opts(slot, true, o);
     saveVerify(slot, true, o);
 }
 
@@ -222,6 +293,14 @@ void saveSlot(int slot, JsonObjectConst o)
         if (Config::cfgGetU64(k, 0) != v) Config::cfgSetU64(k, v);
     }
     saveVerify(slot, false, o);
+    // rc6 (X-03): per-slot protocol. Slots 1/2 = stock keys (sv2_proto / fbsv2_proto).
+    if (!o["protocol"].isNull() && (o["protocol"].is<long long>() || o["protocol"].is<bool>())) {
+        uint16_t pr = o["protocol"].as<int>() == 1 ? 1 : 0;
+        if (slot == 0) Config::setStratumProtocol(pr);
+        else if (slot == 1) Config::setFallbackStratumProtocol(pr);
+        else { key(k, sizeof(k), slot, "proto"); Config::cfgSetU16(k, pr); }
+    }
+    saveSv2Opts(slot, false, o);
     const char *url = o["url"].is<const char *>() ? o["url"].as<const char *>() : nullptr;
     const char *user = o["user"].is<const char *>() ? o["user"].as<const char *>() : nullptr;
     const char *pass = o["password"].is<const char *>() ? o["password"].as<const char *>() : nullptr;
@@ -305,6 +384,9 @@ void slotToJson(int slot, JsonObject obj, bool includePassword)
     obj["tls"] = s.tls;
     obj["enonceSubscribe"] = s.enonceSub;
     obj["protocol"] = s.protocol;
+    obj["sv2AuthorityPubkey"] = s.sv2Auth ? s.sv2Auth : "";
+    obj["sv2ChannelType"] = s.sv2Channel;
+    obj["sv2RequireAuth"] = s.sv2RequireAuth;
     obj["enabled"] = s.enabled;
     obj["suggestDiff"] = s.suggestDiff; // rc.2, additive
     obj["stock"] = slot < 2;
@@ -320,7 +402,10 @@ void slotToJson(int slot, JsonObject obj, bool includePassword)
     if (includePassword) bo["password"] = b.pass;
     bo["tls"] = b.tls;
     bo["enonceSubscribe"] = b.enonceSub;
-    bo["protocol"] = 0;
+    bo["protocol"] = b.protocol;
+    bo["sv2AuthorityPubkey"] = b.sv2Auth ? b.sv2Auth : "";
+    bo["sv2ChannelType"] = b.sv2Channel;
+    bo["sv2RequireAuth"] = b.sv2RequireAuth;
     verifyToJson(slot, true, bo);
     freeSlot(b);
 }

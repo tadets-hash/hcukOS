@@ -96,12 +96,31 @@ int StratumManagerHC::channelForSlotLocked(int slot) const
     return -1;
 }
 
+
+// rc6 (X-03): SV2 session budget. A connection may run SV2 when fewer than HC_SV2_MAX_SESSIONS OTHER
+// connections are configured for SV2 on their current endpoint. Lower connection numbers win.
+bool StratumManagerHC::sv2AllowedLocked(int ch)
+{
+    if (HC_SV2_MAX_SESSIONS >= STRATUM_MAX_CONN) return true;
+    int used = 0;
+    for (int o = 0; o < STRATUM_MAX_CONN; o++) {
+        if (o == ch || m_fsm[o].numCand == 0 || m_fsm[o].offline) continue;
+        const Cand &c = m_cand[o][m_fsm[o].candIdx % m_fsm[o].numCand];
+        hc::SlotCfg s;
+        if (c.backup) hc::loadBackup(c.slot, s); else hc::loadSlot(c.slot, s);
+        if (s.protocol == 1 && o < ch) used++;
+        hc::freeSlot(s);
+    }
+    return used < HC_SV2_MAX_SESSIONS;
+}
+
 bool StratumManagerHC::reloadConfig(int ch)
 {
     if (ch < 0 || ch >= STRATUM_MAX_CONN) return false;
     const hc::ChannelFsm &f = m_fsm[ch];
     if (f.numCand == 0 || f.offline) {
         // inactive / offline connection: empty host keeps the stratum task idle
+        m_wantSv2[ch] = false;
         return m_stratumConfig[ch]->assign("", 0, "", "", false, false, STRATUM_V1);
     }
     const Cand &c = m_cand[ch][f.candIdx % f.numCand];
@@ -110,14 +129,26 @@ bool StratumManagerHC::reloadConfig(int ch)
         hc::loadBackup(c.slot, s);
     } else {
         hc::loadSlot(c.slot, s);
-        if (s.protocol != 0) {
-            ESP_LOGW(TAG, "pool %d uses SV2, hcukOS multi-pool connects with SV1", c.slot + 1);
+    }
+    // rc6 (X-03): honour the protocol chosen for this endpoint (pool or its backup).
+    StratumProtocol proto = STRATUM_V1;
+    if (s.protocol == 1) {
+        if (sv2AllowedLocked(ch)) {
+            proto = STRATUM_V2;
+        } else {
+            ESP_LOGW(TAG, "connection %d (pool %d%s): SV2 selected but the SV2 session limit (%d) is reached, using SV1",
+                     ch + 1, c.slot + 1, c.backup ? " backup" : "", HC_SV2_MAX_SESSIONS);
         }
     }
+    m_wantSv2[ch] = s.protocol == 1;
+    bool optsChanged = strcmp(m_stratumConfig[ch]->getSv2Auth(), s.sv2Auth ? s.sv2Auth : "") != 0 ||
+                       m_stratumConfig[ch]->getSv2RequireAuth() != s.sv2RequireAuth;
+    m_stratumConfig[ch]->setSv2Opts(s.sv2Auth, (uint16_t) s.sv2Channel, s.sv2RequireAuth);
     // v2: miner name appended as wallet.name (a user with its own ".worker" is left as typed)
     char *u = hc::v2UserWithName(s.user ? strdup(s.user) : nullptr);
-    bool changed = m_stratumConfig[ch]->assign(s.host, s.port, u, s.pass, s.enonceSub, s.tls, STRATUM_V1);
+    bool changed = m_stratumConfig[ch]->assign(s.host, s.port, u, s.pass, s.enonceSub, s.tls, proto);
     changed |= m_stratumConfig[ch]->setSuggestDiff(s.suggestDiff); // rc.2 (item 17)
+    if (optsChanged && proto == STRATUM_V2) changed = true; // rc6: new SV2 authority key -> reconnect
     free(u);
     hc::freeSlot(s);
     return changed;
@@ -627,7 +658,7 @@ void StratumManagerHC::getManagerInfoJson(JsonObject &obj, bool verbose)
         if (verbose) {
             pool["active"] = active;
             pool["verifyBlocked"] = getVerifyBlockedReason(i) ? getVerifyBlockedReason(i) : "";
-            pool["activeProtocol"] = 0;
+            pool["activeProtocol"] = (m_stratumConfig[i] && m_stratumConfig[i]->isSV2()) ? 1 : 0;
             pool["encrypted"] = m_stratumConfig[i] ? m_stratumConfig[i]->isTLS() : false;
         }
     }

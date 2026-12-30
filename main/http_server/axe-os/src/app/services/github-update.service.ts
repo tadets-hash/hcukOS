@@ -151,21 +151,34 @@ export class GithubUpdateService {
    * Returns: 1 if v1 > v2, -1 if v1 < v2, 0 if equal
    */
   public compareVersions(v1: string, v2: string): number {
-    // Remove 'v' prefix if present
-    const cleanV1 = v1.replace(/^v/, '');
-    const cleanV2 = v2.replace(/^v/, '');
-
-    const parts1 = cleanV1.split('.').map(p => parseInt(p) || 0);
-    const parts2 = cleanV2.split('.').map(p => parseInt(p) || 0);
-
-    for (let i = 0; i < Math.max(parts1.length, parts2.length); i++) {
-      const p1 = parts1[i] || 0;
-      const p2 = parts2[i] || 0;
-
+    // rc6: full semantic-version comparison. The firmware reports e.g. "hcukOS v2.1.0-rc5";
+    // the old code compared parseInt() parts only, so rc5, rc6 and 2.1.0 all looked equal.
+    const parse = (v: string) => {
+      let s = String(v || '').trim().replace(/^hcukOS\s*/i, '').replace(/^v/i, '');
+      s = s.split('+')[0];
+      const dash = s.indexOf('-');
+      const core = (dash >= 0 ? s.slice(0, dash) : s).split('.').map(p => parseInt(p, 10) || 0);
+      const pre = dash >= 0 ? s.slice(dash + 1) : '';
+      return { core, pre };
+    };
+    const a = parse(v1);
+    const b = parse(v2);
+    for (let i = 0; i < 3; i++) {
+      const p1 = a.core[i] || 0;
+      const p2 = b.core[i] || 0;
       if (p1 > p2) return 1;
       if (p1 < p2) return -1;
     }
-
+    // same x.y.z: a release without a pre-release suffix is newer than any pre-release
+    if (!a.pre && !b.pre) return 0;
+    if (!a.pre) return 1;
+    if (!b.pre) return -1;
+    const rank = (p: string) => (/^alpha/i.test(p) ? 0 : /^beta/i.test(p) ? 1 : /^rc/i.test(p) ? 2 : 1);
+    const num = (p: string) => { const m = p.match(/(\d+)(?!.*\d)/); return m ? parseInt(m[1], 10) : 0; };
+    const ra = rank(a.pre), rb = rank(b.pre);
+    if (ra !== rb) return ra > rb ? 1 : -1;
+    const na = num(a.pre), nb = num(b.pre);
+    if (na !== nb) return na > nb ? 1 : -1;
     return 0;
   }
 

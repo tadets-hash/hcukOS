@@ -1,3 +1,5 @@
+#include <cstring>
+#include <cstdlib>
 #pragma once
 #include "stratum_config.h"
 #include "ArduinoJson.h"
@@ -126,6 +128,18 @@ void StratumConfig::copyInto(StratumConfig *dst)
     dst->m_tls       = m_tls;
     dst->m_protocol  = m_protocol;
     dst->m_suggestDiff = m_suggestDiff;
+    dst->setSv2Opts(m_sv2Auth, m_sv2Channel, m_sv2RequireAuth);
+}
+
+void StratumConfig::setSv2Opts(const char *auth, uint16_t channel, bool requireAuth)
+{
+    if (!auth) auth = "";
+    if (!m_sv2Auth || strcmp(m_sv2Auth, auth) != 0) {
+        safe_free(m_sv2Auth);
+        m_sv2Auth = strdup(auth);
+    }
+    m_sv2Channel = channel;
+    m_sv2RequireAuth = requireAuth;
 }
 
 

@@ -1,3 +1,4 @@
+#include "hashchaser/hc_version.h"
 #include "stratum_task_v2.h"
 #include "stratum_manager.h"
 
@@ -39,6 +40,10 @@ StratumTaskV2::StratumTaskV2(StratumManager *manager, int index)
     m_channelType = SV2_CHANNEL_EXTENDED; // default
 
     m_recvBuf = (uint8_t *) MALLOC(SV2_MAX_RECV_SIZE);
+    m_frameBuf = (uint8_t *) MALLOC(SV2_MAX_FRAME_SIZE); // rc6: was a 2 KB member (internal RAM when the task object is internal)
+    if (!m_frameBuf) {
+        ESP_LOGE(TAG, "Failed to allocate %d byte SV2 frame buffer", SV2_MAX_FRAME_SIZE);
+    }
     if (!m_recvBuf) {
         ESP_LOGE(TAG, "Failed to allocate %d byte SV2 receive buffer", SV2_MAX_RECV_SIZE);
     }
@@ -58,9 +63,10 @@ StratumTransport *StratumTaskV2::selectTransport()
 
     // Whether this pool requires the server certificate to be verified. Defaults to
     // false so existing configs keep today's connect-unauthenticated behavior.
-    bool require_auth = m_config->isPrimary()
-        ? Config::isSV2RequireAuth()
-        : Config::isFallbackSV2RequireAuth();
+    // rc6 (X-03): multi-pool connections carry the SV2 options of their own endpoint
+    bool require_auth = m_manager->isHcManager() ? m_config->getSv2RequireAuth()
+        : m_config->isPrimary() ? Config::isSV2RequireAuth()
+                                : Config::isFallbackSV2RequireAuth();
     m_noiseTransport.setRequireAuth(require_auth);
 
     return &m_noiseTransport;
@@ -68,9 +74,9 @@ StratumTransport *StratumTaskV2::selectTransport()
 
 bool StratumTaskV2::loadAuthorityPubkey(uint8_t out[32])
 {
-    char *b58_key = m_config->isPrimary()
-        ? Config::getSV2AuthorityPubkey()
-        : Config::getFallbackSV2AuthorityPubkey();
+    char *b58_key = m_manager->isHcManager() ? strdup(m_config->getSv2Auth())
+        : m_config->isPrimary() ? Config::getSV2AuthorityPubkey()
+                                : Config::getFallbackSV2AuthorityPubkey();
 
     if (!b58_key || strlen(b58_key) == 0) {
         safe_free(b58_key);
@@ -132,7 +138,7 @@ void StratumTaskV2::protocolLoop()
     // (SV2 uses the same version mask concept as V1)
     // create_job_set_version_mask(m_index, 0x1fffe000);
 
-    if (!m_recvBuf) {
+    if (!m_recvBuf || !m_frameBuf) {
         ESP_LOGE(m_tag, "No SV2 receive buffer, cannot run protocol loop");
         return;
     }
@@ -246,11 +252,11 @@ bool StratumTaskV2::sendSetupConnection()
              asic_model ? asic_model : "",
              m_channelType == SV2_CHANNEL_EXTENDED ? "extended" : "standard");
 
-    int frame_len = sv2_build_setup_connection(m_frameBuf, sizeof(m_frameBuf),
+    int frame_len = sv2_build_setup_connection(m_frameBuf, SV2_MAX_FRAME_SIZE,
                                                m_config->getHost(), m_config->getPort(),
                                                device_model ? device_model : "",
                                                asic_model ? asic_model : "",
-                                               "", "", setup_flags);
+                                               HCUKOS_NAME "/" HCUKOS_VERSION, "", setup_flags); // rc6: firmware id
     if (frame_len < 0) {
         ESP_LOGE(m_tag, "Failed to build SetupConnection frame");
         return false;
@@ -314,11 +320,11 @@ bool StratumTaskV2::sendOpenChannel()
     if (m_channelType == SV2_CHANNEL_EXTENDED) {
         ESP_LOGI(m_tag, "Opening extended mining channel (user=%s)", user ? user : "(empty)");
         frame_len = sv2_build_open_extended_mining_channel(
-            m_frameBuf, sizeof(m_frameBuf), 1, user ? user : "", hash_rate, 6);
+            m_frameBuf, SV2_MAX_FRAME_SIZE, 1, user ? user : "", hash_rate, 6);
     } else {
         ESP_LOGI(m_tag, "Opening standard mining channel (user=%s)", user ? user : "(empty)");
         frame_len = sv2_build_open_standard_mining_channel(
-            m_frameBuf, sizeof(m_frameBuf), 1, user ? user : "", hash_rate);
+            m_frameBuf, SV2_MAX_FRAME_SIZE, 1, user ? user : "", hash_rate);
     }
 
     if (frame_len < 0) {
@@ -810,4 +816,52 @@ void StratumTaskV2::enqueueExtendedJob(sv2_ext_job_t *job)
                             m_sv2_conn.extranonce_size,
                             0x1fffe000, pdiff, job->clean_jobs);
     sv2_ext_job_free(job);
+}
+
+// ============================================================================
+// rc6 (X-03): protocol-switching task
+// ============================================================================
+
+StratumTaskFlex::StratumTaskFlex(StratumManager *manager, int index)
+    : StratumTaskBase(manager, index), StratumTaskV1(manager, index), StratumTaskV2(manager, index)
+{
+}
+
+void *StratumTaskFlex::operator new(size_t n)
+{
+    // keep the ~3 KB object out of internal RAM
+    void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? p : ::operator new(n);
+}
+
+void StratumTaskFlex::operator delete(void *p)
+{
+    heap_caps_free(p);
+}
+
+void StratumTaskFlex::protocolLoop()
+{
+    if (useSv2()) {
+        StratumTaskV2::protocolLoop();
+    } else {
+        StratumTaskV1::protocolLoop();
+    }
+}
+
+void StratumTaskFlex::submitShare(const char *jobid, const char *extranonce_2, const uint32_t ntime, const uint32_t nonce,
+                                 const uint32_t version_rolled, const uint32_t version_base)
+{
+    if (useSv2()) {
+        StratumTaskV2::submitShare(jobid, extranonce_2, ntime, nonce, version_rolled, version_base);
+    } else {
+        StratumTaskV1::submitShare(jobid, extranonce_2, ntime, nonce, version_rolled, version_base);
+    }
+}
+
+StratumTransport *StratumTaskFlex::selectTransport()
+{
+    if (useSv2()) {
+        return StratumTaskV2::selectTransport();
+    }
+    return StratumTaskV1::selectTransport();
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "stratum_task.h"
+#include "esp_heap_caps.h"
 #include "stratum_transport_noise.h"
 
 extern "C" {
@@ -24,7 +25,7 @@ class StratumManager;
  *   receive loop (NewMiningJob/NewExtendedMiningJob + SetNewPrevHash) →
  *   submit shares
  */
-class StratumTaskV2 : public StratumTaskBase {
+class StratumTaskV2 : public virtual StratumTaskBase {
     friend StratumManager;
 
   protected:
@@ -65,10 +66,27 @@ class StratumTaskV2 : public StratumTaskBase {
     bool loadAuthorityPubkey(uint8_t out[32]);
 
     // Frame buffers
-    uint8_t m_frameBuf[SV2_MAX_FRAME_SIZE];
+    uint8_t *m_frameBuf = nullptr;  ///< rc6: SV2_MAX_FRAME_SIZE bytes, PSRAM, allocated in ctor
     uint8_t *m_recvBuf = nullptr;   ///< SV2_MAX_RECV_SIZE bytes, allocated in ctor
     uint8_t m_hdrBuf[SV2_FRAME_HEADER_SIZE];
 
   public:
     StratumTaskV2(StratumManager *manager, int index);
+};
+
+// rc6 (X-03): one stratum task object that speaks SV1 or SV2 depending on the protocol of the endpoint
+// the connection currently uses (per-slot SV1/SV2, including fail-over to a backup with another protocol).
+// Virtual inheritance: one shared StratumTaskBase (flags, config, timers) for both protocol implementations.
+class StratumTaskFlex : public StratumTaskV1, public StratumTaskV2 {
+  public:
+    StratumTaskFlex(StratumManager *manager, int index);
+    static void *operator new(size_t n);
+    static void operator delete(void *p);
+
+  protected:
+    void protocolLoop() override;
+    void submitShare(const char *jobid, const char *extranonce_2, const uint32_t ntime, const uint32_t nonce,
+                     const uint32_t version_rolled, const uint32_t version_base) override;
+    StratumTransport *selectTransport() override;
+    bool useSv2() const { return m_config && m_config->isSV2(); }
 };

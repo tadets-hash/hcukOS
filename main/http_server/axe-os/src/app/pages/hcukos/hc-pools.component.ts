@@ -123,13 +123,16 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
       const o: any = { slot: s.slot, name: s.name, url: s.url, port: +s.port, user: s.user, tls: !!s.tls,
                        suggestDiff: Math.max(0, Math.min(4294967295, Math.round(+(s.suggestDiff || 0)))),
                        enonceSubscribe: !!s.enonceSubscribe, enabled: !!s.enabled, coin: s.coin || 'Auto',
-                       verifyMode: +(s.verifyMode || 0), verifyMaxFee: Math.round(+(s.verifyMaxFee ?? 30)), verifyForce: !!s.verifyForce };
+                       verifyMode: +(s.verifyMode || 0), verifyMaxFee: Math.round(+(s.verifyMaxFee ?? 30)), verifyForce: !!s.verifyForce ,
+                       protocol: +s.protocol === 1 ? 1 : 0, sv2AuthorityPubkey: (s.sv2AuthorityPubkey || '').trim(),
+                       sv2RequireAuth: !!s.sv2RequireAuth };
       if (s.password) o.password = s.password;
       if (s.userMasked && !s.user) delete o.user;   // rc.2: masked donation user stays as stored
       const b = s.backup;
       o.backup = { enabled: !!b.enabled, url: (b.url || '').trim(), port: +b.port || 3333, user: b.user || '', tls: !!b.tls,
                    enonceSubscribe: !!b.enonceSubscribe, verifyMode: +(b.verifyMode || 0), verifyMaxFee: Math.round(+(b.verifyMaxFee ?? 30)),
-                   verifyForce: !!b.verifyForce };
+                   verifyForce: !!b.verifyForce, protocol: +b.protocol === 1 ? 1 : 0,
+                   sv2AuthorityPubkey: (b.sv2AuthorityPubkey || '').trim(), sv2RequireAuth: !!b.sv2RequireAuth };
       if (b.password) o.backup.password = b.password;
       if ((b as any).userMasked && !b.user) delete o.backup.user;
       return o;
@@ -194,4 +197,33 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
   /** v2: max pool fee shown in % (stored in 0.1 % steps) */
   feePct(v?: number): number { return (v ?? 30) / 10; }
   setFee(o: { verifyMaxFee?: number }, pct: any) { o.verifyMaxFee = Math.max(0, Math.min(1000, Math.round((+pct || 0) * 10))); }
+
+  /** rc6 (X-06): pool slots that exist on this board */
+  presetSlots(): number[] { return Array.from({ length: this.maxPools }, (_, i) => i); }
+
+  /** rc6 (X-06): Rabid Mining z0 (SHA-256 lane, z0.rabidmining.com:23333). Fills the form only; Save pools stores it. */
+  applyRabidZ0(i: number) {
+    const s: any = this.slots[i];
+    if (!s) return;
+    s.name = 'Rabid z0';
+    s.url = 'z0.rabidmining.com';
+    s.port = 23333;
+    s.coin = 'Auto';
+    s.protocol = 0;
+    s.tls = false;
+    s.enabled = true;
+    this.toastr.info('Filled Pool ' + (i + 1) + ' with Rabid Mining z0 (z0.rabidmining.com:23333). Enter your worker ID and press Save pools.', 'Preset');
+  }
+
+  /** rc6 (X-03): note when more endpoints ask for SV2 than the SV2 session budget allows */
+  sv2Note(): string {
+    const lim = +(this.status as any)?.sv2MaxSessions || 6;
+    let n = 0;
+    for (const s of this.slots as any[]) {
+      if (s.slot > this.maxPools) continue;
+      if (+s.protocol === 1) n++;
+    }
+    if (n > lim) return n + ' pools are set to SV2, but this firmware runs at most ' + lim + ' SV2 sessions at once; the extra pools connect with SV1.';
+    return '';
+  }
 }

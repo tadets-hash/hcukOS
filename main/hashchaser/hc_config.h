@@ -18,7 +18,11 @@ struct SlotCfg {
     char *pass = nullptr;
     bool tls = false;
     bool enonceSub = false;
-    int protocol = 0; // 0 = SV1, 1 = SV2 (only stock slots 1/2 can be SV2)
+    int protocol = 0; // 0 = SV1, 1 = SV2 (rc6: every slot and every backup, stored independently)
+    // rc6 (X-03): per-endpoint SV2 options. Slots 1/2 use the stock keys (sv2_auth_pk / fbsv2_authpk ...).
+    char *sv2Auth = nullptr;   // authority public key (base58), "" = do not verify
+    int sv2Channel = 0;        // 0 = extended, 1 = standard (firmware opens extended channels only)
+    bool sv2RequireAuth = false;
     bool enabled = true;
     uint32_t suggestDiff = 0; // rc.2 (item 17): per-pool mining.suggest_difficulty, 0 = the global Settings value
 };
@@ -32,6 +36,8 @@ void slotName(int slot, char *buf, size_t len);
 void loadBackup(int slot, SlotCfg &out);
 bool backupUsable(int slot);
 void freeSlot(SlotCfg &s);
+// rc6 (X-03): SV2 options of a slot (backup = false) or of its dedicated backup (backup = true)
+void loadSv2Opts(int slot, bool backup, SlotCfg &out);
 // applies only the fields present in obj; password "" with key "keepPass" ignored
 void saveSlot(int slot, JsonObjectConst obj);
 void slotToJson(int slot, JsonObject obj, bool includePassword);

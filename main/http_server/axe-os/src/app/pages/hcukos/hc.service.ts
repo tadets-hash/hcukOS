@@ -16,11 +16,13 @@ export function persistedOrThrow<T>(): (src: Observable<T>) => Observable<T> {
 export interface HcBackup {
   enabled: boolean; url: string; port: number; user: string; password?: string; tls: boolean; enonceSubscribe?: boolean;
   protocol?: number; verifyMode?: number; verifyMaxFee?: number; verifyForce?: boolean; // v2
+  sv2AuthorityPubkey?: string; sv2ChannelType?: number; sv2RequireAuth?: boolean; // rc6
 }
 export interface HcSlot {
   slot: number; name: string; url: string; port: number; user: string; password?: string;
   tls: boolean; enonceSubscribe: boolean; protocol: number; enabled: boolean; stock: boolean;
   backup: HcBackup;
+  sv2AuthorityPubkey?: string; sv2ChannelType?: number; sv2RequireAuth?: boolean; // rc6
   /** beta6: 'Auto' or a ticker (manual override) */
   coin?: string;
   /** v2: coinbase verification per pool: 0 off, 1 address, 2 address + max fee; fee in 0.1 % */

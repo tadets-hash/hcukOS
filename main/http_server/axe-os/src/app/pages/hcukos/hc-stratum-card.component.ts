@@ -45,7 +45,7 @@ interface StockPoolOpts { protocol: number; sv2AuthorityPubkey: string; sv2Chann
             <input nbInput fullWidth fieldSize="small" [(ngModel)]="p.sv2AuthorityPubkey" placeholder="pool authority key (base58)" />
             <nb-checkbox [(checked)]="p.sv2RequireAuth">Require authentication</nb-checkbox>
           </ng-container>
-          <div class="hc-hint">Stratum V2 is used with the multi-pool manager off; hcukOS multi-pool connects with V1.
+          <div class="hc-hint">Same setting as the Protocol column of this pool in the pools table above (multi-pool manager on or off).
             TLS, Extranonce Subscribe and Coinbase verification for this pool are in the pools table.</div>
         </div>
       </div>

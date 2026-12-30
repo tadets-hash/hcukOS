@@ -189,6 +189,11 @@ export function resolvePoolWalletUrl(
     return { url: 'https://braiins.com/pool', label: 'Braiins' };
   }
 
+  // 9b. rc6 (X-06): Rabid Mining z0 (SHA-256 lane :23333)
+  if (h === 'z0.rabidmining.com' || h.endsWith('.rabidmining.com') || h === 'rabidmining.com') {
+    return { url: 'https://pool.rabidmining.com/z0#mystats', label: 'Rabid Mining z0' };
+  }
+
   // 10. AtlasPool
   if (h.includes('atlaspool.io')) {
     return { url: 'https://atlaspool.io/', label: 'AtlasPool' };

@@ -190,8 +190,11 @@ static int noise_decrypt(const uint8_t key[32], uint64_t nonce_counter,
 
 sv2_noise_ctx_t *sv2_noise_create(void)
 {
-    sv2_noise_ctx_t *ctx = calloc(1, sizeof(sv2_noise_ctx_t));
+    // rc6 (X-03): Noise session state in PSRAM (falls back to internal RAM)
+    sv2_noise_ctx_t *ctx = SV2_SCRATCH_MALLOC(sizeof(sv2_noise_ctx_t));
+    if (!ctx) ctx = calloc(1, sizeof(sv2_noise_ctx_t));
     if (!ctx) return NULL;
+    memset(ctx, 0, sizeof(sv2_noise_ctx_t));
 
     ctx->secp_ctx = secp256k1_context_create(SECP256K1_CONTEXT_NONE);
     if (!ctx->secp_ctx) {
@@ -494,6 +497,11 @@ int sv2_noise_handshake(sv2_noise_ctx_t *ctx, esp_transport_handle_t transport,
     ctx->send_nonce = 0;
     ctx->recv_nonce = 0;
     ctx->handshake_complete = true;
+    // rc6: the secp256k1 context is only needed for the Noise_NX handshake; release it now.
+    if (ctx->secp_ctx) {
+        secp256k1_context_destroy(ctx->secp_ctx);
+        ctx->secp_ctx = NULL;
+    }
 
     float hs_elapsed_ms = (float)(esp_timer_get_time() - hs_start_us) / 1000.0f;
     ESP_LOGI(TAG, "Noise handshake complete (%.0f ms)", hs_elapsed_ms);

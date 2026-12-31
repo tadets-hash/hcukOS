@@ -74,7 +74,7 @@
         <div class="hcd-pool-lat">
           <a class="hcd-pool-link" *ngIf="poolWalletLink(p) as lnk" [href]="lnk.url" target="_blank" rel="noopener"
              [title]="'Open live ' + lnk.label + ' wallet / stats page'">{{ lnk.label }} ↗</a>
-          <span class="hc-pool-latency" *ngIf="(p.pingMs && p.pingMs > 0) || (p.shareMs && p.shareMs > 0)" title="Ping RTT and share submit response latency">Ping {{ p.pingMs && p.pingMs > 0 ? (p.pingMs | number:'1.0-0') + ' ms' : '—' }} · Share {{ p.shareMs && p.shareMs > 0 ? (p.shareMs | number:'1.0-0') + ' ms' : '—' }}</span>
+          <span class="hc-pool-latency" *ngIf="(p.pingMs && p.pingMs > 0) || (p.shareMs && p.shareMs > 0) || (p.switchCount && p.switchCount > 0)" title="Ping RTT, share submit response latency, and new-block notify-to-ASIC switch latency">Ping {{ p.pingMs && p.pingMs > 0 ? (p.pingMs | number:'1.0-0') + ' ms' : '—' }} · Share {{ p.shareMs && p.shareMs > 0 ? (p.shareMs | number:'1.0-0') + ' ms' : '—' }}<ng-container *ngIf="p.switchCount && p.switchCount > 0"> · Switch {{ p.switchMs | number:'1.1-1' }} ms</ng-container><ng-container *ngIf="(p.accepted + p.rejected) > 0 && p.stale"> · Stale {{ (p.stalePct || 0) | number:'1.2-2' }}%</ng-container></span>
         </div>
       </div>
     </div>

@@ -691,6 +691,9 @@ void StratumTaskV2::handleSubmitSharesError(const uint8_t *payload, uint32_t len
                                        error_code, sizeof(error_code)) == 0) {
         ESP_LOGW(m_tag, "Share rejected: %s", error_code);
         m_manager->recordShareResponse(m_index);
+        if (hc::JobSwitchTracker::isStaleReason(0, error_code)) {
+            hc::jobSwitch().onStaleRejected(m_index);
+        }
 
         m_manager->rejectedShare(m_index);
         m_manager->m_lastSubmitResponseTimestamp = esp_timer_get_time();

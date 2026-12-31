@@ -8,7 +8,8 @@
 #include <cstddef>
 
 #include "stratum_api.h"
-#include "stratum_hex.h" // Assumes that types like StratumApiV1Message,
+#include "stratum_hex.h"
+#include "hashchaser/hc_jobswitch.h" // Assumes that types like StratumApiV1Message,
                          // mining_notify, STRATUM_ID_SUBSCRIBE, etc., are defined here.
 #include "ArduinoJson.h"
 #include "psram_allocator.h"
@@ -338,6 +339,18 @@ bool StratumApi::parseResponses(JsonDocument &doc, StratumApiV1Message *message)
 {
     message->method = STRATUM_RESULT;
     message->response_success = parseResult(doc);
+    message->response_stale = false;
+    if (!message->response_success) {
+        JsonVariant err = doc["error"];
+        if (err.is<JsonArray>()) {
+            JsonArray arr = err.as<JsonArray>();
+            int code = arr.size() >= 1 ? arr[0].as<int>() : 0;
+            const char *msg = arr.size() >= 2 ? arr[1].as<const char *>() : nullptr;
+            message->response_stale = hc::JobSwitchTracker::isStaleReason(code, msg);
+        } else if (err.is<const char *>()) {
+            message->response_stale = hc::JobSwitchTracker::isStaleReason(0, err.as<const char *>());
+        }
+    }
     return true;
 }
 

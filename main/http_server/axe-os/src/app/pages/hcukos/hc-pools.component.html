@@ -125,6 +125,14 @@
                   <div class="hc-hint" *ngIf="l.status === 'redistributed' || l.status === 'on_backup'">
                     recheck in {{ secs(l.nextRecheckS) }}</div>
                   <div class="hc-hint" *ngIf="l.connected">{{ l.accepted }}/{{ l.rejected }} shares</div>
+                  <div class="hc-hint" *ngIf="l.connected && (l.accepted + l.rejected) > 0"
+                    [title]="'Stale shares rejected by pool (' + (l.stale || 0) + ' stale of ' + (l.accepted + l.rejected) + ' total)'">
+                    stale: <b [class.hc-orange]="(l.stalePct || 0) >= 1">{{ (l.stalePct || 0) | number:'1.2-2' }}%</b>
+                  </div>
+                  <div class="hc-hint" *ngIf="l.connected && (l.switchCount || 0) > 0"
+                    [title]="'New-block notify to ASIC push latency over ' + l.switchCount + ' switches (last / avg / max)'">
+                    switch: <b>{{ l.switchMs | number:'1.1-1' }}</b> / {{ l.switchAvgMs | number:'1.1-1' }} / {{ l.switchMaxMs | number:'1.1-1' }} ms
+                  </div>
                 </ng-container>
                 <ng-template #noLive><span class="hc-hint">—</span></ng-template>
               </td>

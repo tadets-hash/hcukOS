@@ -329,7 +329,7 @@ void StratumTaskV1::protocolLoop()
             return;
         }
 
-        ESP_LOGI(m_tag, "rx: %s", line); // debug incoming stratum messages
+        ESP_LOGD(m_tag, "rx: %s", line); // debug incoming stratum messages (rc7: LOGD keeps notify hot path fast)
 
         PSRAMAllocator allocator;
         JsonDocument doc(&allocator);

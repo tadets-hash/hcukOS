@@ -211,16 +211,18 @@ void StratumManager::dispatch(int pool, JsonDocument &doc)
 
     switch (m_stratum_api_v1_message.method) {
     case MINING_NOTIFY: {
-        setNetworkDifficulty(pool, m_stratum_api_v1_message.mining_notification->target);
-        processCoinbase(pool, m_stratum_api_v1_message.mining_notification);
-        create_job_mining_notify(pool, m_stratum_api_v1_message.mining_notification,
-                                 m_stratum_api_v1_message.should_abandon_work || selected->m_firstJob);
+        // hcukOS v2.1.0-rc7: push new work to create_jobs_task FIRST before non-critical
+        // network-diff / coinbase-verification work so clean_jobs reaches the ASIC immediately.
+        bool abandon = m_stratum_api_v1_message.should_abandon_work || selected->m_firstJob;
+        create_job_mining_notify(pool, m_stratum_api_v1_message.mining_notification, abandon);
 
         if (m_stratum_api_v1_message.mining_notification->ntime) {
             m_stratumTasks[pool]->m_validNotify = true;
         }
-
         selected->m_firstJob = false;
+
+        setNetworkDifficulty(pool, m_stratum_api_v1_message.mining_notification->target);
+        processCoinbase(pool, m_stratum_api_v1_message.mining_notification);
         break;
     }
 
@@ -267,7 +269,12 @@ void StratumManager::dispatch(int pool, JsonDocument &doc)
             ESP_LOGI(tag, "message result accepted");
             acceptedShare(pool);
         } else {
-            ESP_LOGW(tag, "message result rejected");
+            if (m_stratum_api_v1_message.response_stale) {
+                hc::jobSwitch().onStaleRejected(pool);
+                ESP_LOGW(tag, "message result rejected (stale)");
+            } else {
+                ESP_LOGW(tag, "message result rejected");
+            }
             rejectedShare(pool);
         }
         m_lastSubmitResponseTimestamp = esp_timer_get_time();

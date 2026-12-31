@@ -79,6 +79,8 @@ export interface HcProfile {
 }
 export interface HcPoolStatus {
   pingMs?: number; shareMs?: number;
+  stale?: number; stalePct?: number;
+  switchMs?: number; switchAvgMs?: number; switchMaxMs?: number; switchCount?: number;
   pool: number; connection: number; status: 'idle' | 'connecting' | 'online' | 'on_backup' | 'offline' | 'redistributed';
   statusCode: number; presetPermille: number; effectivePermille: number; gh: number;
   onBackup?: boolean; endpointPool?: number; endpointBackup?: boolean; host?: string; connected?: boolean;

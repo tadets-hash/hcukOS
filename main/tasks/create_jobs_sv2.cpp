@@ -4,6 +4,8 @@
 #include "global_state.h"
 #include "macros.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "hashchaser/hc_jobswitch.h"
 
 static const char *TAG = "create_jobs_sv2";
 
@@ -28,9 +30,14 @@ void create_job_sv2_standard(int pool, uint32_t job_id, uint32_t version,
     s_v2_standard[pool]->updateJob(job_id, version, merkle_root, prev_hash,
                                     ntime, nbits, version_mask, difficulty);
 
-    // Clear old jobs on clean flag
+    // Clear old jobs on clean flag and track fast job-switch burst
+    uint32_t sibMask = 0;
+    hc::jobSwitch().onNotify(pool, prev_hash, clean, esp_timer_get_time(), &sibMask);
     if (clean) {
         asicJobs.cleanJobs(pool);
+    }
+    for (int q = 0; q < STRATUM_MAX_CONN; q++) {
+        if (sibMask & (1u << q)) asicJobs.cleanJobs(q);
     }
 
     // Point the global miningInfo to our V2 standard instance
@@ -58,9 +65,14 @@ void create_job_sv2_extended(int pool, const sv2_ext_job_t *job,
     s_v2_extended[pool]->updateJob(job, extranonce_prefix, extranonce_prefix_len,
                                     extranonce_size, version_mask, difficulty);
 
-    // Clear old jobs on clean flag
+    // Clear old jobs on clean flag and track fast job-switch burst
+    uint32_t sibMask = 0;
+    hc::jobSwitch().onNotify(pool, job ? job->prev_hash : nullptr, clean, esp_timer_get_time(), &sibMask);
     if (clean) {
         asicJobs.cleanJobs(pool);
+    }
+    for (int q = 0; q < STRATUM_MAX_CONN; q++) {
+        if (sibMask & (1u << q)) asicJobs.cleanJobs(q);
     }
 
     // Point the global miningInfo to our V2 extended instance

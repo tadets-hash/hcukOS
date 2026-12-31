@@ -14,6 +14,7 @@
 #define DIFF_STRING_SIZE 12
 
 #include "stratum_limits.h"
+#include "hashchaser/hc_jobswitch.h"
 
 /**
  * @brief StratumManager handles pool selection, connection management, and failover.
@@ -131,6 +132,7 @@ class StratumManager {
 
     // reset stats for a single pool (called from loadSettings with mutex held)
     virtual void resetPoolSessionStats(int pool) {
+        hc::jobSwitch().resetStats(pool);
     }
 
   public:

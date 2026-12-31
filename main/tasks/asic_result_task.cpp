@@ -1,5 +1,6 @@
 #include "hashchaser/hc_v2.h"
 #include "hashchaser/hc_v2fw.h"
+#include "hashchaser/hc_jobswitch.h"
 #include <string.h>
 
 #include "esp_log.h"
@@ -131,10 +132,16 @@ void ASIC_result_task(void *pvParameters)
             SYSTEM_MODULE.pushShare(asic_result.asic_nr);
         }
 
-        // send duplicates to the server (they will get rejected and counted as rejected)
+        // send duplicates to the server (they will get rejected and counted as rejected),
+        // but skip shares whose job epoch was already superseded by clean_jobs=true (rc7)
         if (nonce_diff >= job->pool_diff) {
-            STRATUM_MANAGER->submitShare(job->pool_id, job->jobid, job->extranonce2, job->ntime, asic_result.nonce,
-                                    asic_result.rolled_version, job->version);
+            if (hc::jobSwitch().isGenCurrent(job->pool_id, job->job_gen)) {
+                STRATUM_MANAGER->submitShare(job->pool_id, job->jobid, job->extranonce2, job->ntime, asic_result.nonce,
+                                        asic_result.rolled_version, job->version);
+            } else {
+                hc::jobSwitch().onStaleSuppressed(job->pool_id);
+                ESP_LOGD(TAG, "(%s) suppressed stale share for superseded job %s", pool_str, job->jobid);
+            }
         }
 
         STRATUM_MANAGER->checkForBestDiff(job->pool_id, nonce_diff, job->target);

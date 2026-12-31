@@ -24,6 +24,9 @@ typedef struct
     // pool ID
     int pool_id;
 
+    // hcukOS v2.1.0-rc7: per-slot clean_jobs generation epoch for stale-share guard
+    uint32_t job_gen;
+
     char *jobid;
     char *extranonce2;
 } bm_job;

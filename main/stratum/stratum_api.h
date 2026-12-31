@@ -69,6 +69,7 @@ typedef struct
     uint32_t version_mask;
     // result
     bool response_success;
+    bool response_stale;
 } StratumApiV1Message;
 
 class StratumApi {

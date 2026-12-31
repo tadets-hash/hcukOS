@@ -16,6 +16,7 @@
 #include "boards/board.h"
 #include "macros.h"
 #include "system.h"
+#include "hashchaser/hc_jobswitch.h"
 
 #define PRIMARY 0
 #define SECONDARY 1
@@ -24,6 +25,7 @@ static const char *TAG = "create_jobs_task";
 
 pthread_mutex_t job_mutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t job_cond = PTHREAD_COND_INITIALIZER;
+static bool s_jobWakePending = false;
 
 pthread_mutex_t current_stratum_job_mutex = PTHREAD_MUTEX_INITIALIZER;
 
@@ -111,6 +113,7 @@ class MiningInfoV1 : public MiningInfoBase {
         next_job->extranonce2 = strdup(extranonce_2_str);
         next_job->pool_diff = active_stratum_difficulty;
         next_job->pool_id = pool_id;
+        next_job->job_gen = 0;
         next_job->asic_diff = asic_diff;
 
         return next_job;
@@ -238,6 +241,7 @@ static void create_job_timer(TimerHandle_t xTimer)
 void trigger_job_creation()
 {
     pthread_mutex_lock(&job_mutex);
+    s_jobWakePending = true;
     pthread_cond_signal(&job_cond);
     pthread_mutex_unlock(&job_mutex);
 }
@@ -284,9 +288,17 @@ void create_job_mining_notify(int pool, mining_notify *notify, bool abandonWork)
 {
     {
         PThreadGuard g(current_stratum_job_mutex);
-        // clear jobs for pool
+        uint32_t sibMask = 0;
+        hc::jobSwitch().onNotify(pool, notify ? notify->_prev_block_hash : nullptr, abandonWork,
+                                 esp_timer_get_time(), &sibMask);
+        // clear jobs for pool and any sibling slot known to hold the superseded prev_block_hash
         if (abandonWork) {
             asicJobs.cleanJobs(pool);
+        }
+        for (int q = 0; q < STRATUM_MAX_CONN; q++) {
+            if (sibMask & (1u << q)) {
+                asicJobs.cleanJobs(q);
+            }
         }
         ensureV1(pool)->create_job_mining_notify(notify);
     }
@@ -296,6 +308,7 @@ void create_job_mining_notify(int pool, mining_notify *notify, bool abandonWork)
 void create_job_invalidate(int pool)
 {
     PThreadGuard g(current_stratum_job_mutex);
+    hc::jobSwitch().onInvalidate(pool);
     miningInfo[pool]->invalidate();
     asicJobs.cleanJobs(pool);
 }
@@ -338,7 +351,10 @@ void create_jobs_task(void *pvParameters)
             vTaskSuspend(NULL);
         }
         pthread_mutex_lock(&job_mutex);
-        pthread_cond_wait(&job_cond, &job_mutex); // Wait for the timer or external trigger
+        while (!s_jobWakePending) {
+            pthread_cond_wait(&job_cond, &job_mutex); // Wait for the timer or external trigger
+        }
+        s_jobWakePending = false;
         pthread_mutex_unlock(&job_mutex);
 
         // job interval changed via UI
@@ -356,18 +372,49 @@ void create_jobs_task(void *pvParameters)
             continue;
         }
 
-        // select pool to mine for
-        active_pool = STRATUM_MANAGER->getNextActivePool();
-        if (active_pool < 0 || active_pool >= STRATUM_MAX_CONN) {
-            active_pool = 0;
-        }
+        // hcukOS v2.1.0-rc7: priority burst path for clean_jobs=true slots.
+        // Pop an urgent slot directly under current_stratum_job_mutex (no m_mutex contention).
+        bool isUrgent = false;
         {
-            static const char *poolStr[STRATUM_MAX_CONN] = {"Pri", "Sec", "P3", "P4", "P5", "P6"};
-            active_pool_str = poolStr[active_pool];
+            PThreadGuard g(current_stratum_job_mutex);
+            int up = hc::jobSwitch().popUrgent();
+            if (up >= 0) {
+                active_pool = up;
+                isUrgent = true;
+            }
         }
 
+        if (!isUrgent) {
+            // Normal scheduled tick: pick pool via weighted fair picker
+            active_pool = STRATUM_MANAGER->getNextActivePool();
+            if (active_pool < 0 || active_pool >= STRATUM_MAX_CONN) {
+                active_pool = 0;
+            }
+        }
+
+        uint32_t builtGen = 0;
         { // scope for mutex
             PThreadGuard g(current_stratum_job_mutex);
+            int64_t nowUs = esp_timer_get_time();
+
+            // Never push a known-stale sibling job while waiting for its clean_jobs notify
+            if (!isUrgent && hc::jobSwitch().isStaleWaiting(active_pool, nowUs)) {
+                int alt = -1;
+                for (int off = 1; off < STRATUM_MAX_CONN; off++) {
+                    int cand = (active_pool + off) % STRATUM_MAX_CONN;
+                    if (!hc::jobSwitch().isStaleWaiting(cand, nowUs) && miningInfo[cand]->isValid()) {
+                        alt = cand;
+                        break;
+                    }
+                }
+                if (alt < 0) {
+                    continue;
+                }
+                active_pool = alt;
+            }
+
+            static const char *poolStr[STRATUM_MAX_CONN] = {"Pri", "Sec", "P3", "P4", "P5", "P6"};
+            active_pool_str = poolStr[active_pool];
 
             // set current pool data
             MiningInfoBase *mi = miningInfo[active_pool];
@@ -380,8 +427,12 @@ void create_jobs_task(void *pvParameters)
                 ESP_LOGI(TAG, "(%s) New Work Received %s", active_pool_str, mi->getJobId());
             }
 
+            builtGen = hc::jobSwitch().gen(active_pool);
             uint32_t asic_diff = STRATUM_MANAGER->selectAsicDiff(active_pool, mi->getActiveDifficulty());
             next_job = mi->buildBmJob(extranonce_2, active_pool, asic_diff);
+            if (next_job) {
+                next_job->job_gen = builtGen;
+            }
         } // mutex
 
         // out of memory or invalid pool parameters, try again on the next tick
@@ -402,10 +453,32 @@ void create_jobs_task(void *pvParameters)
 
         ESP_LOGD(TAG, "(%s) Sent Job (%d): %02X", active_pool_str, active_pool, asic_job_id);
 
-        // save job
-        asicJobs.storeJob(next_job, asic_job_id);
+        // Verify generation did not advance while sendWork() was in flight (prevents stale-job leak)
+        bool stillCurrent = false;
+        bool moreUrgent = false;
+        {
+            PThreadGuard g(current_stratum_job_mutex);
+            stillCurrent = hc::jobSwitch().onAsicPush(active_pool, builtGen, esp_timer_get_time());
+            if (stillCurrent) {
+                asicJobs.storeJob(next_job, asic_job_id);
+            }
+            moreUrgent = hc::jobSwitch().hasUrgent();
+        }
+
+        if (!stillCurrent) {
+            free_bm_job(next_job);
+            trigger_job_creation();
+            continue;
+        }
 
         extranonce_2++;
+
+        if (isUrgent) {
+            xTimerReset(job_timer, 0);
+        }
+        if (moreUrgent) {
+            trigger_job_creation();
+        }
 
         // --- CAN: send raw job to each slave ---
         for (uint8_t slave = 0; slave < CAN_SLAVE_MAX; slave++) {

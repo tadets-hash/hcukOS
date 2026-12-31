@@ -581,11 +581,13 @@ $hc-navy-2: #13294b;
     color: #f6f5f5 !important;
     background: #0a2149 !important;
   }
-  .hc-days button[nbbutton][status="warning"] {
-    background: rgba(242, 106, 27, .2) !important;
+  // hcukOS v2.1.0-rc7: Nebular sets .status-warning class (not [status="warning"] attr)
+  .hc-days button[nbbutton].status-warning,
+  .hc-days button[nbbutton].hc-day-on {
+    background: #f26a1b !important;
     border-color: #f26a1b !important;
-    color: #ffb27a !important;
-    box-shadow: 0 0 6px rgba(242, 106, 27, .25) !important;
+    color: #0b162c !important;
+    box-shadow: 0 0 6px rgba(242, 106, 27, .35) !important;
   }
   button[nbbutton][status="basic"][disabled] { opacity: .45; }
 

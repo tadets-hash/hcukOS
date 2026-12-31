@@ -589,6 +589,16 @@ bool StratumManagerHC::poolsToJson(JsonArray arr)
             // v2.1: per-pool live ping RTT and share response latency (ms)
             o["pingMs"] = m_pingTasks[ch] ? m_pingTasks[ch]->get_last_ping_rtt() : 0.0;
             o["shareMs"] = m_lastShareMs[ch]; // beta6: auto-detected / manual ticker ("?" = ambiguous)
+            // v2.1.0-rc7: per-slot notify->ASIC switch latency (ms) and stale share %
+            {
+                auto jm = hc::jobSwitch().metrics(ch);
+                o["stale"] = jm.stale;
+                o["stalePct"] = (int) (hc::JobSwitchTracker::stalePct(m_accepted[ch], m_rejected[ch], jm.stale) * 100.0 + 0.5) / 100.0;
+                o["switchMs"] = (int) (jm.lastMs * 100.0f + 0.5f) / 100.0f;
+                o["switchAvgMs"] = (int) (jm.avgMs * 100.0f + 0.5f) / 100.0f;
+                o["switchMaxMs"] = (int) (jm.maxMs * 100.0f + 0.5f) / 100.0f;
+                o["switchCount"] = jm.switchCount;
+            }
             int64_t now = esp_timer_get_time();
             if (f.offline) {
                 int64_t next = f.lastProbeUs + m_recheckUs - now;

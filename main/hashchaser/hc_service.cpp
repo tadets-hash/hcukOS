@@ -1,6 +1,7 @@
 // hcukOS (HashChaser) beta3 - schedules, per-pool failover supervision and best-share history
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hc_service.h"
+#include "hc_bfswitch.h"
 #include <new>
 
 #include <pthread.h>
@@ -485,7 +486,7 @@ static void evaluateSchedules(bool force)
 }
 
 // TCP reachability check (connect only, no stratum handshake). Runs on the service task.
-static bool probeTcp(const char *host, uint16_t port, int timeoutMs)
+bool probeTcp(const char *host, uint16_t port, int timeoutMs)
 {
     if (!host || !host[0] || !port) return false;
     struct addrinfo hints;
@@ -523,6 +524,8 @@ static bool probeTcp(const char *host, uint16_t port, int timeoutMs)
     freeaddrinfo(res);
     return ok;
 }
+
+extern "C" bool hcProbeTcpGlobal(const char *host, int port) { return probeTcp(host, (uint16_t) port, 4000); }
 
 static ProbeReq s_probes[STRATUM_MAX_CONN]; // ~2.5KB, static to keep the task stack small
 
@@ -622,6 +625,7 @@ void serviceStart()
     s_lastFlushUs = esp_timer_get_time();
     // internal RAM stack on purpose: this task writes to flash (NVS)
     xTaskCreate(task, "hashchaser", 7168, NULL, 3, &s_task);
+    hc::bf::start(); // rc9: Block-Found Auto Pool Switch checker
 }
 
 bool serviceFlushAll(int timeoutMs)

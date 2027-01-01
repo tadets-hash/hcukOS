@@ -1,6 +1,9 @@
 #include "hashchaser/hc_v2.h"
 #include "hashchaser/hc_v2fw.h"
 #include "hashchaser/hc_jobswitch.h"
+#include "hashchaser/hc_bfswitch.h"
+#include "hashchaser/hc_beta5.h"
+#include "stratum/stratum_manager_hc.h"
 #include <string.h>
 
 #include "esp_log.h"
@@ -104,6 +107,14 @@ void ASIC_result_task(void *pvParameters)
             uint8_t hash_be[32];
             for (int bi = 0; bi < 32; bi++) hash_be[bi] = hash_le[31 - bi];
             hc::v2CaptureWinningBlock(job->pool_id, job->jobid, hash_be);
+            // rc9: Block-Found Auto Pool Switch (does nothing when the slot's switch is off)
+            if (hc::bf::enabled(job->pool_id)) {
+                uint32_t bfH = 0;
+                hc::templateBlockInfoForJob(job->pool_id, job->jobid, &bfH, nullptr);
+                int bfSlot = STRATUM_MANAGER->isHcManager() ? ((StratumManagerHC *) STRATUM_MANAGER)->getActiveSlot(job->pool_id) : job->pool_id;
+                hc::bf::onWinningBlock(job->pool_id, bfSlot < 0 ? job->pool_id : bfSlot, hc::coinTickerForChannel(job->pool_id),
+                                       nullptr, 0, bfH, hash_be);
+            }
         }
 
         // get best known session diff

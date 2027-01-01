@@ -268,6 +268,9 @@ export class HcService {
   /** rc8: hide / show the web header logo */
   hideHeaderLogo(on: boolean, totp?: string) { return this.http.post<any>('/api/v2/hc/logo/header/hide?on=' + (on ? 1 : 0), {}, { headers: this.headers(totp) }); }
   /** rc8: Pools page presets (8 slots, pool details only, never wallet / worker) */
+  /** rc9: Block-Found Auto Pool Switch */
+  getBlockSwitch() { return this.http.get<any>('/api/v2/hc/blockswitch'); }
+  saveBlockSwitch(slots: any[], totp?: string) { return this.http.post<any>('/api/v2/hc/blockswitch', { slots }, { headers: this.headers(totp) }); }
   getPresets() { return this.http.get<HcPresets>('/api/v2/hc/presets'); }
   savePresets(presets: HcPreset[], totp?: string) { return this.http.post<HcPresets>('/api/v2/hc/presets', { presets }, { headers: this.headers(totp) }); }
   resetPresets(totp?: string) { return this.http.post<HcPresets>('/api/v2/hc/presets', { reset: true }, { headers: this.headers(totp) }); }

@@ -38,8 +38,8 @@ int main(){
   lv_label_set_text(l, "Starting...");
   lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -4);
   const char *st[][2] = {{"Connecting to WiFi...","a4-boot-1-wifi.ppm"},
-    {"WiFi 192.168.50.250  Starting miner...","a4-boot-2-miner.ppm"},
-    {"WiFi 192.168.50.250  Connecting to pools...","a4-boot-3-pools.ppm"},
+    {"WiFi 192.168.1.30  Starting miner...","a4-boot-2-miner.ppm"},
+    {"WiFi 192.168.1.30  Connecting to pools...","a4-boot-3-pools.ppm"},
     {"Loading hcukOS screens...","a4-boot-4-loading.ppm"}};
   for (auto &s : st) { lv_label_set_text(l, s[0]); render(scr, s[1]); }
   printf("ok\n");

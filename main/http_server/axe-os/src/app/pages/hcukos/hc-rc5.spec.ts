@@ -57,26 +57,26 @@ describe('hcukOS v2.1.0-rc5 Pool-Wallet Quick Link', () => {
   });
 
   it('maps LAN HashChaser Umbrel Pool, DATUM Gateway, and 5tratumOS', () => {
-    expect(resolvePoolWalletUrl('192.168.50.124', 4333, 'bc1qlan.Tabit', '')?.url)
-      .toBe('http://192.168.50.124:4330/');
-    expect(resolvePoolWalletUrl('192.168.50.124', 4337, 'bc1qlan.Tabit', '')?.url)
-      .toBe('http://192.168.50.124:4330/');
-    expect(resolvePoolWalletUrl('192.168.50.86', 23334, 'bc1qdatum', '')?.url)
-      .toBe('http://192.168.50.86:7152/');
-    expect(resolvePoolWalletUrl('192.168.50.86', 23336, 'bc1qdatum', '')?.url)
-      .toBe('http://192.168.50.86:7153/');
-    expect(resolvePoolWalletUrl('192.168.50.250', 7890, 'bc1q5trat.Tabit', '')?.url)
-      .toBe('http://192.168.50.250/');
+    expect(resolvePoolWalletUrl('192.168.1.10', 4333, 'bc1qlan.Tabit', '')?.url)
+      .toBe('http://192.168.1.10:4330/');
+    expect(resolvePoolWalletUrl('192.168.1.10', 4337, 'bc1qlan.Tabit', '')?.url)
+      .toBe('http://192.168.1.10:4330/');
+    expect(resolvePoolWalletUrl('192.168.1.20', 23334, 'bc1qdatum', '')?.url)
+      .toBe('http://192.168.1.20:7152/');
+    expect(resolvePoolWalletUrl('192.168.1.20', 23336, 'bc1qdatum', '')?.url)
+      .toBe('http://192.168.1.20:7153/');
+    expect(resolvePoolWalletUrl('192.168.1.30', 7890, 'bc1q5trat.Tabit', '')?.url)
+      .toBe('http://192.168.1.30/');
   });
 
   it('honours custom overrides with exact host:port > host > * and {address} substitution', () => {
     const ov = parseOverridesText([
-      '192.168.50.124:4333=https://custom.local/port/{address}',
-      '192.168.50.124=https://custom.local/host/{address}',
+      '192.168.1.10:4333=https://custom.local/port/{address}',
+      '192.168.1.10=https://custom.local/host/{address}',
     ].join('\n'));
-    expect(resolvePoolWalletUrl('192.168.50.124', 4333, 'bc1qme.Tabit', ov)?.url)
+    expect(resolvePoolWalletUrl('192.168.1.10', 4333, 'bc1qme.Tabit', ov)?.url)
       .toBe('https://custom.local/port/bc1qme');
-    expect(resolvePoolWalletUrl('192.168.50.124', 4335, 'bc1qme.Tabit', ov)?.url)
+    expect(resolvePoolWalletUrl('192.168.1.10', 4335, 'bc1qme.Tabit', ov)?.url)
       .toBe('https://custom.local/host/bc1qme');
   });
 });

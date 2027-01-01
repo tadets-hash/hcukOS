@@ -1,6 +1,7 @@
 // hcukOS (HashChaser) beta3 - multi-pool manager (percentage split across pools 1-6)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "stratum_manager_hc.h"
+#include "../hashchaser/hc_bfswitch.h"
 #include <cstring>
 #include "hashchaser/hc_v2fw.h"
 #include "../hashchaser/hc_beta5.h"
@@ -67,8 +68,15 @@ void StratumManagerHC::buildChannels(const hc::PoolProfile &p)
     // connection n serves pool n (with its dedicated backup as the second candidate)
     for (int sl = 0; sl < hc::NUM_POOLS && sl < STRATUM_MAX_CONN; sl++) {
         if (!((p.onMask >> sl) & 1) || p.centi[sl] == 0) continue;
-        add(sl, sl, 0);
-        add(sl, sl, 1);
+        // rc9: Block-Found Auto Pool Switch - after a verified block the backup is the main endpoint
+        // (candidate 0) and the old main is the backup (candidate 1), so failover still prefers candidate 0.
+        if (hc::bf::swapped(sl) && hc::backupUsable(sl)) {
+            add(sl, sl, 1);
+            add(sl, sl, 0);
+        } else {
+            add(sl, sl, 0);
+            add(sl, sl, 1);
+        }
         if (nc[sl]) { m_poolSlot[sl] = sl; m_preset[sl] = p.centi[sl]; } // v2: weights in 0.01 % (redistribute() scales to permille)
     }
 
@@ -676,3 +684,28 @@ void StratumManagerHC::getManagerInfoJson(JsonObject &obj, bool verbose)
     h["mode"] = "percentage";
     h["connections"] = (int) m_activeCount;
 }
+
+// rc9: Block-Found Auto Pool Switch helpers
+namespace hc {
+namespace bf {
+// the endpoint that would become main if the slot swapped now (the current backup role)
+bool bfOtherEndpoint(int slot, char *host, size_t hl, int *port, bool *configured)
+{
+    if (slot < 0 || slot >= NUM_SLOTS) return false;
+    hc::SlotCfg s;
+    bool otherIsBackup = !swapped(slot);
+    if (otherIsBackup) hc::loadBackup(slot, s); else hc::loadSlot(slot, s);
+    snprintf(host, hl, "%s", s.host ? s.host : "");
+    *port = s.port;
+    *configured = otherIsBackup ? hc::backupUsable(slot) : (s.enabled && s.host && s.host[0]);
+    hc::freeSlot(s);
+    return true;
+}
+
+void bfApplySwap(int slot)
+{
+    (void) slot;
+    serviceReload(); // re-applies the active profile; the swapped slot reconnects with its new main
+}
+} // namespace bf
+} // namespace hc

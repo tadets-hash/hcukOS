@@ -75,6 +75,7 @@ SRCS
     "./hashchaser/hc_beta5.cpp"
     "./hashchaser/hc_v2.cpp"
     "./hashchaser/hc_addr.cpp"
+    "./hashchaser/hc_bfswitch.cpp"
     "./displays/hc_screens.cpp"
     "./displays/hcfonts/hc_font_orb36.c"
     "./displays/hcfonts/hc_font_orb20.c"

@@ -32,7 +32,7 @@ int main(){
   static HcScreens hs; if(!hs.init()){printf("init failed\n");return 1;}
   static HcLcdData d;
   d.hashGh=4812; d.asicT=61; d.vrT=54; d.fanPct=62; d.fanRpm=5480; d.powerW=82.4f; d.freq=600; d.mv=1150;
-  strcpy(d.ip,"192.168.50.250"); strcpy(d.sched,"Night turbo"); strcpy(d.clock,"22:14"); d.hcActive=true; d.nPools=3;
+  strcpy(d.ip,"192.168.1.30"); strcpy(d.sched,"Night turbo"); strcpy(d.clock,"22:14"); d.hcActive=true; d.nPools=3;
   pool(d.pools[0],1,hc::ST_ONLINE,500,false,2406,"Ocean");
   pool(d.pools[1],2,hc::ST_ONLINE,300,false,1444,"Braiins");
   pool(d.pools[2],3,hc::ST_ONLINE,200,false,962,"solohash");

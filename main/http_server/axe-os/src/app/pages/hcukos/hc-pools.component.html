@@ -179,18 +179,12 @@
         The pool sees one worker sending shares from two connections (its hashrate and best-share stats get mixed). Give each pool a
         distinct suffix, e.g. <code>{{ d.user }}_p{{ d.pools[0] }}</code> and <code>{{ d.user }}_p{{ d.pools[1] }}</code>.
       </div>
-      <!-- rc6 (X-06): Rabid Mining z0 quick preset -->
-      <div class="hc-presets" style="margin:.6rem 0;display:flex;flex-wrap:wrap;gap:.5rem;align-items:center">
-        <span class="hc-hint" style="margin:0">Quick presets:</span>
-        <button type="button" nbButton size="tiny" status="basic" *ngFor="let i of presetSlots()" (click)="applyRabidZ0(i)"
-          [title]="'Fill pool ' + (i + 1) + ' with z0.rabidmining.com:23333 (SHA-256). Nothing is saved until you press Save pools.'">Pool {{ i + 1 }} → Rabid Mining z0 (:23333)</button>
-      </div>
       <!-- rc8: 8 editable pool presets -->
       <div class="hc-preset-box" style="margin:.6rem 0">
         <div style="display:flex;flex-wrap:wrap;gap:.5rem;align-items:center">
           <b class="hc-gold">Pool presets</b>
           <span class="hc-hint" style="margin:0">8 slots. A preset stores name, host, port, coin, protocol and TLS only, never your wallet or worker. Applying one fills the chosen pool; nothing is saved until Save pools.</span>
-          <button type="button" nbButton size="tiny" status="basic" [disabled]="presetBusy" (click)="resetPresets()" title="Restore presets 1-4 to hcukPOOL BTC, hcukPOOL BCH, hcukPOOL DGB and Rabid z0, and clear presets 5-8">Reset presets to defaults</button>
+          <button type="button" nbButton size="tiny" status="basic" [disabled]="presetBusy" (click)="resetPresets()" title="Restore all 8 presets to the default public solo pools: DirectPool BTC Solo, DirectPool BCH Solo, Mineshop BTC Solo, Mineshop BCH Solo, AtlasPool BTC Solo, SoloPool.org BTC Solo, FenixPool DGB Solo, FenixPool BCH Solo">Reset presets to defaults</button>
         </div>
         <table class="hc-table" style="margin-top:.4rem">
           <thead><tr><th>#</th><th>Preset</th><th>Host</th><th>Port</th><th>Coin</th><th>Protocol</th><th>TLS</th><th>Pool</th><th></th></tr></thead>
@@ -230,6 +224,29 @@
             </ng-container>
           </tbody>
         </table>
+      </div>
+      <!-- rc9: Block-Found Auto Pool Switch (per slot, off by default) -->
+      <div class="hc-blockswitch" style="margin:.6rem 0">
+        <div style="display:flex;flex-wrap:wrap;gap:.5rem;align-items:center">
+          <b class="hc-gold">Block-Found Auto Pool Switch</b>
+          <span class="hc-hint" style="margin:0">Off by default for every pool. When on, a block found by that pool swaps its main and backup, but only after the block is verified on-chain with the chosen confirmations (default 1). If the block is orphaned, can't be verified, or the other pool is down, nothing is switched. The next verified block swaps them back.</span>
+          <button type="button" nbButton size="tiny" status="warning" [disabled]="bfBusy" (click)="saveBlockSwitch()">Save auto switch</button>
+        </div>
+        <table class="hc-table" style="margin-top:.4rem">
+          <thead><tr><th>Pool</th><th>Auto switch</th><th>Confirmations</th><th>Current roles</th><th>Last event</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let b of bfSlots; let i = index">
+              <td>Pool {{ b.slot }}</td>
+              <td><nb-toggle [(checked)]="b.enabled" status="warning"></nb-toggle></td>
+              <td><input nbInput fieldSize="tiny" type="number" min="1" max="100" [(ngModel)]="b.confirmations" [ngModelOptions]="{standalone: true}" [name]="'bfcf'+i" style="max-width:5rem" /></td>
+              <td>{{ b.swapped ? 'backup is main (swapped)' : 'main is main' }}<span *ngIf="b.pending"> · verifying block…</span></td>
+              <td class="hc-hint">{{ b.status || '—' }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div *ngIf="bfLog.length" style="margin-top:.3rem">
+          <small class="hc-hint" *ngFor="let l of bfLog"><span *ngIf="l.ts">{{ l.ts * 1000 | date:'d MMM HH:mm' }} · </span>Pool {{ l.slot }}: {{ l.text }}<br /></small>
+        </div>
       </div>
       <div class="hc-hint" *ngIf="sv2Note()" style="margin:.3rem 0">{{ sv2Note() }}</div>
       <small class="hc-hint"><b>Name</b> is only a local label (LCD, dashboard, alerts); it is never sent to the pool. The pool identifies you by

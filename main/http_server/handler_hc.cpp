@@ -24,6 +24,7 @@
 #include "../hashchaser/hc_version.h"
 #include "../stratum/stratum_manager_hc.h"
 #include "handler_hc.h"
+#include "../hashchaser/hc_bfswitch.h"
 #include "http_cors.h"
 #include "http_utils.h"
 
@@ -200,11 +201,14 @@ static esp_err_t receiveLogo(httpd_req_t *req, int kind)
 // the settings backup. A preset holds pool details only: name, url, port, coin, protocol, tls.
 // Wallet / worker (user) and passwords are never stored.
 static const char *HC_PRESETS_DEFAULT =
-    "[{\"name\":\"hcukPOOL BTC\",\"url\":\"192.168.50.124\",\"port\":4333,\"coin\":\"BTC\",\"protocol\":0,\"tls\":false},"
-    "{\"name\":\"hcukPOOL BCH\",\"url\":\"192.168.50.124\",\"port\":4343,\"coin\":\"BCH\",\"protocol\":0,\"tls\":false},"
-    "{\"name\":\"hcukPOOL DGB\",\"url\":\"192.168.50.124\",\"port\":4353,\"coin\":\"DGB\",\"protocol\":0,\"tls\":false},"
-    "{\"name\":\"Rabid z0\",\"url\":\"z0.rabidmining.com\",\"port\":23333,\"coin\":\"Auto\",\"protocol\":0,\"tls\":false},"
-    "{},{},{},{}]";
+    "[{\"name\":\"DirectPool BTC Solo\",\"url\":\"stratum.directpool.io\",\"port\":3338,\"coin\":\"BTC\",\"protocol\":0,\"tls\":false},"
+    "{\"name\":\"DirectPool BCH Solo\",\"url\":\"stratum.directpool.io\",\"port\":3335,\"coin\":\"BCH\",\"protocol\":0,\"tls\":false},"
+    "{\"name\":\"Mineshop BTC Solo\",\"url\":\"solo.mineshop.eu\",\"port\":3333,\"coin\":\"BTC\",\"protocol\":0,\"tls\":false},"
+    "{\"name\":\"Mineshop BCH Solo\",\"url\":\"bch.solo.mineshop.eu\",\"port\":3333,\"coin\":\"BCH\",\"protocol\":0,\"tls\":false},"
+    "{\"name\":\"AtlasPool BTC Solo\",\"url\":\"solo.atlaspool.io\",\"port\":3333,\"coin\":\"BTC\",\"protocol\":0,\"tls\":false},"
+    "{\"name\":\"SoloPool.org BTC Solo\",\"url\":\"eu1.solopool.org\",\"port\":8005,\"coin\":\"BTC\",\"protocol\":0,\"tls\":false},"
+    "{\"name\":\"FenixPool DGB Solo\",\"url\":\"fenixpool.com\",\"port\":6666,\"coin\":\"DGB\",\"protocol\":0,\"tls\":false},"
+    "{\"name\":\"FenixPool BCH Solo\",\"url\":\"fenixpool.com\",\"port\":3333,\"coin\":\"BCH\",\"protocol\":0,\"tls\":false}]";
 
 static esp_err_t sendPresets(httpd_req_t *req)
 {
@@ -266,6 +270,9 @@ esp_err_t GET_hc(httpd_req_t *req)
 
     if (pathIs(p, "presets")) {
         return sendPresets(req);
+    } else if (pathIs(p, "blockswitch")) {
+        // rc9: Block-Found Auto Pool Switch settings, state and log
+        hc::bf::toJson(doc.to<JsonObject>());
     } else if (pathIs(p, "status")) {
         hc::statusToJson(doc["status"].to<JsonObject>());
     } else if (pathIs(p, "splash")) {
@@ -531,6 +538,15 @@ esp_err_t POST_hc(httpd_req_t *req)
                                      : hc::histPrefsFromJson(doc.as<JsonObjectConst>());
         if (!ok) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid settings");
         if (!Config::flushAndWait(2000)) return sendNotPersisted(req, resp);
+        resp["ok"] = true;
+        httpd_resp_set_type(req, "application/json");
+        return sendJsonResponse(req, resp);
+    }
+    if (pathIs(p, "blockswitch")) {
+        // rc9: {slots:[{slot:1..6, enabled:bool, confirmations:1..100}]}
+        if (!hc::bf::fromJson(doc.as<JsonObjectConst>())) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid block switch settings");
+        if (!Config::flushAndWait(2000)) return sendNotPersisted(req, resp);
+        hc::bf::toJson(resp.to<JsonObject>());
         resp["ok"] = true;
         httpd_resp_set_type(req, "application/json");
         return sendJsonResponse(req, resp);

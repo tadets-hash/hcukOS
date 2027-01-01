@@ -1,4 +1,4 @@
-// hcukOS v2.1.0-rc6 unit tests: full-semver update comparison (incl. -rcN) and Rabid Mining z0 link
+// hcukOS v2.1.0-rc6 unit tests: full-semver update comparison (incl. -rcN) and pool links
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -49,12 +49,11 @@ describe('hcukOS v2.1.0-rc6 update version comparison', () => {
   });
 });
 
-describe('hcukOS v2.1.0-rc6 Rabid Mining z0 link', () => {
-  it('links z0.rabidmining.com to the z0 my-stats page', () => {
-    const l = resolvePoolWalletUrl('z0.rabidmining.com', 23333, 'z0w123.rig1', []);
-    expect(l?.url).toBe('https://pool.rabidmining.com/z0#mystats');
-  });
-  it('does not change other pools', () => {
+describe('hcukOS v2.1.0-rc6 pool links', () => {
+  it('links known public pools and respects custom overrides', () => {
     expect(resolvePoolWalletUrl('public-pool.io', 21496, 'bc1qabc.x', [])?.label).toBe('Public Pool');
+    expect(resolvePoolWalletUrl('solo.example', 3333, 'bc1qabc.x', [])).toBeNull();
+    expect(resolvePoolWalletUrl('solo.example', 3333, 'bc1qabc.x',
+      'solo.example:3333=https://custom.example/{address}')?.url).toBe('https://custom.example/bc1qabc');
   });
 });

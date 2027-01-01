@@ -22,6 +22,7 @@ $CXX -Imain/hashchaser -isystem components/arduinojson test/hcukos/test_hc_alpha
 $CXX -Imain/hashchaser -Imain test/hcukos/test_hc_final19.cpp -o /tmp/hc_t_f19 && /tmp/hc_t_f19 || fail=1
 $CXX -Imain/hashchaser -Imain/stratum test/hcukos/test_hc_rc4.cpp -o /tmp/hc_t_rc4 && /tmp/hc_t_rc4 || fail=1
 $CXX -Imain test/hcukos/test_hc_rc7.cpp -o /tmp/hc_t_rc7 && /tmp/hc_t_rc7 || fail=1
+$CXX -Imain/hashchaser -Icomponents/arduinojson test/hcukos/test_hc_rc9.cpp -o /tmp/hc_t_rc9 && /tmp/hc_t_rc9 || fail=1
 # optional (needs the ESP-IDF tree): real NVS code, before/after numbers of the settings document
 sh test/hcukos/nvs_model/run.sh || fail=1
 exit $fail

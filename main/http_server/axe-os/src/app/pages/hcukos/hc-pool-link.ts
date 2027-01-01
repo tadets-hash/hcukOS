@@ -29,7 +29,7 @@ export function isLanHost(host: string): boolean {
   if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
   if (/^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
   if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
-  // Bare single-label hostname (e.g. "umbrel", "schedar", "thuban")
+  // Bare single-label hostname (e.g. "umbrel", "myserver")
   if (/^[a-z0-9-]+$/i.test(h) && !h.includes('.')) return true;
   return false;
 }
@@ -187,11 +187,6 @@ export function resolvePoolWalletUrl(
   // 9. Braiins / Slushpool
   if (h.includes('braiins') || h.includes('slushpool')) {
     return { url: 'https://braiins.com/pool', label: 'Braiins' };
-  }
-
-  // 9b. rc6 (X-06): Rabid Mining z0 (SHA-256 lane :23333)
-  if (h === 'z0.rabidmining.com' || h.endsWith('.rabidmining.com') || h === 'rabidmining.com') {
-    return { url: 'https://pool.rabidmining.com/z0#mystats', label: 'Rabid Mining z0' };
   }
 
   // 10. AtlasPool

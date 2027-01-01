@@ -13,7 +13,7 @@ offline-pool data).
 - [ ] Refresh the browser (Ctrl+F5) if the old dashboard still shows.
 
 ## 2. Boot screen (watch the LCD from power-on)
-- [ ] Your splash shows, then stays up with a small line at the bottom: `Connecting to WiFi...` → `WiFi 192.168.50.x  Starting miner...`
+- [ ] Your splash shows, then stays up with a small line at the bottom: `Connecting to WiFi...` → `WiFi 192.168.1.x  Starting miner...`
       → `Connecting to pools...` → `Loading hcukOS screens...`.
 - [ ] It then fades **straight into the hcukOS Stats screen**: no stock NerdQX screen (NERDQX logo / BD / Vi Vc A W) at any point.
 - [ ] How long it took: open `http://<miner-ip>/api/v2/hc/status` → `status.lcd.builtAtS` (seconds after power-up;

@@ -44,8 +44,9 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
     if (this.enableRequested) this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
     this.load();
     this.loadPresets();
+    this.loadBlockSwitch();
     this.sub = interval(5000).pipe(switchMap(() => this.hc.getStatus())).subscribe({
-      next: r => { if (r.status?.busy && this.status?.pools) r.status.pools = this.status.pools; this.status = r.status; }, error: () => {},
+      next: r => { if (r.status?.busy && this.status?.pools) r.status.pools = this.status.pools; this.status = r.status; this.loadBlockSwitch(true); }, error: () => {},
     });
   }
   ngOnDestroy(): void { this.sub?.unsubscribe(); }
@@ -199,6 +200,37 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
   feePct(v?: number): number { return (v ?? 30) / 10; }
   setFee(o: { verifyMaxFee?: number }, pct: any) { o.verifyMaxFee = Math.max(0, Math.min(1000, Math.round((+pct || 0) * 10))); }
 
+  // ---- rc9: Block-Found Auto Pool Switch (per slot, off by default, confirmations default 1) ----
+  bfSlots: any[] = [];
+  bfLog: any[] = [];
+  bfBusy = false;
+  loadBlockSwitch(poll = false) {
+    this.hc.getBlockSwitch().subscribe({
+      next: r => {
+        if (!this.bfBusy) {
+          const incoming = (r.slots || []).slice(0, this.maxPools);
+          // Periodic refresh keeps unsaved edits; only the live status fields are replaced.
+          this.bfSlots = poll && this.bfSlots.length ? incoming.map((n: any) => {
+            const cur = this.bfSlots.find(c => c.slot === n.slot);
+            return cur ? { ...n, enabled: cur.enabled, confirmations: cur.confirmations } : n;
+          }) : incoming;
+        }
+        this.bfLog = r.log || [];
+      },
+      error: () => {},
+    });
+  }
+  saveBlockSwitch() {
+    this.bfBusy = true;
+    const slots = this.bfSlots.map(b => ({ slot: b.slot, enabled: !!b.enabled, confirmations: Math.max(1, Math.min(100, Math.round(+b.confirmations || 1))) }));
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.saveBlockSwitch(slots, totp)),
+    ).subscribe({
+      next: () => { this.bfBusy = false; this.loadBlockSwitch(); this.toastr.success('Auto switch settings saved', 'Block-Found Auto Pool Switch'); },
+      error: e => { this.bfBusy = false; this.toastr.danger('Not saved: ' + (e?.error || e?.message || 'error'), 'Block-Found Auto Pool Switch'); },
+    });
+  }
+
   // ---- rc8: 8 editable pool presets (pool details only: name, host, port, coin, protocol, TLS; never wallet / worker) ----
   presets: HcPreset[] = [];
   presetsCustom = false;
@@ -273,20 +305,6 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
 
   /** rc6 (X-06): pool slots that exist on this board */
   presetSlots(): number[] { return Array.from({ length: this.maxPools }, (_, i) => i); }
-
-  /** rc6 (X-06): Rabid Mining z0 (SHA-256 lane, z0.rabidmining.com:23333). Fills the form only; Save pools stores it. */
-  applyRabidZ0(i: number) {
-    const s: any = this.slots[i];
-    if (!s) return;
-    s.name = 'Rabid z0';
-    s.url = 'z0.rabidmining.com';
-    s.port = 23333;
-    s.coin = 'Auto';
-    s.protocol = 0;
-    s.tls = false;
-    s.enabled = true;
-    this.toastr.info('Filled Pool ' + (i + 1) + ' with Rabid Mining z0 (z0.rabidmining.com:23333). Enter your worker ID and press Save pools.', 'Preset');
-  }
 
   /** rc6 (X-03): note when more endpoints ask for SV2 than the SV2 session budget allows */
   sv2Note(): string {

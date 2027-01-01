@@ -22,11 +22,16 @@ import { HcLogos, HcService } from './hc.service';
       <div class="hc-actions">
         <img *ngIf="preview" class="hc-logo-prev hc-logo-prev-header" [src]="preview" alt="header logo preview" />
         <label class="hc-file-btn">
-          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" (change)="pick($event)" [disabled]="busy || !logos.supported" />
+          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/svg+xml" (change)="pick($event)" [disabled]="busy || !logos.supported" />
           Choose logo…
         </label>
         <button nbButton size="small" status="warning" *ngIf="blob" [disabled]="busy" (click)="upload()">Upload ({{ blob.size | number }} bytes)</button>
         <button nbButton size="small" status="basic" *ngIf="logos.headerCustom && !blob" [disabled]="busy" (click)="reset()">Reset to HashChaserUK</button>
+      </div>
+      <!-- rc8: hide the header logo (default: shown). Stored on the miner and included in the settings backup. -->
+      <div class="hc-actions" style="margin-top:.5rem">
+        <nb-checkbox [checked]="!!logos.headerHidden" (checkedChange)="setHidden($event)" [disabled]="busy">Hide header logo</nb-checkbox>
+        <span class="hc-hint" style="margin:0">Hides the banner at the top of every page. The hcukOS wordmark stays.</span>
       </div>
     </nb-card-body>
   </nb-card>`,
@@ -91,6 +96,20 @@ export class HcHeaderLogoCardComponent implements OnInit {
         this.toastr.success('Header logo saved', 'Web');
       },
       error: e => { this.busy = false; this.toastr.danger('Upload failed: ' + this.errText(e), 'Error'); },
+    });
+  }
+
+  setHidden(on: boolean) {
+    this.busy = true;
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.hideHeaderLogo(on, totp)),
+    ).subscribe({
+      next: r => {
+        this.busy = false; this.logos = r.logos || this.logos;
+        window.dispatchEvent(new CustomEvent('hc-header-logo', { detail: { key: this.logos?.headerCustom ? this.logos.headerKey : 0, hidden: !!this.logos?.headerHidden } }));
+        this.toastr.success(on ? 'Header logo hidden' : 'Header logo shown', 'Web');
+      },
+      error: e => { this.busy = false; this.toastr.danger('Could not change the header logo: ' + this.errText(e), 'Error'); this.load(); },
     });
   }
 

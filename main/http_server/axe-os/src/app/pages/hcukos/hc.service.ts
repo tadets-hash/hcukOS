@@ -97,9 +97,11 @@ export interface HcLcdInfo {
 }
 /** beta4: uploaded images on the running LCD */
 export interface HcSplashRunning { mode: number; seconds: number; idleSeconds: number; logoTile: boolean; loaded: number; }
+export interface HcPreset { empty?: boolean; name: string; url: string; port: number; coin: string; protocol: number; tls: boolean; }
+export interface HcPresets { custom: boolean; presets: HcPreset[]; }
 export interface HcLogos {
   supported: boolean; homeW: number; homeH: number; homeBytes: number; headerMaxBytes: number;
-  homeCustom: boolean; homeLoaded: boolean; headerCustom: boolean; headerKey: number;
+  homeCustom: boolean; homeLoaded: boolean; headerCustom: boolean; headerKey: number; headerHidden?: boolean;
 }
 export interface HcSplashInfo {
   supported: boolean; width: number; height: number; format: string; bytes: number; maxImages: number;
@@ -263,6 +265,13 @@ export class HcService {
     const headers = this.headers(totp).set('Content-Type', file.type);
     return this.http.post<any>('/api/v2/hc/logo/header', file, { headers });
   }
+  /** rc8: hide / show the web header logo */
+  hideHeaderLogo(on: boolean, totp?: string) { return this.http.post<any>('/api/v2/hc/logo/header/hide?on=' + (on ? 1 : 0), {}, { headers: this.headers(totp) }); }
+  /** rc8: Pools page presets (8 slots, pool details only, never wallet / worker) */
+  getPresets() { return this.http.get<HcPresets>('/api/v2/hc/presets'); }
+  savePresets(presets: HcPreset[], totp?: string) { return this.http.post<HcPresets>('/api/v2/hc/presets', { presets }, { headers: this.headers(totp) }); }
+  resetPresets(totp?: string) { return this.http.post<HcPresets>('/api/v2/hc/presets', { reset: true }, { headers: this.headers(totp) }); }
+  getHeaderLogoBlob(key: number) { return this.http.get('/api/v2/hc/logo/header?v=' + key, { responseType: 'blob' }); }
   resetHeaderLogo(totp?: string) { return this.http.post<any>('/api/v2/hc/logo/header/reset', {}, { headers: this.headers(totp) }); }
   /** alpha.3: clears ONLY the Top Shares list and the session best (period cards, daily history, Blocks Found stay) */
   resetBest(totp?: string) {

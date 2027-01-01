@@ -11,6 +11,7 @@
 #include "esp_rom_crc.h"
 
 #include "hc_splash.h"
+#include "nvs_config.h"
 
 static const char *TAG = "hc_logo";
 
@@ -233,6 +234,7 @@ void logoToJson(JsonObject o)
     o["homeLoaded"] = s_cur >= 0;
     o["headerCustom"] = logoValid(LOGO_HEADER);
     o["headerKey"] = logoCrc(LOGO_HEADER);
+    o["headerHidden"] = Config::cfgGetU16("hc_hdrhide", 0) != 0; // rc8
     o["sidebarMaxBytes"] = (uint32_t) LOGO_SIDEBAR_MAX;
     o["sidebarCustom"] = logoValid(LOGO_SIDEBAR);
     o["sidebarKey"] = logoCrc(LOGO_SIDEBAR);

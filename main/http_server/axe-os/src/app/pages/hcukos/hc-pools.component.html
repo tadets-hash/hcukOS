@@ -185,6 +185,52 @@
         <button type="button" nbButton size="tiny" status="basic" *ngFor="let i of presetSlots()" (click)="applyRabidZ0(i)"
           [title]="'Fill pool ' + (i + 1) + ' with z0.rabidmining.com:23333 (SHA-256). Nothing is saved until you press Save pools.'">Pool {{ i + 1 }} → Rabid Mining z0 (:23333)</button>
       </div>
+      <!-- rc8: 8 editable pool presets -->
+      <div class="hc-preset-box" style="margin:.6rem 0">
+        <div style="display:flex;flex-wrap:wrap;gap:.5rem;align-items:center">
+          <b class="hc-gold">Pool presets</b>
+          <span class="hc-hint" style="margin:0">8 slots. A preset stores name, host, port, coin, protocol and TLS only, never your wallet or worker. Applying one fills the chosen pool; nothing is saved until Save pools.</span>
+          <button type="button" nbButton size="tiny" status="basic" [disabled]="presetBusy" (click)="resetPresets()" title="Restore presets 1-4 to hcukPOOL BTC, hcukPOOL BCH, hcukPOOL DGB and Rabid z0, and clear presets 5-8">Reset presets to defaults</button>
+        </div>
+        <table class="hc-table" style="margin-top:.4rem">
+          <thead><tr><th>#</th><th>Preset</th><th>Host</th><th>Port</th><th>Coin</th><th>Protocol</th><th>TLS</th><th>Pool</th><th></th></tr></thead>
+          <tbody>
+            <ng-container *ngFor="let p of presets; let i = index">
+              <tr>
+                <td>{{ i + 1 }}</td>
+                <td *ngIf="p.empty" colspan="6" class="hc-hint">empty</td>
+                <ng-container *ngIf="!p.empty">
+                  <td>{{ p.name }}</td><td>{{ p.url }}</td><td>{{ p.port }}</td><td>{{ p.coin }}</td><td>{{ +p.protocol === 1 ? 'SV2' : 'SV1' }}</td><td>{{ p.tls ? 'on' : 'off' }}</td>
+                </ng-container>
+                <td>
+                  <select class="hc-select" [(ngModel)]="presetTarget[i]" [ngModelOptions]="{standalone: true}" [name]="'presetTarget'+i" title="Which pool this preset is applied to or saved from">
+                    <option *ngFor="let n of presetSlots()" [ngValue]="n">Pool {{ n + 1 }}</option>
+                  </select>
+                </td>
+                <td style="white-space:nowrap">
+                  <button type="button" nbButton size="tiny" status="warning" *ngIf="!p.empty" (click)="applyPreset(i)">Apply</button>
+                  <button type="button" nbButton size="tiny" status="basic" [disabled]="presetBusy" (click)="saveSlotAsPreset(i)" title="Save the chosen pool's details (not its wallet / worker) into this preset">Save pool here</button>
+                  <button type="button" nbButton size="tiny" status="basic" [disabled]="presetBusy" (click)="editPreset(i)">Edit</button>
+                  <button type="button" nbButton size="tiny" status="basic" *ngIf="!p.empty" [disabled]="presetBusy" (click)="deletePreset(i)">Delete</button>
+                </td>
+              </tr>
+              <tr *ngIf="presetEdit === i">
+                <td></td>
+                <td><input nbInput fieldSize="tiny" [(ngModel)]="presetDraft.name" [ngModelOptions]="{standalone: true}" [name]="'peName'+i" maxlength="32" placeholder="name" /></td>
+                <td><input nbInput fieldSize="tiny" [(ngModel)]="presetDraft.url" [ngModelOptions]="{standalone: true}" [name]="'peUrl'+i" maxlength="96" placeholder="host" /></td>
+                <td><input nbInput fieldSize="tiny" type="number" [(ngModel)]="presetDraft.port" [ngModelOptions]="{standalone: true}" [name]="'pePort'+i" style="max-width:6rem" /></td>
+                <td><select class="hc-select" [(ngModel)]="presetDraft.coin" [ngModelOptions]="{standalone: true}" [name]="'peCoin'+i"><option *ngFor="let c of coinChoices" [value]="c.value">{{ c.label }}</option></select></td>
+                <td><select class="hc-select" [(ngModel)]="presetDraft.protocol" [ngModelOptions]="{standalone: true}" [name]="'peProto'+i"><option [ngValue]="0">SV1</option><option [ngValue]="1">SV2</option></select></td>
+                <td><nb-checkbox [(checked)]="presetDraft.tls"></nb-checkbox></td>
+                <td colspan="2" style="white-space:nowrap">
+                  <button type="button" nbButton size="tiny" status="warning" [disabled]="presetBusy" (click)="savePresetEdit()">Save preset</button>
+                  <button type="button" nbButton size="tiny" status="basic" (click)="cancelPresetEdit()">Cancel</button>
+                </td>
+              </tr>
+            </ng-container>
+          </tbody>
+        </table>
+      </div>
       <div class="hc-hint" *ngIf="sv2Note()" style="margin:.3rem 0">{{ sv2Note() }}</div>
       <small class="hc-hint"><b>Name</b> is only a local label (LCD, dashboard, alerts); it is never sent to the pool. The pool identifies you by
         <b>Worker / user</b> (<code>address.worker</code>): use a distinct <code>.suffix</code> per pool.<br />

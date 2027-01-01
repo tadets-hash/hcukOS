@@ -284,3 +284,7 @@ nb-select {
   .header-hcukos { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 44%; z-index: 1; }
   .header-miner-wrap { margin-left: auto; }
 }
+
+/* rc8: device name + IP in a gold-bordered pill on the right of the header */
+.header-miner-id.hc-name-pill { align-items: center; border: 1px solid #D4AF37; border-radius: 999px; padding: .15rem .7rem;
+  background: rgba(212, 175, 55, 0.08); box-shadow: 0 0 6px rgba(212, 175, 55, 0.25); }

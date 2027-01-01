@@ -66,9 +66,16 @@ export class HeaderComponent implements OnInit, OnDestroy {
 
   /** beta6: custom header logo (uploaded under Settings); null = the default HashChaserUK banner */
   headerLogoSrc: string | null = null;
+  /** rc8: header logo hidden by the user */
+  headerLogoHidden = false;
   private onHeaderLogo = (e: Event) => {
-    const key = (e as CustomEvent).detail;
-    this.headerLogoSrc = key ? '/api/v2/hc/logo/header?v=' + key : null;
+    const d: any = (e as CustomEvent).detail;
+    if (d && typeof d === 'object') {
+      this.headerLogoHidden = !!d.hidden;
+      this.headerLogoSrc = d.key ? '/api/v2/hc/logo/header?v=' + d.key : null;
+      return;
+    }
+    this.headerLogoSrc = d ? '/api/v2/hc/logo/header?v=' + d : null;
   };
 
   /** v2: miner name shown in the banner (empty = hidden) */
@@ -122,7 +129,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
       });
     });
     this.http.get<any>('/api/v2/hc/splash').subscribe({
-      next: r => { if (r?.logos?.headerCustom) this.headerLogoSrc = '/api/v2/hc/logo/header?v=' + r.logos.headerKey; },
+      next: r => { this.headerLogoHidden = !!r?.logos?.headerHidden; if (r?.logos?.headerCustom) this.headerLogoSrc = '/api/v2/hc/logo/header?v=' + r.logos.headerKey; },
       error: () => {},
     });
 

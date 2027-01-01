@@ -13,7 +13,8 @@
 </div>
 
 <div class="header-hcukos" *ngIf="currentTheme === 'hcukos' || currentTheme === 'hcukos-dark' || currentTheme === 'hcukos-cyber'">
-  <img [src]="headerLogoSrc || 'assets/hcukos/banner-header.jpg'" alt="HashChaserUK · hcukOS" class="header-hcukos__banner" />
+  <!-- rc8: the header logo can be hidden (Settings → Custom header logo) -->
+  <img *ngIf="!headerLogoHidden" [src]="headerLogoSrc || 'assets/hcukos/banner-header.jpg'" alt="HashChaserUK · hcukOS" class="header-hcukos__banner" />
   <span class="header-hcukos__os hc-wm"><span class="hc-wm-hc">hc</span><span class="hc-wm-uk">uk</span><span class="hc-wm-os">OS</span></span>
 </div>
 
@@ -24,7 +25,7 @@
 </div>
 
 <!-- hcukOS v2: miner name, centred in the space between the logo/banner and the theme menu -->
-<div class="header-miner-wrap"><span class="header-miner-id" *ngIf="hostIp || minerName || hostName" [title]="'Miner: ' + (hostIp || '?') + ' · ' + (minerName || hostName)">
+<div class="header-miner-wrap"><span class="header-miner-id hc-name-pill" *ngIf="hostIp || minerName || hostName" [title]="'Miner: ' + (hostIp || '?') + ' · ' + (minerName || hostName)">
   <span class="header-miner-ip" *ngIf="hostIp">{{ hostIp }}</span><span class="header-miner-dot" *ngIf="hostIp && (minerName || hostName)"> · </span><span class="header-miner" *ngIf="minerName || hostName">{{ minerName || hostName }}</span>
 </span></div>
 

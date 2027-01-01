@@ -234,6 +234,11 @@ MiningInfoBase* miningInfo[STRATUM_MAX_CONN] = {&s_miningInfoV1[0], &s_miningInf
 static void create_job_timer(TimerHandle_t xTimer)
 {
     pthread_mutex_lock(&job_mutex);
+    // rc8: the periodic tick must latch the wake as well. rc7 added s_jobWakePending so a notify
+    // that arrived while sendWork() was busy is not lost, but the wait loop only proceeds when the
+    // flag is set. The timer never set it, so periodic jobs stopped and the ASIC kept re-hashing
+    // the same work (duplicate-share flood on rc7).
+    s_jobWakePending = true;
     pthread_cond_signal(&job_cond);
     pthread_mutex_unlock(&job_mutex);
 }
@@ -467,6 +472,8 @@ void create_jobs_task(void *pvParameters)
 
         if (!stillCurrent) {
             free_bm_job(next_job);
+            // rc8: the work was already sent to the ASIC, so this extranonce2 is used up.
+            extranonce_2++;
             trigger_job_creation();
             continue;
         }

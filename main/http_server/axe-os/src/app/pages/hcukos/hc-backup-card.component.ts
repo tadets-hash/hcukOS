@@ -7,7 +7,8 @@ import { switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
 import { HcService } from './hc.service';
 
-const MAX_RESTORE_BYTES = 16000; // firmware POST body limit (16 KB)
+const MAX_RESTORE_BYTES = 16000; // firmware POST body limit (16 KB) for the settings themselves
+const MAX_BACKUP_FILE_BYTES = 400000; // rc8: a backup may also carry the custom header logo (stored separately)
 
 @Component({
   selector: 'hc-backup-card',
@@ -45,7 +46,16 @@ export class HcBackupCardComponent {
     this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
       switchMap(({ totp }: EnsureOtpResult) => this.hc.backup(totp)),
     ).subscribe({
-      next: doc => {
+      next: async doc => {
+        // rc8: include the custom header logo (and its hidden flag travels in config) in the backup file
+        try {
+          const sp: any = await new Promise((res, rej) => this.hc.getSplash().subscribe({ next: res, error: rej }));
+          if (sp?.logos?.headerCustom) {
+            const blob: Blob = await new Promise((res, rej) => this.hc.getHeaderLogoBlob(sp.logos.headerKey).subscribe({ next: res, error: rej }));
+            const dataUrl: string = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = rej; fr.readAsDataURL(blob); });
+            doc.headerLogo = { mime: blob.type || dataUrl.slice(5, dataUrl.indexOf(';')), data: dataUrl.slice(dataUrl.indexOf(',') + 1) };
+          }
+        } catch { /* logo not readable: back up the settings anyway */ }
         this.busy = false;
         const blob = new Blob([JSON.stringify(doc, null, 1)], { type: 'application/json' });
         const d = new Date();
@@ -68,7 +78,7 @@ export class HcBackupCardComponent {
     const f = input.files && input.files[0];
     input.value = '';
     if (!f) return;
-    if (f.size > MAX_RESTORE_BYTES) { this.toastr.danger('File too large for a settings backup', 'Restore'); return; }
+    if (f.size > MAX_BACKUP_FILE_BYTES) { this.toastr.danger('File too large for a settings backup', 'Restore'); return; }
     f.text().then(t => {
       let doc: any;
       try { doc = JSON.parse(t); } catch { this.toastr.danger('Not a JSON file', 'Restore'); return; }
@@ -85,9 +95,21 @@ export class HcBackupCardComponent {
     if (!doc) return;
     this.busy = true;
     this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
-      switchMap(({ totp }: EnsureOtpResult) => this.hc.restore({ hcukos: doc.hcukos, format: doc.format, config: doc.config }, totp)),
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.restore({ hcukos: doc.hcukos, format: doc.format, config: doc.config }, totp).pipe(
+        // rc8: restore the custom header logo carried in the backup (uploaded separately, same OTP)
+        switchMap(r => {
+          const lg = doc.headerLogo;
+          if (!lg || !lg.data) return [r];
+          try {
+            const bin = atob(lg.data); const arr = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+            return this.hc.uploadHeaderLogo(new Blob([arr], { type: lg.mime || 'image/png' }), totp).pipe(switchMap(() => [r]));
+          } catch { return [r]; }
+        }),
+      )),
     ).subscribe({
       next: r => { this.busy = false; this.pending = null; this.restartNeeded = true; this.restoredKeys = r?.keys || 0;
+        window.dispatchEvent(new CustomEvent('hc-header-logo', { detail: 0 }));
         this.toastr.success(`${r?.keys || 0} settings restored - restart to apply`, 'Restore'); },
       error: e => { this.busy = false; this.toastr.danger('Restore failed: ' + e.message, 'Error'); },
     });

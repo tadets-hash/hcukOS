@@ -12,6 +12,16 @@ describe('hcukOS v2.1.0-rc6 update version comparison', () => {
     svc = TestBed.inject(GithubUpdateService);
   });
 
+  it('orders dotted release candidates (rc8 fix)', () => {
+    expect(svc.compareVersions('hcukOS v2.1.0-rc6.1', 'v2.1.0-rc6')).toBe(1);
+    expect(svc.compareVersions('hcukOS v2.1.0-rc6', 'v2.1.0-rc6.1')).toBe(-1);
+    expect(svc.compareVersions('hcukOS v2.1.0-rc6.1', 'v2.1.0-rc7')).toBe(-1);
+    expect(svc.compareVersions('hcukOS v2.1.0-rc7', 'v2.1.0-rc8')).toBe(-1);
+    expect(svc.compareVersions('hcukOS v2.1.0-rc6.1', 'v2.1.0-rc6.1')).toBe(0);
+    expect(svc.compareVersions('hcukOS v2.1.0-rc6.1', 'v2.1.0-rc6.2')).toBe(-1);
+    expect(svc.compareVersions('hcukOS v2.1.0-rc8', 'v2.1.0')).toBe(-1);
+  });
+
   it('orders release candidates numerically', () => {
     expect(svc.compareVersions('hcukOS v2.1.0-rc5', 'v2.1.0-rc6')).toBe(-1);
     expect(svc.compareVersions('hcukOS v2.1.0-rc6', 'v2.1.0-rc5')).toBe(1);

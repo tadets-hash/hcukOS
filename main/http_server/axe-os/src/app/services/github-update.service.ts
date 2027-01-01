@@ -174,11 +174,16 @@ export class GithubUpdateService {
     if (!a.pre) return 1;
     if (!b.pre) return -1;
     const rank = (p: string) => (/^alpha/i.test(p) ? 0 : /^beta/i.test(p) ? 1 : /^rc/i.test(p) ? 2 : 1);
-    const num = (p: string) => { const m = p.match(/(\d+)(?!.*\d)/); return m ? parseInt(m[1], 10) : 0; };
+    // rc8: compare every numeric part of the pre-release, so dotted builds order correctly
+    // (rc6 < rc6.1 < rc7 < rc8). rc6 only looked at the last number, so rc6.1 (1) looked older than rc6 (6).
+    const nums = (p: string) => (p.match(/\d+/g) || []).map(x => parseInt(x, 10));
     const ra = rank(a.pre), rb = rank(b.pre);
     if (ra !== rb) return ra > rb ? 1 : -1;
-    const na = num(a.pre), nb = num(b.pre);
-    if (na !== nb) return na > nb ? 1 : -1;
+    const na = nums(a.pre), nb = nums(b.pre);
+    for (let i = 0; i < Math.max(na.length, nb.length); i++) {
+      const x = na[i] ?? 0, y = nb[i] ?? 0;
+      if (x !== y) return x > y ? 1 : -1;
+    }
     return 0;
   }
 

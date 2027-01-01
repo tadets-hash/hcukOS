@@ -5,7 +5,7 @@ import { NbToastrService } from '@nebular/theme';
 import { Subscription, interval, switchMap } from 'rxjs';
 import { OtpAuthService, EnsureOtpResult } from '../../services/otp-auth.service';
 import { SystemService } from '../../services/system.service';
-import { DONATION_B_USER, DONATION_B_SHORT, COIN_CHOICES, duplicateWorkers, HcPoolStatus, HcProfile, HcService, HcSlot, HcStatus, SPLIT_COLORS, STATUS_LABEL, formatGh, profileForSave, upgradeProfile } from './hc.service';
+import { DONATION_B_USER, DONATION_B_SHORT, COIN_CHOICES, duplicateWorkers, HcPoolStatus, HcProfile, HcService, HcSlot, HcStatus, HcPreset, SPLIT_COLORS, STATUS_LABEL, formatGh, profileForSave, upgradeProfile } from './hc.service';
 
 @Component({
   selector: 'hc-pools',
@@ -43,6 +43,7 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
     this.enableRequested = this.route.snapshot.queryParamMap.get('enable') === '1';
     if (this.enableRequested) this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
     this.load();
+    this.loadPresets();
     this.sub = interval(5000).pipe(switchMap(() => this.hc.getStatus())).subscribe({
       next: r => { if (r.status?.busy && this.status?.pools) r.status.pools = this.status.pools; this.status = r.status; }, error: () => {},
     });
@@ -197,6 +198,78 @@ export class HcPoolsComponent implements OnInit, OnDestroy {
   /** v2: max pool fee shown in % (stored in 0.1 % steps) */
   feePct(v?: number): number { return (v ?? 30) / 10; }
   setFee(o: { verifyMaxFee?: number }, pct: any) { o.verifyMaxFee = Math.max(0, Math.min(1000, Math.round((+pct || 0) * 10))); }
+
+  // ---- rc8: 8 editable pool presets (pool details only: name, host, port, coin, protocol, TLS; never wallet / worker) ----
+  presets: HcPreset[] = [];
+  presetsCustom = false;
+  presetTarget: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
+  presetEdit = -1;
+  presetDraft: HcPreset = { name: '', url: '', port: 3333, coin: 'Auto', protocol: 0, tls: false };
+  presetBusy = false;
+
+  loadPresets() {
+    this.hc.getPresets().subscribe({
+      next: r => { this.presets = (r.presets || []).slice(0, 8); while (this.presets.length < 8) this.presets.push({ empty: true, name: '', url: '', port: 0, coin: 'Auto', protocol: 0, tls: false }); this.presetsCustom = !!r.custom; },
+      error: () => {},
+    });
+  }
+
+  private storePresets(list: HcPreset[], msg: string) {
+    this.presetBusy = true;
+    const clean = list.map(p => p.empty || !p.url ? { name: '', url: '', port: 0, coin: 'Auto', protocol: 0, tls: false } as HcPreset
+      : { name: p.name || '', url: p.url, port: +p.port, coin: p.coin || 'Auto', protocol: +p.protocol ? 1 : 0, tls: !!p.tls });
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.savePresets(clean, totp)),
+    ).subscribe({
+      next: () => { this.presetBusy = false; this.presetEdit = -1; this.loadPresets(); this.toastr.success(msg, 'Presets'); },
+      error: e => { this.presetBusy = false; this.toastr.danger('Presets not saved: ' + (e?.error || e?.message || 'error'), 'Presets'); },
+    });
+  }
+
+  applyPreset(i: number) {
+    const p = this.presets[i];
+    const slot = +this.presetTarget[i];
+    const s: any = this.slots.find(x => x.slot === slot + 1);
+    if (!p || p.empty || !s) return;
+    s.name = p.name; s.url = p.url; s.port = p.port; s.coin = p.coin || 'Auto'; s.protocol = +p.protocol ? 1 : 0; s.tls = !!p.tls; s.enabled = true;
+    this.toastr.info('Filled Pool ' + s.slot + ' with ' + (p.name || p.url) + '. Your Worker / user is unchanged: check it, then press Save pools.', 'Preset');
+  }
+
+  saveSlotAsPreset(i: number) {
+    const slot = +this.presetTarget[i];
+    const s: any = this.slots.find(x => x.slot === slot + 1);
+    if (!s) return;
+    if (!s.url) { this.toastr.warning('Pool ' + (slot + 1) + ' has no host to save', 'Presets'); return; }
+    const list = this.presets.slice();
+    list[i] = { name: s.name || s.url, url: s.url, port: +s.port, coin: s.coin || 'Auto', protocol: +s.protocol ? 1 : 0, tls: !!s.tls };
+    this.storePresets(list, 'Preset ' + (i + 1) + ' saved from Pool ' + (slot + 1) + ' (without wallet / worker)');
+  }
+
+  editPreset(i: number) { this.presetEdit = i; this.presetDraft = { ...this.presets[i] }; if (this.presetDraft.empty) { this.presetDraft = { name: '', url: '', port: 3333, coin: 'Auto', protocol: 0, tls: false }; } }
+  cancelPresetEdit() { this.presetEdit = -1; }
+  savePresetEdit() {
+    const d = this.presetDraft;
+    if (!d.url || !(+d.port > 0)) { this.toastr.warning('Enter a host and port', 'Presets'); return; }
+    const list = this.presets.slice();
+    list[this.presetEdit] = { name: d.name || d.url, url: String(d.url).trim(), port: +d.port, coin: d.coin || 'Auto', protocol: +d.protocol ? 1 : 0, tls: !!d.tls };
+    this.storePresets(list, 'Preset ' + (this.presetEdit + 1) + ' saved');
+  }
+
+  deletePreset(i: number) {
+    const list = this.presets.slice();
+    list[i] = { empty: true, name: '', url: '', port: 0, coin: 'Auto', protocol: 0, tls: false };
+    this.storePresets(list, 'Preset ' + (i + 1) + ' deleted');
+  }
+
+  resetPresets() {
+    this.presetBusy = true;
+    this.otpAuth.ensureOtp$('', 'OTP', 'Enter your OTP code').pipe(
+      switchMap(({ totp }: EnsureOtpResult) => this.hc.resetPresets(totp)),
+    ).subscribe({
+      next: () => { this.presetBusy = false; this.presetEdit = -1; this.loadPresets(); this.toastr.success('Presets reset to the defaults', 'Presets'); },
+      error: e => { this.presetBusy = false; this.toastr.danger('Reset failed: ' + (e?.error || e?.message || 'error'), 'Presets'); },
+    });
+  }
 
   /** rc6 (X-06): pool slots that exist on this board */
   presetSlots(): number[] { return Array.from({ length: this.maxPools }, (_, i) => i); }

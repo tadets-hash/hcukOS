@@ -195,6 +195,48 @@ static esp_err_t receiveLogo(httpd_req_t *req, int kind)
     return sendJsonResponse(req, doc);
 }
 
+
+// rc8: Pools page presets (8 slots). Stored as a JSON string in config key hc_presets, so it is part of
+// the settings backup. A preset holds pool details only: name, url, port, coin, protocol, tls.
+// Wallet / worker (user) and passwords are never stored.
+static const char *HC_PRESETS_DEFAULT =
+    "[{\"name\":\"hcukPOOL BTC\",\"url\":\"192.168.50.124\",\"port\":4333,\"coin\":\"BTC\",\"protocol\":0,\"tls\":false},"
+    "{\"name\":\"hcukPOOL BCH\",\"url\":\"192.168.50.124\",\"port\":4343,\"coin\":\"BCH\",\"protocol\":0,\"tls\":false},"
+    "{\"name\":\"hcukPOOL DGB\",\"url\":\"192.168.50.124\",\"port\":4353,\"coin\":\"DGB\",\"protocol\":0,\"tls\":false},"
+    "{\"name\":\"Rabid z0\",\"url\":\"z0.rabidmining.com\",\"port\":23333,\"coin\":\"Auto\",\"protocol\":0,\"tls\":false},"
+    "{},{},{},{}]";
+
+static esp_err_t sendPresets(httpd_req_t *req)
+{
+    PSRAMAllocator allocator;
+    JsonDocument doc(&allocator);
+    JsonDocument parsed(&allocator);
+    char *saved = Config::cfgGetStrAlloc("hc_presets", "");
+    bool custom = saved && saved[0] == '[';
+    if (custom && deserializeJson(parsed, saved)) custom = false;
+    if (custom && !(parsed.is<JsonArray>() && parsed.as<JsonArrayConst>().size() == 8)) custom = false;
+    if (!custom) {
+        parsed.clear();
+        deserializeJson(parsed, HC_PRESETS_DEFAULT);
+    }
+    free(saved);
+    doc["custom"] = custom;
+    JsonArray out = doc["presets"].to<JsonArray>();
+    for (JsonObjectConst pp : parsed.as<JsonArrayConst>()) {
+        JsonObject o = out.add<JsonObject>();
+        const char *url = pp["url"] | "";
+        o["empty"] = !url[0];
+        o["name"] = pp["name"] | "";
+        o["url"] = url;
+        o["port"] = pp["port"] | 0;
+        o["coin"] = pp["coin"] | "Auto";
+        o["protocol"] = (pp["protocol"] | 0) ? 1 : 0;
+        o["tls"] = pp["tls"] | false;
+    }
+    httpd_resp_set_type(req, "application/json");
+    return sendJsonResponse(req, doc);
+}
+
 esp_err_t GET_hc(httpd_req_t *req)
 {
     ConGuard g(http_server, req);
@@ -222,7 +264,9 @@ esp_err_t GET_hc(httpd_req_t *req)
     if (pathIs(p, "logo/sidebar")) return sendLogo(req, hc::LOGO_SIDEBAR);
     if (pathIs(p, "logo/home.raw")) return sendLogo(req, hc::LOGO_HOME);
 
-    if (pathIs(p, "status")) {
+    if (pathIs(p, "presets")) {
+        return sendPresets(req);
+    } else if (pathIs(p, "status")) {
         hc::statusToJson(doc["status"].to<JsonObject>());
     } else if (pathIs(p, "splash")) {
         hc::splashToJson(doc.to<JsonObject>());
@@ -330,6 +374,18 @@ esp_err_t POST_hc(httpd_req_t *req)
         if (pathIs(p, "logo/home")) return receiveLogo(req, hc::LOGO_HOME);
         if (pathIs(p, "logo/header")) return receiveLogo(req, hc::LOGO_HEADER);
         if (pathIs(p, "logo/sidebar")) return receiveLogo(req, hc::LOGO_SIDEBAR);
+        if (pathIs(p, "logo/header/hide")) {
+            // rc8: hide / show the header logo (query ?on=1 hides, ?on=0 shows). Stored in settings (backup).
+            char q[24] = "", v[8] = "";
+            int on = 1;
+            if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK && httpd_query_key_value(q, "on", v, sizeof(v)) == ESP_OK) on = atoi(v) ? 1 : 0;
+            Config::cfgSetU16("hc_hdrhide", on);
+            if (!Config::flushAndWait(2000)) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "not saved");
+            resp["ok"] = true;
+            hc::logoToJson(resp["logos"].to<JsonObject>());
+            httpd_resp_set_type(req, "application/json");
+            return sendJsonResponse(req, resp);
+        }
         if (pathIs(p, "logo/home/reset") || pathIs(p, "logo/header/reset") || pathIs(p, "logo/sidebar/reset")) {
             int k = pathIs(p, "logo/home/reset") ? hc::LOGO_HOME : (pathIs(p, "logo/sidebar/reset") ? hc::LOGO_SIDEBAR : hc::LOGO_HEADER);
             bool ok = hc::logoDelete(k);
@@ -478,6 +534,39 @@ esp_err_t POST_hc(httpd_req_t *req)
         resp["ok"] = true;
         httpd_resp_set_type(req, "application/json");
         return sendJsonResponse(req, resp);
+    }
+    if (pathIs(p, "presets")) {
+        // {presets:[{name,url,port,coin,protocol,tls} x8]} or {reset:true} for the defaults
+        PSRAMAllocator al2;
+        JsonDocument store(&al2);
+        if (doc["reset"] | false) {
+            Config::cfgSetStr("hc_presets", "");
+        } else {
+            JsonArrayConst in = doc["presets"].as<JsonArrayConst>();
+            if (in.isNull() || in.size() != 8) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "presets must be a list of 8");
+            JsonArray out = store.to<JsonArray>();
+            for (JsonObjectConst p2 : in) {
+                JsonObject o = out.add<JsonObject>();
+                const char *url = p2["url"] | "";
+                if (!url[0]) continue;
+                int port = p2["port"] | 0;
+                if (port < 1 || port > 65535 || strlen(url) > 96) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid preset url or port");
+                const char *nm = p2["name"] | "";
+                if (strlen(nm) > 32) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "preset name too long");
+                o["name"] = nm;
+                o["url"] = url;
+                o["port"] = port;
+                o["coin"] = p2["coin"] | "Auto";
+                o["protocol"] = (p2["protocol"] | 0) ? 1 : 0;
+                o["tls"] = p2["tls"] | false;
+            }
+            std::string txt;
+            serializeJson(store, txt);
+            if (txt.size() > 3000) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "presets too large");
+            Config::cfgSetStr("hc_presets", txt.c_str());
+        }
+        if (!Config::flushAndWait(2000)) return sendNotPersisted(req, resp);
+        return sendPresets(req);
     }
     if (pathIs(p, "restore")) {
         if (!(doc["hcukos"] == "settings-backup") || !doc["config"].is<JsonObjectConst>()) {
